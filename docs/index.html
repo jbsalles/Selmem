@@ -16,7 +16,7 @@
 <div class="wrap">
 <header>
 <a class="brand" href="https://github.com/jbsalles/Selmem/blob/main/README.md" aria-label="SelMem project readme">Sel<span>Mem</span></a>
-<nav aria-label="Page navigation"><a href="#findings">Findings</a><a href="#causal">Causal ablations</a><a href="#normative">Normative memory</a><a href="#self">Contextual self</a><a href="#contextual">Transfer pilots</a><a href="#atelier">Workshop transfer</a><a href="#creativity">Creative examples</a><a href="#record">Run record</a><a href="https://github.com/jbsalles/Selmem">GitHub ↗</a></nav>
+<nav aria-label="Page navigation"><a href="#findings">Findings</a><a href="#causal">Causal ablations</a><a href="#normative">Normative memory</a><a href="#self">Contextual self</a><a href="#contextual">Transfer pilots</a><a href="#atelier">Workshop transfer</a><a href="#creativity">Creative examples</a><a href="#atelier-004">Atelier 004</a><a href="#record">Run record</a><a href="https://github.com/jbsalles/Selmem">GitHub ↗</a></nav>
 </header>
 <main>
 <div class="hero">
@@ -113,6 +113,17 @@
 </div>
 <p class="note">The guarded post-sleep context averaged <strong>62 words</strong>, versus about <strong>144</strong> for direct gists and <strong>593</strong> for RAG. Compression is a competing explanation to test, not an established cause of the outcome.</p>
 </section>
+<section id="atelier-004" aria-labelledby="atelier-004-title">
+<div class="section-head"><h2 id="atelier-004-title">Memory length and design transfer</h2><p>Atelier 004 · 48 Grok 4.3 layouts · 256 distractor notes per history.</p></div>
+<p>Both arms used BM25 and delivered both relevant trial reports in every prompt. All layouts passed the grid check. A successful pair follows the swapped first-glance outcome and retains a plausible route to the second target in both layouts.</p>
+<div class="table-wrap"><table><caption class="label" style="text-align:left;margin:20px 0 8px">Held-out pilot with one blind assistant rating</caption><thead><tr><th scope="col">Memory condition</th><th scope="col">Token cap</th><th scope="col">Mean memory tokens</th><th scope="col">Successful pairs</th><th scope="col">Originality /5</th><th scope="col">Utility /5</th></tr></thead><tbody>
+<tr><th scope="row">BM25 over SelMem cores</th><td>512</td><td>485</td><td>0/6</td><td>2.42</td><td>3.17</td></tr>
+<tr><th scope="row">BM25 over raw reports</th><td>512</td><td>491</td><td>3/6</td><td>2.25</td><td>3.83</td></tr>
+<tr><th scope="row">BM25 over SelMem cores</th><td>4,096</td><td>1,037</td><td>2/6</td><td>2.42</td><td>3.58</td></tr>
+<tr><th scope="row">BM25 over raw reports</th><td>4,096</td><td>4,085</td><td>4/6</td><td>2.25</td><td>3.58</td></tr>
+</tbody></table></div>
+<p class="note">The core arm uses about a quarter of the memory tokens at the wider cap. Transfer counts depend on how the rater codes ambiguous interruptions. The utility and originality means describe six commissions and one draw per condition. <a href="https://github.com/jbsalles/Selmem/blob/main/experiments/atelier-recall/ATELIER-004.md#held-out-pilot-results">Read the results and scoring method</a>.</p>
+</section>
 <section aria-labelledby="vangogh-title">
 <div class="section-head"><h2 id="vangogh-title">Van Gogh memory and attribution.</h2><p>November 2026 · A targeted two-response pilot.</p></div>
 <p>A letter quotes Delacroix describing Prussian blue shadows and chrome yellow lights. The encoded trace loses the speaker. With reconstructed memory, Grok recalls having used the technique personally. With a survivor summary, it names Delacroix. Both proposals choose the same main palette.</p>
@@ -144,7 +155,7 @@
 </section>
 <section aria-labelledby="next-title"><div class="section-head"><h2 id="next-title">Keep the question open.</h2></div>
 <div class="split"><div><h3>What the evidence supports</h3><ul><li>Selective admission and sleep produce inspectable memory changes.</li><li>Post-recall memory cuts change choices in the versioned context-cued suite.</li><li>Concrete proposals and selection tradeoffs can be audited.</li><li>Creative examples justify more controlled investigation.</li></ul></div><div><h3>What still needs demonstrating</h3><ul><li>An independent blind utility–originality advantage over controls.</li><li>Pre-retrieval lesions separating direct belief delivery from episode cueing.</li><li>Replication with fresh histories, unrelated behavioral axes and other models.</li></ul></div></div>
-<details><summary>Scope, negative results and reproduction</summary><p>The ledger also records admission loss, null sleep comparisons, factual abstentions and a persistence defect. A complete archive and its original build are required to resume a run. Atelier 002 includes a single blind assistant rating. See the <a href="https://github.com/jbsalles/Selmem/blob/main/experiments/RESULTS.md">ledger</a>, <a href="https://github.com/jbsalles/Selmem/blob/main/experiments/REPRODUCIBILITY.md">reproduction guide</a> and <a href="https://github.com/jbsalles/Selmem/blob/main/experiments/evidence/README.md">evidence provenance</a>.</p></details>
+<details><summary>Scope, negative results and reproduction</summary><p>The ledger also records admission loss, null sleep comparisons, factual abstentions and a persistence defect. A complete archive and its original build are required to resume a run. Atelier 002, 003 and 004 each include one blind assistant rating. See the <a href="https://github.com/jbsalles/Selmem/blob/main/experiments/RESULTS.md">ledger</a>, <a href="https://github.com/jbsalles/Selmem/blob/main/experiments/REPRODUCIBILITY.md">reproduction guide</a> and <a href="https://github.com/jbsalles/Selmem/blob/main/experiments/evidence/README.md">evidence provenance</a>.</p></details>
 </section>
 </main>
 <footer><p>SelMem · Experimental results, not a personality or consciousness claim.<br>Published examples are fallible model outputs. LoCoMo-derived tasks are not official benchmark scores.</p><p><a href="https://github.com/jbsalles/Selmem/blob/main/WHITEPAPER.md">Whitepaper</a> · <a href="https://github.com/jbsalles/Selmem/blob/main/experiments/README.md">Replay protocols</a></p></footer>

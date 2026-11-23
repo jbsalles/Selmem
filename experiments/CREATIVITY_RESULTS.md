@@ -4,7 +4,7 @@
 
 ## What is published
 
-[Compact exports](evidence/README.md) retain exact proposals and provenance from the four earlier lots below and the separate Atelier pilot. The earlier lots have an exploratory unblinded review. Atelier adds one blind assistant rating. Original run trees, caches, transport logs and checkpoint vaults stay in separate local archives.
+[Compact exports](evidence/README.md) retain exact proposals and provenance from the four earlier lots below and the Atelier pilots. The earlier lots have an exploratory unblinded review. Atelier 002, 003 and 004 each use one assistant rater blinded to condition. Original run trees, caches, transport logs and checkpoint vaults stay in separate local archives.
 
 | Lot | Source units and treatment | Recorded work |
 | --- | --- | --- |
@@ -43,6 +43,17 @@ The following are illustrative interpretations, not blinded rankings. Full texts
 | C0039 | Detect deliberate drawing errors, exchange rules and redraw | Sleep + guarded retelling | Distinctive in this set, but its fit to learning a difficult practical skill is questionable. |
 
 These examples are consistent with creative variation. They do not isolate a memory-caused mechanism, establish worldwide novelty or show average superiority over controls. Historical source dependence would require declared interventions and independent evaluation.
+
+## Atelier 004 compares compressed and raw reports
+
+Both BM25 arms delivered both trial reports for every layout. At the
+4,096-token ceiling, the core arm used about one quarter of the memory
+tokens and tied the raw-report arm at 3.58/5 for mean utility. For the
+stricter test of responding to the trial while preserving the route,
+the cores scored 2/6 versus 4/6 on raw reports. At 512 tokens, these
+counts were 0/6 versus 3/6. The six commissions and the single blind
+rating leave the 0.17-point originality difference unresolved.
+[Full pilot and scored layouts](atelier-recall/ATELIER-004.md#held-out-pilot-results).
 
 ## Selection can change an answer without improving it
 

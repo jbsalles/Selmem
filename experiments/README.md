@@ -21,6 +21,7 @@ The Van Gogh preparation pipeline and the reconstructed-memory audit add histori
 | Longitudinal creative life | Preserved economy/full plans: 600 / 6,480 proposals | [Creative life](genesis/CREATIVE_LIFE.md) |
 | Historical creative transfer | Original four-condition assay and target/sham follow-up | [Creative transfer](genesis/CREATIVITY.md) |
 | Atelier 003 | Recall under a token cap and 48 held-out Grok 4.3 proposals scored for device transfer and feasibility | [Results](atelier-recall/RESULTS.md), [protocol and runner](atelier-recall/README.md) |
+| Atelier 004 | Wide-budget recall sweep and 48 held-out Grok 4.3 layouts. BM25 over SelMem cores and over complete reports at 512 and 4,096 tokens | [Results and protocol](atelier-recall/ATELIER-004.md), [scored layouts](evidence/atelier-004-pilot-001/answers.json) |
 | LoCoMo strategy | Conversation-derived strategy, design and factual probes | [Strategy protocol](../docs/LOCOMO_STRATEGY.md) |
 
 **Results:** [ledger](RESULTS.md), [creativity findings](CREATIVITY_RESULTS.md), [static showcase](../docs/index.html), [compact evidence](evidence/README.md).

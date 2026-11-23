@@ -1,9 +1,12 @@
 mod actor;
 mod fixtures;
+mod layout;
 mod recall;
+mod vectors;
+mod wide;
 
 use fixtures::{history, Workshop, CALIBRATION, HOLDOUT, NIGHTS};
-use recall::{Arm, Packet, Replay, ARMS};
+use recall::{Arm, Packet, Replay, Snippets, ARMS};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::{collections::BTreeMap, env, fs, path::Path};
 use tiktoken_rs::{cl100k_base, CoreBPE};
@@ -13,6 +16,10 @@ const BUDGETS: [usize; 3] = [96, 128, 173];
 const LOADS: [usize; 3] = [0, 16, 64];
 const USAGE: &str = "atelier-recall sweep OUT
 atelier-recall plan OUT [--budget 128] [--distractors 0] [--repeats 2]
+atelier-recall sweep-004 OUT [--embeddings CACHE.json]
+atelier-recall replay-004 OUT ATELIER003_DESIGN_OR_PLAN.json
+atelier-recall plan-004 OUT --budgets B,B --distractors N [--repeats 1] [--embeddings CACHE.json]
+atelier-recall embedding-inputs-004 INPUTS.json
 atelier-recall actor OUT --max-http-calls N [--mock]
 atelier-recall score OUT RATINGS.json";
 
@@ -47,6 +54,8 @@ pub struct Cell {
     budget: usize,
     arm: Arm,
     packet: Packet,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    board: Option<layout::Board>,
 }
 
 fn collect(
@@ -60,6 +69,7 @@ fn collect(
     for mirror in 0..2 {
         let episodes = history(workshop, mirror, distractors);
         let mut replay = Replay::new(&episodes)?;
+        let snippets = Snippets::new(&episodes, true);
         save(
             &out.join(format!(
                 "history-{}-{distractors}-{mirror}.json",
@@ -71,7 +81,7 @@ fn collect(
             }),
         )?;
         for (commission, &brief) in workshop.briefs.iter().enumerate() {
-            for (budget, arm, packet) in replay.packets(bpe, brief, budgets) {
+            for (budget, arm, packet) in replay.packets(bpe, &snippets, brief, budgets) {
                 cells.push(Cell {
                     workshop: workshop.id.into(),
                     mirror,
@@ -81,6 +91,7 @@ fn collect(
                     budget,
                     arm,
                     packet,
+                    board: None,
                 });
             }
         }
@@ -169,6 +180,27 @@ fn run() -> Result<()> {
         [help] if help == "--help" || help == "-h" => println!("{USAGE}"),
         [stage, out] if stage == "sweep" => return sweep(Path::new(out)),
         [stage, out, options @ ..] if stage == "plan" => return plan(Path::new(out), options),
+        [stage, out, options @ ..] if stage == "plan-004" || stage == "sweep-004" => {
+            let (options, index) = match options {
+                [options @ .., flag, cache] if flag == "--embeddings" => {
+                    (options, Some(vectors::Index::load(Path::new(cache))?))
+                }
+                _ => (options, None),
+            };
+            if stage == "plan-004" {
+                return wide::plan(Path::new(out), options, index.as_ref());
+            }
+            if options.is_empty() {
+                return wide::sweep(Path::new(out), index.as_ref());
+            }
+            return Err(USAGE.into());
+        }
+        [stage, out, source] if stage == "replay-004" => {
+            return wide::replay_003(Path::new(out), Path::new(source));
+        }
+        [stage, out] if stage == "embedding-inputs-004" => {
+            return wide::vector_inputs(Path::new(out));
+        }
         [stage, out, flag, limit, mode @ ..]
             if stage == "actor"
                 && flag == "--max-http-calls"

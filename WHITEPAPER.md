@@ -363,6 +363,32 @@ creative quality and comparative advantage over retrieval as open questions.
 
 ## What remains unproved
 
+### Atelier 004 memory length and design transfer
+
+Atelier 004 delivers factual cores retained by SelMem and complete raw
+reports through the same BM25 ranker. Two held-out synthetic workshops
+supply six commissions and 256 distractor notes per history. Every one
+of the 48 Grok 4.3 layouts passes the grid check, and both trial reports
+are present in every prompt. In each pair, the first trial's viewer counts
+are swapped while the second trial stays fixed.
+
+At a 4,096-token ceiling, the core arm uses 1,037 memory tokens on average
+and the raw-report arm uses 4,085. Mean utility is 3.58/5 for both in one
+blind assessment. A successful pair must switch from an interruption
+to a concentration in the direction supported by the counts and preserve
+a plausible route to the second target in both layouts. The counts are
+2/6 on cores and 4/6 on raw reports at 4,096 tokens, and 0/6 and 3/6 at 512.
+Different readings of ambiguous layouts can change the ranking.
+
+In the separate offline calibration, both trials survive in memory
+at the largest load. Both native recall modes yield zero complete
+contexts out of six at 4,096 tokens. Ranking the retained cores with
+BM25 recovers both reports in six of six. The held-out pilot measures
+the resulting delivery path with one draw per condition and one blinded
+assistant. A comparative creativity claim requires replicated
+originality and utility judgments and control of trial position and
+delivered context length. [Results and protocol](experiments/atelier-recall/ATELIER-004.md#held-out-pilot-results).
+
 ### Creative collections: suggestive observations, no established advantage
 
 The guarded Creative Preview 003 completed 60 proposals from two complete conversation histories (788 turns), ten nights per history and five conditions: empty, BM25 RAG, equal-time no-sleep, post-sleep gists and post-sleep guarded retelling. All arms used matched direct generation. Retrieval was task-conditioned; retelling and its provenance guard were task-blind. The latter is a controlled readout intervention, not unchanged full native delivery. Reading profiles and axioms were withheld, and the response-choice selector was not invoked.

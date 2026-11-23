@@ -1,0 +1,28 @@
+{
+  "run": "atelier-004-pilot-001",
+  "protocol": "atelier-recall-004",
+  "model": "grok-4.3",
+  "temperature": 0.4,
+  "max_output_tokens": 900,
+  "mock": false,
+  "http_attempts": 48,
+  "memory_tokenizer": "cl100k_base",
+  "distractors": 256,
+  "budgets": [
+    512,
+    4096
+  ],
+  "workshops": [
+    "etching-and-mosaic",
+    "linen-and-lanterns"
+  ],
+  "repeats_per_cell": 1,
+  "blind_rater": "Codex assistant",
+  "original_archive_sha256": "ab2ceabdab9e667efc1bdcb504a0ada1f097aeb19190d0c1d3171e5bff9cc139",
+  "original_run_files_sha256": {
+    "plan.json": "916d9a09295f9dd68b7c23733efd58dbbecf46fcbb9d151f94468001a0961916",
+    "attempts.json": "f9750eec6b02fed7367d3f8584620f0b1bc8230e8cf74395413dd24b4788a3b9",
+    "blind.json": "3ea62ec8d3ababf5d76724c57c18351cbab71ed38bd5796b41c8e7690f418b42"
+  },
+  "original_ratings_sha256": "88b5b2bb26d0608321340c28b435d0f0c481eed8c385a3801fa4f3b1593f01fc"
+}

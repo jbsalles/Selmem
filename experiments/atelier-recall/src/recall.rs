@@ -1,7 +1,8 @@
 use crate::fixtures::{Episode, NIGHTS};
+use selmem::core::model::TraceStatus;
 use selmem::encode::semantic::{LexicalInterpreter, SemanticInterpreter};
-use selmem::recall::retrieve::{RecallBias, RecallWrite};
-use selmem::{EncodeInput, EntityProfile, SelectiveMemory};
+use selmem::recall::retrieve::{RecallBias, RecallWrite, RetrievalDump};
+use selmem::{EncodeInput, EntityProfile, SelectiveMemory, SelfRole};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use tiktoken_rs::CoreBPE;
@@ -11,6 +12,10 @@ use tiktoken_rs::CoreBPE;
 pub enum Arm {
     Selmem,
     Bm25Snippets,
+    SelmemTransfer,
+    SelmemCores,
+    Bm25Reports,
+    SemanticReports,
 }
 
 pub const ARMS: [Arm; 2] = [Arm::Selmem, Arm::Bm25Snippets];
@@ -25,16 +30,16 @@ pub struct Packet {
 }
 
 #[derive(Clone)]
-struct Passage {
-    source: String,
-    text: String,
+pub(crate) struct Passage {
+    pub source: String,
+    pub text: String,
 }
 
 fn compact(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-fn count(bpe: &CoreBPE, text: &str) -> usize {
+pub(crate) fn count(bpe: &CoreBPE, text: &str) -> usize {
     bpe.encode_ordinary(text).len()
 }
 
@@ -62,7 +67,12 @@ pub fn trial_report_tokens(bpe: &CoreBPE, events: &[Episode]) -> usize {
     count(bpe, &reports)
 }
 
-fn pack(bpe: &CoreBPE, ranked: &[Passage], events: &[Episode], capacity: usize) -> Packet {
+pub(crate) fn pack(
+    bpe: &CoreBPE,
+    ranked: &[Passage],
+    events: &[Episode],
+    capacity: usize,
+) -> Packet {
     let mut memory = String::new();
     let mut sources = Vec::new();
     let mut intact = BTreeSet::new();
@@ -119,7 +129,7 @@ fn terms(text: &str) -> impl Iterator<Item = String> + '_ {
         })
 }
 
-struct Snippets {
+pub(crate) struct Snippets {
     passages: Vec<Passage>,
     lengths: Vec<usize>,
     postings: BTreeMap<String, Vec<(usize, usize)>>,
@@ -127,14 +137,13 @@ struct Snippets {
 }
 
 impl Snippets {
-    fn new(events: &[Episode]) -> Self {
+    pub(crate) fn new(events: &[Episode], include_notes: bool) -> Self {
         let mut passages = Vec::new();
-        let mut lengths = Vec::new();
-        let mut postings = BTreeMap::<String, Vec<(usize, usize)>>::new();
         for event in events {
-            let notes: Vec<_> = event
-                .notes
-                .split_inclusive(['.', '?', '!', '\n'])
+            let notes: Vec<_> = include_notes
+                .then_some(event.notes)
+                .into_iter()
+                .flat_map(|notes| notes.split_inclusive(['.', '?', '!', '\n']))
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
                 .collect();
@@ -145,20 +154,25 @@ impl Snippets {
                     (start + 1..=(start + 3).min(notes.len()))
                         .map(move |end| notes[start..end].join(" "))
                 }));
-            for text in snippets {
-                let mut frequencies = BTreeMap::new();
-                for term in terms(&text) {
-                    *frequencies.entry(term).or_insert(0) += 1;
-                }
-                let index = passages.len();
-                lengths.push(frequencies.values().sum());
-                for (term, frequency) in frequencies {
-                    postings.entry(term).or_default().push((index, frequency));
-                }
-                passages.push(Passage {
-                    source: event.id.clone(),
-                    text,
-                });
+            passages.extend(snippets.map(|text| Passage {
+                source: event.id.clone(),
+                text,
+            }));
+        }
+        Self::index(passages)
+    }
+
+    fn index(passages: Vec<Passage>) -> Self {
+        let mut lengths = Vec::with_capacity(passages.len());
+        let mut postings = BTreeMap::<String, Vec<(usize, usize)>>::new();
+        for (index, passage) in passages.iter().enumerate() {
+            let mut frequencies = BTreeMap::new();
+            for term in terms(&passage.text) {
+                *frequencies.entry(term).or_insert(0) += 1;
+            }
+            lengths.push(frequencies.values().sum());
+            for (term, frequency) in frequencies {
+                postings.entry(term).or_default().push((index, frequency));
             }
         }
         let average_length = lengths.iter().sum::<usize>() as f64 / passages.len().max(1) as f64;
@@ -170,7 +184,7 @@ impl Snippets {
         }
     }
 
-    fn ranked(&self, query: &str) -> Vec<Passage> {
+    pub(crate) fn ranked(&self, query: &str) -> Vec<Passage> {
         let mut scores = vec![0.0; self.passages.len()];
         for term in terms(query).collect::<BTreeSet<_>>() {
             if let Some(hits) = self.postings.get(&term) {
@@ -218,19 +232,26 @@ pub struct ReplayAudit {
 
 pub struct Replay<'a> {
     book: SelectiveMemory,
-    snippets: Snippets,
     events: &'a [Episode],
     pub audit: ReplayAudit,
 }
 
 impl<'a> Replay<'a> {
     pub fn new(events: &'a [Episode]) -> crate::Result<Self> {
+        Self::with_limits(events, NIGHTS, 16)
+    }
+
+    pub(crate) fn with_limits(
+        events: &'a [Episode],
+        nights: usize,
+        candidate_limit: usize,
+    ) -> crate::Result<Self> {
         let mut profile = EntityProfile::new("atelier");
-        profile.max_recall = 16;
+        profile.max_recall = candidate_limit;
         let mut book = SelectiveMemory::new(profile).detach_clock();
         let mut admitted = 0;
         let mut trial_admissions = Vec::new();
-        for day in 0..=NIGHTS {
+        for day in 0..=nights {
             if day > 0 {
                 book.advance_hours(24.0);
             }
@@ -269,7 +290,6 @@ impl<'a> Replay<'a> {
         Ok(Self {
             book,
             events,
-            snippets: Snippets::new(events),
             audit: ReplayAudit {
                 episodes: events.len(),
                 admitted,
@@ -279,25 +299,71 @@ impl<'a> Replay<'a> {
         })
     }
 
-    pub fn packets(
+    pub(crate) fn ranked(
         &mut self,
-        bpe: &CoreBPE,
-        commission: &str,
-        budgets: &[usize],
-    ) -> Vec<(usize, Arm, Packet)> {
-        let query =
-            format!("First glance at a target in an otherwise regular display. {commission}");
-        let (recalls, _) =
-            self.book
-                .remember_with(&query, RecallWrite::ReadOnly, RecallBias::Observed, &[]);
-        let selmem: Vec<_> = recalls
+        query: &str,
+        bias: RecallBias,
+    ) -> (Vec<Passage>, RetrievalDump) {
+        let (recalls, dump) = self
+            .book
+            .remember_with(query, RecallWrite::ReadOnly, bias, &[]);
+        let passages = recalls
             .into_iter()
             .map(|recall| Passage {
                 source: self.book.store.traces[&recall.trace_id].source.clone(),
                 text: recall.narrative,
             })
             .collect();
-        let bm25 = self.snippets.ranked(&query);
+        (passages, dump)
+    }
+
+    pub(crate) fn retained_index(&self) -> Snippets {
+        let store = &self.book.store;
+        let passages = store
+            .active_ids()
+            .into_iter()
+            .map(|id| &store.traces[&id])
+            .filter(|trace| {
+                trace.personal.role == SelfRole::Episode
+                    && !trace.suppressed
+                    && trace.status != TraceStatus::Latent
+                    && !trace.core.trim().is_empty()
+            })
+            .map(|trace| Passage {
+                source: trace.source.clone(),
+                text: trace.core.clone(),
+            })
+            .collect();
+        Snippets::index(passages)
+    }
+
+    pub(crate) fn trial_candidates(&self, dump: &RetrievalDump) -> Vec<serde_json::Value> {
+        dump.candidates
+            .iter()
+            .flat_map(|candidate| {
+                let trace = &self.book.store.traces[&candidate.trace_id];
+                evidence_ids(self.events, &trace.core).map(move |id| {
+                    serde_json::json!({
+                        "trial": id, "trace": trace.id, "status": format!("{:?}", candidate.status),
+                        "score": candidate.score, "eligible": candidate.is_eligible(),
+                        "selected": dump.selected.contains(&trace.id),
+                    })
+                })
+            })
+            .collect()
+    }
+
+    pub fn packets(
+        &mut self,
+        bpe: &CoreBPE,
+        snippets: &Snippets,
+        commission: &str,
+        budgets: &[usize],
+    ) -> Vec<(usize, Arm, Packet)> {
+        let query =
+            format!("First glance at a target in an otherwise regular display. {commission}");
+        let (selmem, _) = self.ranked(&query, RecallBias::Observed);
+        let bm25 = snippets.ranked(&query);
         let mut packets = Vec::new();
         for &budget in budgets {
             for (arm, ranked) in [(Arm::Selmem, &selmem), (Arm::Bm25Snippets, &bm25)] {

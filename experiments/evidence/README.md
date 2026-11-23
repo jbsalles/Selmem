@@ -28,6 +28,16 @@ exact deduplicated memory blocks, actor settings, commission texts and
 source hashes. These two files support auditing and rescoring the completed
 study. [Results and limitations](../ATELIER_TRANSFER_RESULTS.md).
 
+## Atelier 004 layout evidence
+
+The [atelier-004-pilot-001](atelier-004-pilot-001/) export stores all
+48 layouts, grid checks, brief and board specifications, memory token
+counts and one-based trial positions. Each row includes a blind Codex
+assessment of the design. The `manifest.json` records the original run
+hashes, and `calibration-sweep.csv` records the separate offline sweep.
+Use the original `blind.json` or `blind.html` for a new blind rating.
+[Pilot results and score reproduction](../atelier-recall/ATELIER-004.md).
+
 ## Normative rule-following evidence
 
 The separate [normative-wide-012](normative-wide-012/) export contains all 192

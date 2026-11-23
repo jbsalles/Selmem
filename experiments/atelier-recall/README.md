@@ -1,5 +1,7 @@
 # Atelier 003
 
+See [Atelier 004](ATELIER-004.md) for the wide-budget sweep and structured-layout pilot.
+
 This experiment compares native SelMem recall with BM25 over short excerpts
 under the same token cap. Each workshop has two viewers' trials. In mirror 0,
 an interruption draws the first glance from five of six visitors and a

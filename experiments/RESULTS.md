@@ -101,6 +101,19 @@ requiring both proposals to be feasible scored **4/12** for SelMem and
 different commission, identical prompts produced different feasibility
 scores across draws. [Results, calibration and compact evidence](atelier-recall/RESULTS.md).
 
+## Atelier 004 compression and transfer (November 2026)
+
+`atelier-004-pilot-001` completed 48 Grok 4.3 layouts in 48 attempts.
+Every layout passed grid validation and every prompt carried both
+trial reports. The pilot compares BM25 over surviving SelMem cores
+with BM25 over the full set of reports. One blinded assistant coded
+0/6 versus 3/6 feasible forward pairs with a plausible route at the
+512-token cap and 2/6 versus 4/6 at 4,096. At the wider cap, the arms
+used 1,037 versus 4,085 memory tokens with a mean utility of 3.58/5
+each. Ambiguous device labels, six commissions and one draw per
+condition limit the quality comparison.
+[Results, calibration and scored layouts](atelier-recall/ATELIER-004.md#held-out-pilot-results).
+
 ## Creative collections and response influence
 
 The creative results are now published as [compact evidence](evidence/README.md); see [CREATIVITY_RESULTS.md](CREATIVITY_RESULTS.md) for the distinctions between creative examples, memory influence and demonstrated advantage.
