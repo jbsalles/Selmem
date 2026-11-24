@@ -38,7 +38,8 @@ fn weather_does_not_keep_only_a_comma_separated_subject() {
 
 #[test]
 fn weather_preserves_an_artistic_comparison_after_an_introductory_comma() {
-    let event = "For after all in figures, Delacroix and Millet did better than the Impressionists.";
+    let event =
+        "For after all in figures, Delacroix and Millet did better than the Impressionists.";
     let mut mem = SelectiveMemory::new(EntityProfile::tender("test")).detach_clock();
     let id = mem.live(event).trace_id.unwrap();
     assert!(mem.pin(&id));
