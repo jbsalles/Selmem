@@ -5,11 +5,15 @@ Selective reconstructive memory for an LLM entity. v0.5
 
 An LLM maps context to the next token. Adding facts increases coverage, but does not necessarily create divergence: identical contexts tend toward identical continuations. 
 
-SelMem goal is not more memory, but path-dependent memory: selection, reconstruction, sleep, rumination, and identity transform experience into a history that actively shapes future context. The result is not a taller log, but a different past and therefore a different trajectory.
+SelMem studies how selection, co-recall, reconstruction and sleep can give copies of the same model different ways of interpreting experience. The creative hypothesis is that those interpretations can produce a recognizable way of solving new problems.
 
 **Hypothesis:** After a year of the same stream, two copies of the same model that retained one hour on one side only no longer remember or forget the same things. Measured on the book, retrieve, and the mouth. Historical exploratory runs motivated this hypothesis; durable behavioral singularity and useful creativity remain to be demonstrated.
 
 **Research update — October 2026.** The creative experiments now have recorded proposals, matched controls and compact public evidence. There are early qualitative indications consistent with creative recombination and memory-conditioned variation, but **no proven creativity advantage attributable to SelMem**. Interesting proposals also occur without memory; the guarded preview and fixed-pool selection diagnostic do not establish superiority. Read the [creativity findings](experiments/CREATIVITY_RESULTS.md), inspect the [evidence](experiments/evidence/README.md), or open the [results showcase](docs/index.html).
+
+**Van Gogh memory transposition, December 2026.** Two rehearsal histories yielded different interpretations of the same studio observation. Three of four Grok 4.3 retellings passed the automated check and all three survived 30 simulated nights in storage. At day 30 the rule narrator returned the factual core on all four targeted traces. The rejected retelling blocked the creative phase before any proposals were generated. [Results and recall audit](experiments/VANGOGH_TRANSPOSITION_RESULTS.md).
+
+**Brussels shipment transition, December 2026.** The final pilot supplied receipt confirmation in seven of eight late contexts across the 4,000- and 100,000-token budgets. Grok updated the Wheatfield's custody correctly in **0/8** late replies. This measures how the actor uses a dated update after it reaches the context. [Results and cutoffs](experiments/vangogh-realistic/BRUSSELS-100K-V3.md#recorded-first-pass).
 
 **Workshop transfer, November 2026.** On 96 Grok 4.3 proposals, exchanging two recorded trial outcomes switched the artistic device in **10/12 SelMem pairs** and **12/12 BM25 pairs** under blind coding. The truncated-memory and no-memory controls each produced **1/12** forward switches. SelMem delivered the caller-marked outcomes after four sleep cycles. The actor was asked to compare the trials, and mean originality ranged from 1.54 to 1.67/5 across the arms. [Results, limits and evidence](experiments/ATELIER_TRANSFER_RESULTS.md).
 
@@ -78,6 +82,8 @@ experience → interpret → paint → split → gate → core
 The model never sees the archive. Only gist, core, schema, affect, fidelity, confidence, mood, living axioms, schema centers. Access is availability. Confidence is whether the current gist is still trusted. Suppression withholds an hour from default recall without leaving the book.
 
 `tender` / `austere` are two gates on the same corpus, not characters. After nights the books can differ. That is the claim above, not a personality.
+
+**Dated observations.** For an admitted episode with an explicit calendar date, the factual core can retain a bounded source passage with the action, date and nearby context. The rules and model-backed recall paths use that passage directly during reconstruction. Distinct dated cores or sources retain their own provenance during consolidation. An episode needs room for the dated passage in the memory budget. The parser handles English and French day–month wording and ISO dates. Dates keep their original precision and remain separate from the memory's ingestion clock.
 
 **Observation support.** Admission of a new trace and retention of another observation supporting an existing trace are separate operations. With `observation_evidence` enabled, stable caller-provided observation identities accumulate bounded support; replayed identities do not count twice. Support accompanies a selected trace without becoming gist/core rewrite material. Caller identities do not prove statistical independence. See [PARAMETERS.md](PARAMETERS.md).
 

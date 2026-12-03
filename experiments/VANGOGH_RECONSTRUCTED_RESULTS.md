@@ -108,6 +108,42 @@ should freeze independent briefs, preserve complete sentences, compare the
 same content with attribution corrected, and rate source fidelity alongside
 artistic quality.
 
+## Matched attribution replay
+
+`vangogh-delacroix-replay-001` varied the painter credited for the remembered
+technique. Each of four new briefs had the same notebook, model and
+settings across three variants. A one-letter label assigned the note to
+Vincent, Delacroix or an unknown painter. All 12 Grok 4.3 responses completed.
+
+| Comparison | Different first action |
+| --- | ---: |
+| Vincent and Delacroix | 2/4 |
+| Vincent and unknown | 3/4 |
+| Delacroix and unknown | 2/4 |
+
+The Vincent–Delacroix comparison yielded zero different pairs with clearly
+feasible proposals on both sides. The Delacroix variant explicitly credited
+him in 2/4 answers. The Vincent variant produced zero first-person claims
+to the disputed technique. These ratings come from one exploratory reader.
+Attribution in the answer could reveal the condition, and the run supplied
+one response per variant and brief.
+
+Plan and collect a fresh replica with the recorded settings and
+`GROK_API_KEY` set.
+
+```sh
+manifest=experiments/vangogh-reconstructed/Cargo.toml
+trial=target/vangogh-delacroix-replay-002
+mkdir -p target
+cargo run --release --locked --manifest-path "$manifest" -- attribution-plan "$trial"
+cargo run --release --locked --manifest-path "$manifest" -- attribution-actor "$trial" 12
+```
+
+The analyzed replay archive has SHA-256
+`c70d17997e984464807a07e0e8c1bb3f377d03152d5af751010f580a6dbdab56`.
+Its `plan.json` has SHA-256
+`69b0576ff505d46a327811171344f219daa9ff2f31c19a33e768afc759298caf`.
+
 ## Artifact identity
 
 The supplied requests, responses and condition mapping have these SHA-256

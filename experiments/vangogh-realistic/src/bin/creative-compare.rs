@@ -1,4 +1,8 @@
 //! Matched creative briefs with four memory conditions and blind human ratings.
+#[path = "../grok_chat.rs"]
+mod grok_chat;
+
+use grok_chat::grok;
 use selmem::{EncodeInput, EntityProfile, RecallBias, RecallWrite, SelectiveMemory};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -6,9 +10,7 @@ use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs::{self, OpenOptions},
-    io::Write,
     path::Path,
-    process::{Command, Stdio},
 };
 use tiktoken_rs::{cl100k_base, CoreBPE};
 
@@ -259,42 +261,6 @@ fn prepare(bytes: &[u8], bpe: &CoreBPE, budget: usize, samples: usize) -> Result
     Ok(jobs)
 }
 
-fn grok(payload: &Value, key: &str, raw_path: &Path) -> Result<Value> {
-    let mut child = Command::new("curl")
-        .args([
-            "--disable",
-            "--silent",
-            "--show-error",
-            "--fail-with-body",
-            "--max-time",
-            "180",
-            "--config",
-            "-",
-            "--header",
-            "Content-Type: application/json",
-        ])
-        .arg("https://api.x.ai/v1/chat/completions")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()?;
-    // Both the authorization header and JSON are supplied through stdin.
-    let mut stdin = child.stdin.take().ok_or("no curl stdin")?;
-    writeln!(stdin, "header = \"Authorization: Bearer {key}\"")?;
-    writeln!(
-        stdin,
-        "data-binary = {}",
-        serde_json::to_string(&payload.to_string())?
-    )?;
-    drop(stdin);
-    let result = child.wait_with_output()?;
-    fs::write(raw_path, &result.stdout)?;
-    if !result.status.success() {
-        return Err(format!("Grok request failed, response at {}", raw_path.display()).into());
-    }
-    Ok(serde_json::from_slice(&result.stdout)?)
-}
-
 fn export(out: &Path, jobs: &[Job]) -> Result<()> {
     let mut blind = Vec::new();
     for job in jobs {
@@ -475,7 +441,12 @@ fn run() -> Result<()> {
             "messages":[{"role":"system","content":SYSTEM},{"role":"user","content":user}]});
         calls += 1;
         write_json(&calls_path, &calls)?;
-        let response = grok(&payload, &key, &out.join(format!("http-{calls:04}.json")))?;
+        let response = grok(
+            &payload,
+            &key,
+            &out.join(format!("http-{calls:04}.json")),
+            180,
+        )?;
         let proposal = response["choices"][0]["message"]["content"]
             .as_str()
             .filter(|s| !s.trim().is_empty())

@@ -2,6 +2,12 @@
 
 **The project has early qualitative indications consistent with creative recombination and memory-conditioned variation. It has not demonstrated a useful creativity advantage attributable to SelMem.** Interesting outputs are a reason to test the hypothesis; they are not evidence that the same model could not produce equally good answers without memory.
 
+The later [Atelier and Van Gogh pilots](ATELIER_VAN_GOGH_RESULTS.md) found
+fewer strict Atelier 004 transfer successes with surviving cores than with
+raw reports. The Delacroix replay changed the first action on two briefs,
+with zero feasible changed pairs. The transposition run reached the 30-night
+memory check and collected zero creative proposals.
+
 ## What is published
 
 [Compact exports](evidence/README.md) retain exact proposals and provenance from the four earlier lots below and the Atelier pilots. The earlier lots have an exploratory unblinded review. Atelier 002, 003 and 004 each use one assistant rater blinded to condition. Original run trees, caches, transport logs and checkpoint vaults stay in separate local archives.
@@ -84,6 +90,18 @@ The 600- and 6,480-proposal longitudinal plans remain available; their scale is 
 ## Van Gogh attribution follow-up, November 2026
 
 The [reconstructed-memory audit](VANGOGH_RECONSTRUCTED_RESULTS.md) compares six final memories over two historical windows. A targeted Grok 4.3 pilot supplies 240 words per condition and obtains two completed painting proposals. The survivor-summary output attributes a blue-shadow and yellow-light technique to Delacroix. The reconstructed output recalls performing it personally. Both use the same main palette. The encoded trace already lost the quotation speaker, and generation carries that error forward. The brief was selected after inspecting the failure, surrounding memory content differs, and the review was qualitative. This supplies a concrete attribution-transfer case. The creativity question remains open.
+
+The [matched attribution replay](VANGOGH_RECONSTRUCTED_RESULTS.md#matched-attribution-replay) varied only the credit in the note. Vincent and Delacroix produced different first actions on two of four briefs. Neither different pair met the feasibility requirement in both conditions. A separate [visual study](vangogh-two-distances/README.md#pilot-results) found little dual recognition under either image feedback or a revised renderer.
+
+## Van Gogh memory transposition, December 2026
+
+The pilot paired the same observation with different episodes in two rehearsed
+histories. One interpretation of a print emphasized gradual revelation and
+the other emphasized adjacency and contrast. All three accepted
+interpretations survived 30 nights in storage. The normal rule narrator
+returned the factual core on each targeted trace at day 30. One rejected
+retelling stopped the transfer phase before any designs were generated.
+[Protocol, checkpoints and evidence limits](VANGOGH_TRANSPOSITION_RESULTS.md).
 
 ## Atelier workshop transfer, November 2026
 

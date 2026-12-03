@@ -1,5 +1,6 @@
 use crate::core::model::{now_secs, MemoryTrace, Mood};
 use crate::core::profile::EntityProfile;
+use std::{cell::RefCell, collections::HashMap};
 
 pub fn token_set(text: &str) -> Vec<String> {
     let mut out = Vec::new();
@@ -24,8 +25,10 @@ pub fn token_set(text: &str) -> Vec<String> {
 }
 
 pub fn lexical_similarity(a: &str, b: &str) -> f32 {
-    let sa = token_set(a);
-    let sb = token_set(b);
+    token_similarity(&token_set(a), &token_set(b))
+}
+
+fn token_similarity(sa: &[String], sb: &[String]) -> f32 {
     if sa.is_empty() || sb.is_empty() {
         return 0.0;
     }
@@ -36,6 +39,24 @@ pub fn lexical_similarity(a: &str, b: &str) -> f32 {
     } else {
         inter as f32 / union as f32
     }
+}
+
+type NoveltyCache = HashMap<String, Vec<String>>;
+
+thread_local! {
+    static NOVELTY_CACHE: RefCell<Option<NoveltyCache>> = const { RefCell::new(None) };
+}
+
+/// Reuse exact lexical token sets during one replay. The scope owns its cache.
+pub fn with_novelty_cache<R>(work: impl FnOnce() -> R) -> R {
+    struct Restore(Option<NoveltyCache>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            NOVELTY_CACHE.with(|cache| cache.replace(self.0.take()));
+        }
+    }
+    let _restore = Restore(NOVELTY_CACHE.with(|cache| cache.replace(Some(HashMap::new()))));
+    work()
 }
 
 /// LoCoMo-style transport headers describe a source, not a new experience.
@@ -53,11 +74,62 @@ pub fn novelty(text: &str, gists: &[String]) -> f32 {
     if gists.is_empty() {
         return 1.0;
     }
-    let nearest = gists
-        .iter()
-        .map(|g| lexical_similarity(event_content(text), event_content(g)))
-        .fold(0.0_f32, f32::max);
+    let words = token_set(event_content(text));
+    let nearest = NOVELTY_CACHE.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        gists
+            .iter()
+            .map(|gist| {
+                let content = event_content(gist);
+                if let Some(cache) = cache.as_mut() {
+                    if let Some(previous) = cache.get(content) {
+                        return token_similarity(&words, previous);
+                    }
+                    let current = token_set(content);
+                    let score = token_similarity(&words, &current);
+                    if cache.len() >= 32_768 {
+                        cache.clear();
+                    }
+                    cache.insert(content.to_owned(), current);
+                    score
+                } else {
+                    token_similarity(&words, &token_set(content))
+                }
+            })
+            .fold(0.0_f32, f32::max)
+    });
     1.0 - nearest
+}
+
+#[cfg(test)]
+mod novelty_tests {
+    use super::*;
+
+    #[test]
+    fn scoped_cache_keeps_the_exact_lexical_result() {
+        let gists: Vec<_> = [
+            "Ordinary snippets share an apple.",
+            "Conversation on Thursday, Vincent said: blue été golden",
+            "A pale violet room.",
+            "a",
+            "",
+        ]
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+        let query = "Conversation on Monday, Theo said: blue, golden été";
+        let expected = 1.0
+            - gists
+                .iter()
+                .map(|gist| lexical_similarity(event_content(query), event_content(gist)))
+                .fold(0.0_f32, f32::max);
+        assert_eq!(novelty(query, &gists), expected);
+        with_novelty_cache(|| {
+            assert_eq!(novelty(query, &gists), expected);
+            assert_eq!(novelty(query, &gists), expected);
+        });
+        NOVELTY_CACHE.with(|cache| assert!(cache.borrow().is_none()));
+    }
 }
 
 pub fn encode_score(

@@ -304,6 +304,7 @@ pub fn update(
         return ObservationUpdate::None;
     }
     let channel = format!("{channel:?}");
+    let dated = crate::encode::calendar::has_dated_claim(&claim);
     let mut candidates = Vec::new();
     for (id, g) in &store.observation_evidence.groups {
         if g.source != source {
@@ -325,6 +326,15 @@ pub fn update(
         let counts = g.counts();
         if counts.contains_key(&claim) {
             candidates.push((id.clone(), 1.0, false));
+            continue;
+        }
+        // Updates to dated plans need their own provenance and recall entry.
+        // Corroborating exact repeats still accumulate in the same group.
+        if dated
+            || counts
+                .keys()
+                .any(|other| crate::encode::calendar::has_dated_claim(other))
+        {
             continue;
         }
         let similarity = counts

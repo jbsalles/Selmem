@@ -1,3 +1,4 @@
+mod attribution_trial;
 mod briefs;
 mod corpus;
 mod score;
@@ -466,6 +467,9 @@ fn actor(run: &Path, config: &Manifest, cap: usize) -> Result<()> {
 fn main() -> Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
     match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
+        ["attribution-plan", run] => attribution_trial::plan(Path::new(run)),
+        ["attribution-actor", run, cap] => attribution_trial::actor(Path::new(run), cap.parse()?, false),
+        ["attribution-actor", run, cap, "--mock"] => attribution_trial::actor(Path::new(run), cap.parse()?, true),
         ["prepare", letters, run, budget] => prepare(Path::new(letters), Path::new(run), budget.parse()?),
         [action @ ("synthesize" | "embed" | "actor"), run, cap] => {
             let run = Path::new(run);
@@ -484,7 +488,7 @@ fn main() -> Result<()> {
             plan(run, &[read(&run.join("history-0.json"))?, read(&run.join("history-1.json"))?], &read(&run.join("manifest.json"))?)
         }
         ["score", run, ratings] => score::report(Path::new(run), Path::new(ratings)),
-        _ => Err("Usage: prepare LETTERS_DIR RUN BUDGET | synthesize RUN HTTP_CAP | embed RUN HTTP_CAP | plan RUN | actor RUN HTTP_CAP | score RUN RATINGS_JSON".into()),
+        _ => Err("Usage: prepare LETTERS_DIR RUN BUDGET | synthesize RUN HTTP_CAP | embed RUN HTTP_CAP | plan RUN | actor RUN HTTP_CAP | score RUN RATINGS_JSON | attribution-plan RUN | attribution-actor RUN HTTP_CAP [--mock]".into()),
     }
 }
 

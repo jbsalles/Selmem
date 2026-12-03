@@ -540,6 +540,16 @@ fn speak_self(
             false,
         );
     }
+    let trace = &store.traces[trace_id];
+    if let Some(passage) = crate::encode::calendar::reconstruction(trace) {
+        return (
+            passage.to_owned(),
+            format!("dated observation (fidelity {:.2})", trace.fidelity),
+            trace.fidelity,
+            false,
+            false,
+        );
+    }
 
     let generated = {
         let trace = store.traces.get(trace_id).unwrap();

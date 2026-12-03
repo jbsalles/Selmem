@@ -335,6 +335,7 @@ pub struct RealityAnchor {
     pub observation_id: Option<String>,
     pub claim: String,
     pub verifiable: bool,
+    pub passages: super::source_passages::SourcePassages,
 }
 
 impl Default for RealityAnchor {
@@ -343,6 +344,7 @@ impl Default for RealityAnchor {
             observation_id: None,
             claim: String::new(),
             verifiable: false,
+            passages: Default::default(),
         }
     }
 }
@@ -563,8 +565,15 @@ pub struct MemoryTrace {
 }
 
 pub(crate) const OBSERVED_EXCERPT_OPERATION: &str = "observed-excerpt";
+pub(crate) const DATED_CORE_OPERATION: &str = "dated-core";
 
 impl MemoryTrace {
+    pub(crate) fn has_dated_core(&self) -> bool {
+        self.operations
+            .iter()
+            .any(|op| op.kind == DATED_CORE_OPERATION && op.origin == EvidenceOrigin::Event)
+    }
+
     pub(crate) fn has_observed_excerpt(&self) -> bool {
         self.operations
             .iter()

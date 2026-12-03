@@ -1,4 +1,5 @@
 pub mod affect;
+pub(crate) mod calendar;
 pub mod core;
 pub mod embed;
 pub mod gate;
@@ -6,6 +7,8 @@ pub mod identity;
 pub mod intake;
 pub mod interpret;
 pub mod paint;
+#[doc(hidden)]
+pub mod replay_similarity;
 pub mod scoring;
 pub mod split;
 

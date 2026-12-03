@@ -51,6 +51,11 @@ pub fn accept_core(proposed: &str, event: &str) -> Option<String> {
     if p.chars().count() > 1000 {
         return None;
     }
+    // Membership of the date's individual words does not license attaching
+    // the date to a different action. Keep the source's dated wording.
+    if super::calendar::has_dated_claim(p) && !event.contains(p) {
+        return None;
+    }
     let p = p.to_string();
     if let Some((speaker, _)) = reported_speech(event) {
         if reported_speech(&p).map(|(s, _)| s) != Some(speaker) {
@@ -139,6 +144,9 @@ pub fn maybe_set_core(
     let Some(tid) = decision.trace_id.as_deref() else {
         return;
     };
+    if store.traces.get(tid).is_some_and(|t| t.has_dated_core()) {
+        return;
+    }
     let Some(raw) = narrator.extract_core(event) else {
         return;
     };

@@ -36,30 +36,26 @@ fn curl_post(url: &str, api_key: Option<&str>, body: &str) -> Result<String, Str
         "-",
         url,
     ]);
-    cmd.arg("--data-binary").arg(body);
     // wait_with_output only reads handles piped before spawn. Inherited stdout
     // is why the body showed on the terminal and the parser saw 0 bytes.
     cmd.stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped());
     let mut child = cmd.spawn().map_err(|e| e.to_string())?;
-    if let Some(stdin) = child.stdin.as_mut() {
+    let written = child.stdin.take().map(|mut stdin| {
         if let Some(k) = api_key {
-            let line = format!(
-                "header = \"Authorization: Bearer {}\"\n",
-                k.replace('"', "")
-            );
-            stdin
-                .write_all(line.as_bytes())
-                .map_err(|e| e.to_string())?;
+            writeln!(stdin, "header = \"Authorization: Bearer {}\"", json_esc(k))?;
         }
-    }
+        // Inline images can exceed the OS limit for a single command argument.
+        writeln!(stdin, "data-binary = \"{}\"", json_esc(body))
+    });
     let out = child.wait_with_output().map_err(|e| e.to_string())?;
     let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
     let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
     if !out.status.success() {
         return Err(if stderr.is_empty() { stdout } else { stderr });
     }
+    written.transpose().map_err(|e| e.to_string())?;
     let raw = if stdout.contains("__SELMEM_HTTP__:") {
         stdout
     } else {

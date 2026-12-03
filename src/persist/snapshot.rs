@@ -62,6 +62,7 @@ pub fn assemble_trace(
         observation_id: observation_id.clone(),
         claim: core.clone(),
         verifiable: !core.is_empty(),
+        passages: Default::default(),
     };
     MemoryTrace {
         personal: Default::default(),

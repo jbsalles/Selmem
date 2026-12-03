@@ -22,6 +22,10 @@ The Van Gogh preparation pipeline and the reconstructed-memory audit add histori
 | Historical creative transfer | Original four-condition assay and target/sham follow-up | [Creative transfer](genesis/CREATIVITY.md) |
 | Atelier 003 | Recall under a token cap and 48 held-out Grok 4.3 proposals scored for device transfer and feasibility | [Results](atelier-recall/RESULTS.md), [protocol and runner](atelier-recall/README.md) |
 | Atelier 004 | Wide-budget recall sweep and 48 held-out Grok 4.3 layouts. BM25 over SelMem cores and over complete reports at 512 and 4,096 tokens | [Results and protocol](atelier-recall/ATELIER-004.md), [scored layouts](evidence/atelier-004-pilot-001/answers.json) |
+| Van Gogh at two viewing distances | Generate poster geometry, revise with image feedback and compare two Rust renderers in a recognition task | [Runner and results](vangogh-two-distances/README.md) |
+| Delacroix attribution replay | Hold a note fixed while changing its credited painter across four commissions | [Results and runner](VANGOGH_RECONSTRUCTED_RESULTS.md#matched-attribution-replay) |
+| Van Gogh memory transposition | Change rehearsal links in otherwise shared histories and track revised interpretations through 30 nights. The creative phase stopped at the acceptance gate. | [Audit and results](VANGOGH_TRANSPOSITION_RESULTS.md) |
+| Brussels shipment state | Compare calendar preservation, source passage coverage and grounded decisions before and after the Wheatfield receipt | [100k layout pilot](vangogh-realistic/BRUSSELS-100K-V2.md), [4k and 100k shipment pilot](vangogh-realistic/BRUSSELS-100K-V3.md) |
 | LoCoMo strategy | Conversation-derived strategy, design and factual probes | [Strategy protocol](../docs/LOCOMO_STRATEGY.md) |
 
 **Results:** [ledger](RESULTS.md), [creativity findings](CREATIVITY_RESULTS.md), [static showcase](../docs/index.html), [compact evidence](evidence/README.md).

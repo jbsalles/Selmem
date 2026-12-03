@@ -4,6 +4,39 @@ Selective reconstructive memory for LLM entities. v0.5
 
 ---
 
+## Van Gogh memory transposition, December 2026
+
+In two histories with the same observations, the association learner paired
+the same print placement with different studio events. A task-blind Grok 4.3
+retelling emphasized gradual revelation in one history and perceptual
+contrast in the other. Three of four retellings passed a separate request to
+the same model and survived 30 nights in the living gists. The rule narrator
+returned the factual core of all four probed traces once their fidelity fell
+below 0.42.
+
+The controlled rewrite tests interpretation and retention. The fourth
+retelling failed the predeclared requirement for two complete pairs, leaving
+the proposed creativity test unmeasured. To test a creative signature, the
+recipient of an exchanged interpretation would need to adopt the donor's
+approach on several new commissions while maintaining utility and feasibility.
+[Pilot results and scope](experiments/VANGOGH_TRANSPOSITION_RESULTS.md).
+
+## Brussels shipment transition, December 2026
+
+The Brussels assays trace how a dated fact passes through memory storage,
+context selection and the actor's decision. In the 100,000-token layout
+pilot, retained source passages and raw RAG both produced 23 correct fact
+values out of 28. No arm completed a valid layout.
+
+The shipment pilot used two cutoffs. The early history ends with Vincent's
+report that he sent the Wheatfield. The later history includes Theo's
+confirmation of receipt. Seven of eight late contexts supplied the receipt.
+All eight responses missed the custody update. Two proposed the correct
+mounting and dispatch action without satisfying its grounding requirements.
+The tested evidence comes from one correspondence history and one transition.
+[Layout pilot](experiments/vangogh-realistic/BRUSSELS-100K-V2.md#recorded-first-pass)
+and [shipment pilot](experiments/vangogh-realistic/BRUSSELS-100K-V3.md#recorded-first-pass).
+
 ## Van Gogh follow-up, November 2026
 
 The [memory audit and two-response pilot](experiments/VANGOGH_RECONSTRUCTED_RESULTS.md) document an attribution loss already present in an encoded trace. A passage quoting Delacroix becomes a first-person recollection in the reconstructed memory, then a stated influence in a new painting proposal. The survivor-summary control retains Delacroix as the source. The prompts contain 558 and 566 provider-reported tokens, with 240 memory words each. Their surrounding content differs, and the selected brief directly evokes the source scene. This demonstrates transfer of an attribution error in one case. A reconstruction-specific creativity benefit and general error frequency require further measurement.
@@ -361,6 +394,21 @@ six commissions, two draws per cell, and a single blind rating. It leaves
 creative quality and comparative advantage over retrieval as open questions.
 [Results and compact evidence](experiments/ATELIER_TRANSFER_RESULTS.md).
 
+### Atelier and Van Gogh follow-ups
+
+Atelier 004 delivered both trial reports to all 48 prompts. At a 4,096-token
+cap, the SelMem-core and raw-report arms used means of 1,037 and 4,085 tokens
+and had equally rated utility. Strict paired transfer reached 2/6 and 4/6
+respectively. The pilot measures a delivery saving with this ranker and the
+judgments of one blind rater.
+
+In Brussels 004, seven of eight later contexts included the Wheatfield
+receipt. All eight replies missed the updated custody state. In the studio
+transposition pilot, three accepted interpretations stayed in memory for
+30 nights. At the last checkpoint, the narrator returned the factual cores.
+A rejected retelling prevented the creative test from starting.
+[Pilot results and scoring](experiments/ATELIER_VAN_GOGH_RESULTS.md).
+
 ## What remains unproved
 
 ### Atelier 004 memory length and design transfer
@@ -424,6 +472,7 @@ Comparative creative quality remains an open question.
 
 - Durable behavioral differences beyond the trained actor and situation.
 - Transfer of those differences with memory and their selective removal by lesions.
+- Delivery of a retained subjective interpretation after long sleep, followed by a matched memory swap on new creative briefs.
 - A general causal advantage specifically from reconstruction over competent semantic retrieval or task-conditioned/rolling summaries; the v4 pilot compared only deterministic baselines.
 - Original and useful designs whose historical dependence is causally established.
 

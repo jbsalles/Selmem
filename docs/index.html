@@ -16,7 +16,7 @@
 <div class="wrap">
 <header>
 <a class="brand" href="https://github.com/jbsalles/Selmem/blob/main/README.md" aria-label="SelMem project readme">Sel<span>Mem</span></a>
-<nav aria-label="Page navigation"><a href="#findings">Findings</a><a href="#causal">Causal ablations</a><a href="#normative">Normative memory</a><a href="#self">Contextual self</a><a href="#contextual">Transfer pilots</a><a href="#atelier">Workshop transfer</a><a href="#creativity">Creative examples</a><a href="#atelier-004">Atelier 004</a><a href="#record">Run record</a><a href="https://github.com/jbsalles/Selmem">GitHub ↗</a></nav>
+<nav aria-label="Page navigation"><a href="#findings">Findings</a><a href="#causal">Causal ablations</a><a href="#normative">Normative memory</a><a href="#self">Contextual self</a><a href="#contextual">Transfer pilots</a><a href="#atelier">Workshop transfer</a><a href="#creativity">Creative examples</a><a href="#atelier-004">Atelier 004</a><a href="#vangogh-transposition">Memory transposition</a><a href="#brussels">Brussels</a><a href="#record">Run record</a><a href="https://github.com/jbsalles/Selmem">GitHub ↗</a></nav>
 </header>
 <main>
 <div class="hero">
@@ -131,6 +131,18 @@
 <p><a href="../experiments/VANGOGH_RECONSTRUCTED_RESULTS.md">Read the memory audit, pilot and limitations</a></p>
 </section>
 
+<section id="vangogh-transposition" aria-labelledby="vangogh-transposition-title">
+<div class="section-head"><h2 id="vangogh-transposition-title">The same observation takes on two meanings.</h2><p>Van Gogh memory transposition · December 2026 · eight Grok 4.3 responses.</p></div>
+<p>Two histories rehearsed the same studio observations in different pairs. The same print placement came to suggest either gradual revelation or contrast between neighbors. Three of four retellings passed the automated check and survived 30 simulated nights in storage.</p>
+<p>At day 30 the narrator returned the factual core on all four targeted traces. The rejected fourth retelling stopped the creative phase before any proposals were generated. <a href="https://github.com/jbsalles/Selmem/blob/main/experiments/VANGOGH_TRANSPOSITION_RESULTS.md">Read the checkpoints and results</a>.</p>
+</section>
+
+<section id="brussels" aria-labelledby="brussels-title">
+<div class="section-head"><h2 id="brussels-title">When a dated update reaches the model.</h2><p>Brussels shipment pilot · Grok 4.3 · 4,000 and 100,000 memory tokens.</p></div>
+<p>Seven of eight late contexts included Theo’s confirmation that the Wheatfield had arrived. None of the eight late replies identified the new custody correctly. Two proposed coordinating mounting and dispatch without grounding the change in custody.</p>
+<p>The earlier layout pilot scored 23 of 28 fact values correctly with retained SelMem passages and with raw RAG. Every layout failed the full constraints. <a href="https://github.com/jbsalles/Selmem/blob/main/experiments/vangogh-realistic/BRUSSELS-100K-V3.md#recorded-first-pass">Read the shipment results and cutoffs</a>.</p>
+</section>
+
 <section id="atelier-003" aria-labelledby="atelier-003-title">
 <div class="section-head"><h2 id="atelier-003-title">Which designs survive the constraints?</h2><p>Atelier 003 · 48 Grok 4.3 proposals · 128 memory tokens · zero distractors.</p></div>
 <p>Two workshops each supply mirrored histories that swap the observed outcomes of interruption and concentration. A forward switch follows that change in the proposed design.</p>
@@ -143,6 +155,16 @@
 <p class="note">One commission accounts for the coverage difference. On the clay-disc commission, identical prompts yielded different feasibility scores across draws. In the separate offline sweep, both methods lost complete coverage at 128 tokens with 16 or 64 distractors. <a href="https://github.com/jbsalles/Selmem/blob/main/experiments/atelier-recall/RESULTS.md">Read the analysis and examine the proposals</a>.</p>
 </section>
 
+<section id="follow-up-pilots" aria-labelledby="follow-up-pilots-title">
+<div class="section-head"><h2 id="follow-up-pilots-title">Atelier and Van Gogh follow-ups</h2><p>Grok 4.3 · November–December 2026.</p></div>
+<div class="table-wrap"><table><thead><tr><th scope="col">Pilot</th><th scope="col">Recorded outcome</th></tr></thead><tbody>
+<tr><th scope="row">Atelier 004</th><td>Both reports reached 48/48 prompts. At the 4,096-token cap, strict transfer was 2/6 for SelMem cores and 4/6 for raw reports.</td></tr>
+<tr><th scope="row">Brussels 004</th><td>Seven of eight later contexts supplied the receipt. Zero replies correctly updated the Wheatfield's custody.</td></tr>
+<tr><th scope="row">Memory transposition</th><td>Three accepted retellings survived 30 nights. The acceptance gate stopped collection before any creative proposals.</td></tr>
+</tbody></table></div>
+<p class="note"><a href="https://github.com/jbsalles/Selmem/blob/main/experiments/ATELIER_VAN_GOGH_RESULTS.md">Read the pilot scores and limits</a></p>
+</section>
+
 <section id="record" aria-labelledby="record-title">
 <div class="section-head"><h2 id="record-title">The run record.</h2><p>Completed collections are evidence that a protocol ran. Effectiveness still requires evaluation.</p></div>
 <div class="table-wrap"><table><caption class="label" style="text-align:left;margin-bottom:12px">Recorded creative experiments</caption><thead><tr><th scope="col">Lot</th><th scope="col">Recorded rows</th><th scope="col">Intervention</th><th scope="col">Boundary</th></tr></thead><tbody>
@@ -151,6 +173,8 @@
 <tr><th scope="row"><a href="https://github.com/jbsalles/Selmem/blob/main/experiments/evidence/creative-replay-003/provenance.json">Replay 003</a></th><td>72</td><td>Frozen source selection; task-blind retelling and guard</td><td>Controlled readout; no fresh encoding</td></tr>
 <tr><th scope="row"><a href="https://github.com/jbsalles/Selmem/blob/main/experiments/evidence/creative-replay-004/provenance.json">Replay 004</a></th><td>72</td><td>Structured final memory delivery</td><td>Reuses replay 003 readouts; not an independent replication</td></tr>
 <tr><th scope="row"><a href="https://github.com/jbsalles/Selmem/blob/main/experiments/evidence/memory-influence-005/provenance.json">Influence 005</a></th><td>72</td><td>Anonymous grounding reevaluation</td><td>Reuses 24 direct answers, 48 pools and 48 quality results</td></tr>
+<tr><th scope="row"><a href="#vangogh-transposition">Memory transposition</a></th><td>8 memory responses, 0 designs</td><td>Different learned associations for the same studio events</td><td>Three retained interpretations, four factual recalls at day 30</td></tr>
+<tr><th scope="row"><a href="#brussels">Brussels shipment</a></th><td>16 responses</td><td>Two cutoffs, two memory budgets and four evidence conditions</td><td>One shipment transition, one response per condition and cutoff</td></tr>
 </tbody></table></div>
 </section>
 <section aria-labelledby="next-title"><div class="section-head"><h2 id="next-title">Keep the question open.</h2></div>

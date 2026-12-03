@@ -219,6 +219,9 @@ impl Narrator for RuleNarrator {
         if trace.status == crate::core::model::TraceStatus::Latent {
             return crate::lexicon::rule().latent.clone();
         }
+        if let Some(passage) = crate::encode::calendar::reconstruction(trace) {
+            return passage.to_owned();
+        }
         if (trace.has_observed_excerpt() || trace.fidelity < 0.42 || trace.confidence < 0.35)
             && !trace.core.is_empty()
         {

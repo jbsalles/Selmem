@@ -1,5 +1,10 @@
 # Van Gogh with 10% realistic conversational distractors
 
+The Brussels pilots use the same letters to study [exhibition layout](BRUSSELS-100K.md),
+[retained source passages](BRUSSELS-100K-V2.md) and [shipment state at 4k and 100k](BRUSSELS-100K-V3.md).
+The [memory transposition pilot](MEMORY-TRANSPOSITION.md) uses shared letters
+and controlled studio rehearsals to study changes in remembered meaning.
+
 Current protocol: all 903 letters with 10% added noise in the final corpus.
 The default is now `--mode full --noise-percent 10`. This requires approximately
 one noise token per nine letter tokens; LoCoMo alone is sufficient.

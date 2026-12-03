@@ -21,6 +21,20 @@ A lived trace contains gist, core, schema, affect, confidence, accessibility and
 
 `SelectiveMemory::live_with_observed_excerpt` accepts a caller-marked passage of complete sentences from a single sourced observation. Admission evaluates the full event. An admitted trace starts with the excerpt as its gist and factual core, up to 48 words and 280 characters. Marked traces are excluded from consolidation merges. The rule narrator returns the preserved core for an eligible marked trace, and the full observation remains in the sealed archive. [Workshop transfer protocol](experiments/atelier-transfer/README.md).
 
+An admitted episode can retain a bounded source passage around an explicit
+calendar date in its factual core. The parser recognizes English and French
+day–month wording and ISO dates. It preserves the original precision and
+keeps the event date independent of the ingestion timestamp. Recall can
+return the preserved wording when it fits the budget. The merge policy
+protects distinct dated cores and source attribution.
+
+The Brussels v2 replay enables `SelectiveMemory::with_source_passages` to
+capture bounded source excerpts for transfers, dates and scoped rules.
+The first admitted fragment can carry an excerpt from the whole observation
+when admission splits it. Flat and SQLite snapshots persist these excerpts
+with the trace. The pilot ranks them alongside reconstructed trace text.
+[Brussels v2 protocol](experiments/vangogh-realistic/BRUSSELS-100K-V2.md).
+
 State transformations carry provenance operations. Readonly recall may generate new output but must not modify the saved memory. GENESIS probes use independent snapshot clones and verify hashes.
 
 Suppression also withholds consolidation inputs: suppressed episodes cannot supply

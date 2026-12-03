@@ -2,6 +2,10 @@
 
 These observations come from the supplied run archives. They do not substitute for raw evidence or independent replications. Historical manifests identify the code and model used at the time; a source cleanup does not change those identities.
 
+The [Atelier 004 and Van Gogh pilot results](ATELIER_VAN_GOGH_RESULTS.md)
+record memory delivery and design transfer, the Brussels shipment update,
+and the 30-night transposition readout.
+
 ## Workshop transfer (November 2026)
 
 `atelier-transfer-002` completed **96/96 Grok 4.3 proposals**. It swaps the
@@ -113,6 +117,22 @@ used 1,037 versus 4,085 memory tokens with a mean utility of 3.58/5
 each. Ambiguous device labels, six commissions and one draw per
 condition limit the quality comparison.
 [Results, calibration and scored layouts](atelier-recall/ATELIER-004.md#held-out-pilot-results).
+
+## Van Gogh creative follow-ups (November–December 2026)
+
+| Pilot | Recorded result | Scope |
+| --- | --- | --- |
+| Two viewing distances | The revision run moved dual recognition from 2/48 drafts to 1/48 revisions. A separate texture comparison reached 1/24 for each renderer after offline schema recovery. | One exploratory reader and a constrained drawing grammar. [Runner and results](vangogh-two-distances/README.md#pilot-results) |
+| Matched Delacroix attribution | Changing the credited painter changed the first action in 2/4 Vincent–Delacroix pairs. Zero pairs also met the clear-feasibility requirement in both conditions. | Single sample per variant and brief, with one exploratory reader. [Replay](VANGOGH_RECONSTRUCTED_RESULTS.md#matched-attribution-replay) |
+| Memory transposition | Eight Grok 4.3 responses. Three of four retellings passed the automated check and remained intact after 30 nights. All four narrated probes returned the factual core at day 30. | The missing fourth retelling blocked the creative phase. [Readout audit](VANGOGH_TRANSPOSITION_RESULTS.md) |
+
+## Brussels exhibition and shipment state
+
+| Run | Recorded result |
+| --- | --- |
+| `vangogh-brussels-100k-002` | Raw RAG completed 1/4 valid layouts. SelMem and the chronological extract each completed 0/4. [First layout pilot](vangogh-realistic/BRUSSELS-100K.md#recorded-results) |
+| `vangogh-brussels-100k-003` | SelMem source passages and raw RAG each returned 23/28 correct fact values. The scorer grounded 20 and 13 values respectively. All four arms completed 0/4 valid layouts. [Source passage pilot](vangogh-realistic/BRUSSELS-100K-V2.md#recorded-first-pass) |
+| `vangogh-brussels-100k-004` | Zero of eight arm-and-budget pairs passed the shipment transition. Seven of eight later contexts supplied the receipt and zero late answers identified the correct custody. [4k and 100k transition pilot](vangogh-realistic/BRUSSELS-100K-V3.md#recorded-first-pass) |
 
 ## Creative collections and response influence
 

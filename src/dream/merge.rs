@@ -204,6 +204,9 @@ fn merge_decision(
     let anchor_conflict = (a.anchor - b.anchor).abs() >= 0.45 && a.anchor.max(b.anchor) >= 0.80;
     let axiom_conflict = a.valence * b.valence < 0.0 && affective_difference >= 0.45;
     let far_and_different = temporal_distance > 24.0 * 30.0 && affective_difference >= 0.30;
+    let different_dated_claim = (a.source != b.source || a.core != b.core)
+        && (crate::encode::calendar::has_dated_claim(&a.core)
+            || crate::encode::calendar::has_dated_claim(&b.core));
     let same_stake = a.stake_kind == b.stake_kind
         && a.bearer == b.bearer
         && a.loss_kind == b.loss_kind
@@ -213,6 +216,7 @@ fn merge_decision(
         && !anchor_conflict
         && !axiom_conflict
         && !far_and_different
+        && !different_dated_claim
         && same_stake;
     MergeDecision {
         semantic_similarity,

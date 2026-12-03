@@ -481,6 +481,17 @@ impl SelectiveMemory {
         self
     }
 
+    /// Retain explicit calendar wording, receipts and scoped rules at admission.
+    pub fn set_source_passage_retention(&mut self, enabled: bool) {
+        self.store.keep_source_passages = enabled;
+    }
+
+    /// Cache lexical novelty and omit the cue graph when retrieval is external.
+    pub fn use_external_retrieval(mut self) -> Self {
+        self.store.replay_similarity = Some(Default::default());
+        self
+    }
+
     pub fn advance_hours(&mut self, hours: f32) {
         self.clock.advance_hours(hours);
     }

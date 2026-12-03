@@ -15,6 +15,12 @@ impl Default for ContextualScopePolicy {
 
 #[derive(Default)]
 pub struct MemoryStore {
+    /// Opt-in retention of bounded source passages on admitted episodes.
+    #[doc(hidden)]
+    pub keep_source_passages: bool,
+    /// Exact lexical novelty cache for callers that supply their own retrieval.
+    #[doc(hidden)]
+    pub replay_similarity: Option<crate::encode::replay_similarity::ReplaySimilarity>,
     pub normative: crate::normative::NormativeMemory,
     pub contextual_scope: ContextualScopePolicy,
     /// Last consolidation diagnostics, audit-only and deliberately not a second memory.
@@ -28,6 +34,8 @@ pub struct MemoryStore {
     pub archives: HashMap<String, ArchiveRecord>,
     pub axioms: HashMap<String, IdentityAxiom>,
     pub edges: HashMap<String, HashSet<String>>,
+    /// Runtime-only switch for chronological replays with their own retrieval.
+    pub skip_cue_links: bool,
     /// Last night that ran merge + ladder. Shallow nights do not stamp this.
     pub last_deep_at: Option<u64>,
     /// Runtime-only. Pairs the merge pass refused under `merge_support_veto`.

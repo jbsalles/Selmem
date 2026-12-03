@@ -29,7 +29,7 @@ struct Event {
     recipient: String,
     text: String,
 }
-#[derive(Clone)]
+#[derive(Clone, Serialize)]
 struct Block {
     id: String,
     events: Vec<Event>,
@@ -397,8 +397,22 @@ fn run() -> Result<()> {
         println!("{}", serde_json::to_string_pretty(&stats)?);
         return Ok(());
     }
+    if let ["export-letters", dir, out] =
+        a.iter().map(String::as_str).collect::<Vec<_>>().as_slice()
+    {
+        let (letters, edition_sha256) = letters(Path::new(dir), &b)?;
+        let file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(out)?;
+        serde_json::to_writer(
+            file,
+            &json!({ "edition_sha256": edition_sha256, "letters": letters }),
+        )?;
+        return Ok(());
+    }
     if a.len() < 3 || a.iter().any(|s| s == "--help") {
-        println!("selmem-vangogh-realistic inspect LOCOMO.json\nselmem-vangogh-realistic LETTERS_DIR LOCOMO.json FRESH_OUT [--mode full|pilot|available] [--noise-percent 10] [--seed 42]\nfull: require the requested noise fraction without replacement; pilot: shorten to whole-letter prefix; available: use all available noise, ignoring the requested fraction.");
+        println!("selmem-vangogh-realistic inspect LOCOMO.json\nselmem-vangogh-realistic export-letters LETTERS_DIR FRESH_OUT.json\nselmem-vangogh-realistic LETTERS_DIR LOCOMO.json FRESH_OUT [--mode full|pilot|available] [--noise-percent 10] [--seed 42]\nfull: require the requested noise fraction without replacement; pilot: shorten to whole-letter prefix; available: use all available noise, ignoring the requested fraction.");
         return Ok(());
     }
     let mut mode = "full";

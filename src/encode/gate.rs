@@ -288,6 +288,14 @@ pub(crate) fn encode_with_excerpt(
             }
         }
     }
+    if store.keep_source_passages && !input.channel.verbatim() {
+        if let Some(trace) = kept_ids.first().and_then(|id| store.traces.get_mut(id)) {
+            // Preserve a scoped rule even when the gate splits its clauses.
+            trace.reality.passages = crate::core::source_passages::SourcePassages::from_event(
+                observed_excerpt.unwrap_or(input.event),
+            );
+        }
+    }
     EncodeDecision {
         kept: !kept_ids.is_empty(),
         score: best,
@@ -325,7 +333,11 @@ fn encode_one(
         let gists: Vec<String> = novelty_vs
             .map(|(_, g)| g.clone())
             .unwrap_or_else(|| store.traces.values().map(|t| t.gist.clone()).collect());
-        novelty(input.event, &gists)
+        if let Some(cache) = &mut store.replay_similarity {
+            cache.novelty(input.event, &gists)
+        } else {
+            novelty(input.event, &gists)
+        }
     } else if let Some((existing, gists)) = novelty_vs {
         if existing.is_empty() {
             novelty(input.event, gists)
@@ -404,6 +416,15 @@ fn encode_one(
     };
     let archive_id = store.add_archive(archive);
 
+    let dated_core = if input.channel.verbatim() || input.personal.role != crate::SelfRole::Episode
+    {
+        None
+    } else if let Some(excerpt) = observed_excerpt {
+        super::calendar::has_dated_claim(excerpt).then(|| excerpt.to_owned())
+    } else {
+        super::calendar::extract(input.event)
+    };
+    let keep_dated_core = dated_core.is_some();
     let mut trace = MemoryTrace {
         personal: input.personal,
         id: new_id("tr"),
@@ -419,7 +440,7 @@ fn encode_one(
         core: if input.channel == Channel::Log {
             compress(input.event, 24)
         } else {
-            super::core::extractive_core(input.event)
+            dated_core.unwrap_or_else(|| super::core::extractive_core(input.event))
         },
         cues: input.cues.unwrap_or_else(|| default_cues(input.event)),
         valence: input.valence,
@@ -470,8 +491,10 @@ fn encode_one(
     };
     if let Some(semantics) = input.semantics {
         trace.semantic = semantics.core;
-        if let Some(claim) = super::core::accept_core(&trace.semantic.claim, input.event) {
-            trace.core = claim;
+        if !keep_dated_core {
+            if let Some(claim) = super::core::accept_core(&trace.semantic.claim, input.event) {
+                trace.core = claim;
+            }
         }
         trace.semantic.claim = trace.core.clone();
         trace.stake_kind = semantics.stake_kind;
@@ -493,6 +516,17 @@ fn encode_one(
         observation_id: trace.observation_id.clone(),
         claim: trace.core.clone(),
         verifiable: true,
+        passages: if store.keep_source_passages
+            && novelty_vs.is_none()
+            && trace.personal.role == crate::SelfRole::Episode
+            && !trace.channel.verbatim()
+        {
+            crate::core::source_passages::SourcePassages::from_event(
+                observed_excerpt.unwrap_or(input.event),
+            )
+        } else {
+            Default::default()
+        },
     };
     trace.record_operation(crate::core::model::MemoryOperation {
         kind: "encode".into(),
@@ -522,6 +556,19 @@ fn encode_one(
             origin: crate::core::model::EvidenceOrigin::Event,
         });
     }
+    if keep_dated_core {
+        trace.record_operation(crate::core::model::MemoryOperation {
+            kind: crate::core::model::DATED_CORE_OPERATION.into(),
+            at: trace.created_at,
+            source_trace_ids: Vec::new(),
+            source_axiom_ids: Vec::new(),
+            source_center: None,
+            before: String::new(),
+            after: String::new(),
+            confidence: 1.0,
+            origin: crate::core::model::EvidenceOrigin::Event,
+        });
+    }
     if store.self_policy.selection && trace.personal.appraisal.revision >= 0.8 {
         trace.personal.protected_until = now_secs().saturating_add(86400);
     }
@@ -530,7 +577,9 @@ fn encode_one(
         trace.confidence = trace.personal.certainty;
     }
     trace.clamp();
-    associate(store, &trace);
+    if !store.skip_cue_links {
+        associate(store, &trace);
+    }
     let tid = store.add_trace(trace);
     EncodeDecision {
         kept: true,
@@ -544,6 +593,9 @@ fn encode_one(
 }
 
 fn associate(store: &mut MemoryStore, trace: &MemoryTrace) {
+    if store.replay_similarity.is_some() {
+        return;
+    }
     let others: Vec<(String, Option<String>, Vec<String>)> = store
         .traces
         .values()

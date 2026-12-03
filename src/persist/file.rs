@@ -475,6 +475,10 @@ fn write_trace(w: &mut impl Write, t: &MemoryTrace) -> io::Result<()> {
     write_blob(w, &t.reality.claim)?;
     writeln!(w, "observation")?;
     write_blob(w, t.observation_id.as_deref().unwrap_or(""))?;
+    if !t.reality.passages.is_empty() {
+        writeln!(w, "source-passages")?;
+        write_blob(w, &t.reality.passages.pack())?;
+    }
     writeln!(w, "source")?;
     write_blob(w, &t.source)?;
     writeln!(w, "personal-v3")?;
@@ -722,6 +726,12 @@ fn read_trace(r: &mut (impl BufRead + Seek)) -> io::Result<MemoryTrace> {
         read_line(r)?;
         trace.observation_id = empty_none(read_blob(r)?);
         trace.reality.observation_id = trace.observation_id.clone();
+    }
+    if next_line_starts_with(r, "source-passages")? {
+        read_line(r)?;
+        trace.reality.passages =
+            crate::core::source_passages::SourcePassages::unpack(&read_blob(r)?)
+                .map_err(invalid)?;
     }
     if next_line_starts_with(r, "source")? {
         read_line(r)?;

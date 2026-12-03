@@ -284,6 +284,9 @@ impl Narrator for HttpNarrator {
         if trace.status == crate::core::model::TraceStatus::Latent {
             return crate::lexicon::rule().latent.clone();
         }
+        if let Some(passage) = crate::encode::calendar::reconstruction(trace) {
+            return passage.to_owned();
+        }
         let system = self
             .reconstruction_prompt
             .as_ref()

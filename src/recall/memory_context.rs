@@ -236,7 +236,22 @@ impl MemoryContext {
                         continue;
                     }
                 }
-                let (narrative, truncated) = clip(narrative, &mut remaining, o.episode_words);
+                let mut text = narrative.as_str();
+                let mut trimmed_metadata = false;
+                let budget = remaining.min(o.episode_words);
+                if text.split_whitespace().count() > budget {
+                    if let Some(passage) =
+                        crate::encode::calendar::reconstruction(t).filter(|p| text.starts_with(p))
+                    {
+                        // Keep the complete dated passage before optional recall annotations.
+                        if passage.split_whitespace().count() > budget {
+                            continue;
+                        }
+                        text = passage;
+                        trimmed_metadata = true;
+                    }
+                }
+                let (narrative, truncated) = clip(text, &mut remaining, o.episode_words);
                 if narrative.is_empty() {
                     continue;
                 }
@@ -253,7 +268,7 @@ impl MemoryContext {
                         disgust: t.disgust,
                     }),
                     scope_facets: t.personal.scope_facets.clone(),
-                    truncated,
+                    truncated: truncated || trimmed_metadata,
                 });
             }
         }
@@ -415,6 +430,12 @@ impl MemoryContext {
         c.episodes.truncate(o.max_episodes);
         let mut delivered_records = Vec::new();
         for e in &mut c.episodes {
+            if e.narrative.split_whitespace().count() > remaining.min(o.episode_words)
+                && crate::encode::calendar::has_dated_claim(&e.narrative)
+            {
+                e.narrative.clear();
+                continue;
+            }
             if let Some(record) = super::dependency::parse(&e.narrative) {
                 if e.truncated
                     || e.narrative.split_whitespace().count() > remaining.min(o.episode_words)
