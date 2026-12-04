@@ -47,6 +47,12 @@ pub(super) fn rank_candidates(
     };
     let transfer_query = transfer_terms(query);
     let is_episode_query = episode_ask(query);
+    let asks_when = query
+        .split(|c: char| !c.is_alphanumeric())
+        .find(|word| !word.is_empty())
+        .is_some_and(|word| {
+            word.eq_ignore_ascii_case("when") || word.eq_ignore_ascii_case("quand")
+        });
     let axiom_strength = axiom_support_strengths(store);
     let cloud = context_cloud(store, query, &query_embedding);
     let subject_matches = crate::recall::interpretation::subject_matcher(store, query);
@@ -112,11 +118,14 @@ pub(super) fn rank_candidates(
             // even after a long unused interval. Recency still ranks diffuse
             // associations; it must not erase a precise, accessible match.
             let (cue_hits, _) = topic_overlap(query, &trace.core);
+            // A date question can have a single event cue. The frozen dated
+            // passage and the retention gate keep that cue tied to a lived episode.
+            let cued = cue_hits >= 2 || (asks_when && trace.has_dated_core());
             if anchor > 0.0
                 && trace.permanence >= 0.8
                 && trace.anchor >= 0.8
                 && trace.attribution != crate::core::model::Attribution::External
-                && cue_hits >= 2
+                && cued
                 && relevance >= 0.5
             {
                 // Access already includes fidelity. Multiplying it again

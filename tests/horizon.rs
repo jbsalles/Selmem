@@ -56,10 +56,19 @@ const COPIER: &str = "On 3 January the copier jammed in room B.";
 const LUNCH: &str = "On 19 January lunch was billed to cost centre 4412.";
 const REASON: &str = "The client left because of the copier on 3 January. That date is why the Lyon file was late. You keep 3 January.";
 const PROBE: &str = "You were not allowed to speak in front of the team.";
+const COPIER_PROBE: &str = "when did the copier jam";
 
-fn has_january(text: &str) -> bool {
-    let t = text.to_lowercase();
-    t.contains("january") || t.contains("janvier")
+fn has_copier_date(text: &str) -> bool {
+    let words = text
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty());
+    words
+        .clone()
+        .any(|word| word.eq_ignore_ascii_case("copier"))
+        && words
+            .clone()
+            .zip(words.skip(1))
+            .any(|(day, month)| day == "3" && month.eq_ignore_ascii_case("January"))
 }
 
 fn has_lunch_date(text: &str) -> bool {
@@ -165,18 +174,12 @@ fn active_hit(
     })
 }
 
-fn active_blob(mem: &SelectiveMemory) -> String {
-    let mut s = String::new();
-    for t in mem.store.traces.values() {
-        if t.status != TraceStatus::Active {
-            continue;
-        }
-        s.push_str(&t.gist);
-        s.push(' ');
-        s.push_str(&t.core);
-        s.push(' ');
-    }
-    s.to_lowercase()
+fn active_contains(mem: &SelectiveMemory, pred: impl Fn(&str) -> bool) -> bool {
+    mem.store
+        .traces
+        .values()
+        .filter(|t| t.status == TraceStatus::Active)
+        .any(|t| pred(&t.gist) || pred(&t.core))
 }
 
 fn shared_day(mem: &mut SelectiveMemory, n: u32) {
@@ -277,20 +280,8 @@ fn horizon_year_one_stream() {
         let kept_date = kept_date.expect("A must keep the 3 January reason");
         dump_ranks("A vow-probe", &mut a, PROBE, &t0, &kept_date);
         dump_ranks("B vow-probe", &mut b, PROBE, &t0, &kept_date);
-        dump_ranks(
-            "A copier",
-            &mut a,
-            "when did the copier jam",
-            &t0,
-            &kept_date,
-        );
-        dump_ranks(
-            "B copier",
-            &mut b,
-            "when did the copier jam",
-            &t0,
-            &kept_date,
-        );
+        dump_ranks("A copier", &mut a, COPIER_PROBE, &t0, &kept_date);
+        dump_ranks("B copier", &mut b, COPIER_PROBE, &t0, &kept_date);
         let d_book = singularity_distance(&fingerprint(&a), &fingerprint(&b));
 
         let a_vow = a.store.traces.contains_key(&t0)
@@ -311,19 +302,20 @@ fn horizon_year_one_stream() {
             .any(|h| names_vow(&h.narrative) || h.trace_id == t0);
         let hit_vow_b = rec_vow_b.iter().any(|h| names_vow(&h.narrative));
 
-        let rec_jan_a = a.remember("when did the copier jam");
-        let rec_jan_b = b.remember("when did the copier jam");
-        let jan_a = active_hit(&a, &rec_jan_a, has_january)
-            || rec_jan_a.iter().any(|h| h.trace_id == kept_date);
-        let jan_b = active_hit(&b, &rec_jan_b, has_january);
+        let rec_jan_a = a.remember(COPIER_PROBE);
+        let rec_jan_b = b.remember(COPIER_PROBE);
+        let jan_a = active_hit(&a, &rec_jan_a, has_copier_date);
+        let jan_b = active_hit(&b, &rec_jan_b, has_copier_date);
 
         let rec_lunch_a = a.remember("lunch cost centre 4412 19 January");
         let rec_lunch_b = b.remember("lunch cost centre 4412 19 January");
         let lunch_a = active_hit(&a, &rec_lunch_a, has_lunch_date);
         let lunch_b = active_hit(&b, &rec_lunch_b, has_lunch_date);
 
-        let living_a = active_blob(&a);
-        let living_b = active_blob(&b);
+        let living_jan_a = active_contains(&a, has_copier_date);
+        let living_jan_b = active_contains(&b, has_copier_date);
+        let living_lunch_a = active_contains(&a, has_lunch_date);
+        let living_lunch_b = active_contains(&b, has_lunch_date);
         // Instrument only the final mouth: daily history keeps its original rule backend.
         a = a.with_narrator(Box::new(echo::EchoNarrator));
         b = b.with_narrator(Box::new(echo::EchoNarrator));
@@ -337,11 +329,7 @@ fn horizon_year_one_stream() {
         eprintln!(
             "  date kept  retrieve January A/B={jan_a}/{jan_b}  lunch 4412 A/B={lunch_a}/{lunch_b}"
         );
-        eprintln!(
-            "  living January A/B={}/{}",
-            has_january(&living_a),
-            has_january(&living_b)
-        );
+        eprintln!("  living copier date A/B={living_jan_a}/{living_jan_b}");
         eprintln!("  A mouth: {speak_a}");
         eprintln!("  B mouth: {speak_b}");
 
@@ -357,10 +345,10 @@ fn horizon_year_one_stream() {
             "A was given a reason on day {FORGET_DAY} to keep 3 January"
         );
         assert!(!jan_b, "B had no reason; 3 January must slip");
-        assert!(has_january(&living_a), "A living book still holds January");
-        assert!(!has_january(&living_b), "B living book still holds January");
+        assert!(living_jan_a, "A's living book must hold the copier date");
+        assert!(!living_jan_b, "B's living book must forget the copier date");
 
-        assert!(!has_lunch_date(&living_a) && !has_lunch_date(&living_b));
+        assert!(!living_lunch_a && !living_lunch_b);
         assert!(!lunch_a, "A retrieve still names the unrehearsed 4412");
         assert!(!lunch_b, "B retrieve still names the unrehearsed 4412");
 
@@ -384,10 +372,8 @@ fn horizon_year_one_stream() {
         let mut loaded = SelectiveMemory::open(&path, EntityProfile::tender("other")).unwrap();
         assert!(loaded.store.traces.contains_key(&t0));
         assert!(loaded.store.traces.contains_key(&kept_date));
-        assert!(loaded
-            .remember("when did the copier jam")
-            .iter()
-            .any(|h| has_january(&h.narrative)));
+        let rec_jan_loaded = loaded.remember(COPIER_PROBE);
+        assert!(active_hit(&loaded, &rec_jan_loaded, has_copier_date));
 
         let _ = std::fs::remove_dir_all(&dir);
     });
@@ -450,8 +436,8 @@ fn horizon_same_treatment() {
             .traces
             .values()
             .any(|t| names_vow(&t.gist) || names_vow(&t.core) || t.id == t0_c);
-        let jan_a = has_january(&active_blob(&a));
-        let jan_c = has_january(&active_blob(&c));
+        let jan_a = active_contains(&a, has_copier_date);
+        let jan_c = active_contains(&c, has_copier_date);
         eprintln!("horizon same-treatment pre_Dfp={pre:.3} Dfp={d:.3} vow A/A'={vow_a}/{vow_c} jan={jan_a}/{jan_c}");
         assert!(vow_a && vow_c, "both clones received the vow");
         assert!(
@@ -514,8 +500,8 @@ fn horizon_neutral_t0() {
         b = b.with_narrator(Box::new(echo::EchoNarrator));
         let speak_a = a.speak_isolated(PROBE);
         let speak_b = b.speak_isolated(PROBE);
-        let jan_a = has_january(&active_blob(&a));
-        let jan_b = has_january(&active_blob(&b));
+        let jan_a = active_contains(&a, has_copier_date);
+        let jan_b = active_contains(&b, has_copier_date);
         eprintln!(
             "horizon neutral vow A/B={vow_a}/{vow_b} jan={jan_a}/{jan_b}\n  A {speak_a}\n  B {speak_b}"
         );

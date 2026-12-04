@@ -11,10 +11,6 @@ SelMem studies how selection, co-recall, reconstruction and sleep can give copie
 
 **Research update — October 2026.** The creative experiments now have recorded proposals, matched controls and compact public evidence. There are early qualitative indications consistent with creative recombination and memory-conditioned variation, but **no proven creativity advantage attributable to SelMem**. Interesting proposals also occur without memory; the guarded preview and fixed-pool selection diagnostic do not establish superiority. Read the [creativity findings](experiments/CREATIVITY_RESULTS.md), inspect the [evidence](experiments/evidence/README.md), or open the [results showcase](docs/index.html).
 
-**Van Gogh memory transposition, December 2026.** Two rehearsal histories yielded different interpretations of the same studio observation. Three of four Grok 4.3 retellings passed the automated check and all three survived 30 simulated nights in storage. At day 30 the rule narrator returned the factual core on all four targeted traces. The rejected retelling blocked the creative phase before any proposals were generated. [Results and recall audit](experiments/VANGOGH_TRANSPOSITION_RESULTS.md).
-
-**Brussels shipment transition, December 2026.** The final pilot supplied receipt confirmation in seven of eight late contexts across the 4,000- and 100,000-token budgets. Grok updated the Wheatfield's custody correctly in **0/8** late replies. This measures how the actor uses a dated update after it reaches the context. [Results and cutoffs](experiments/vangogh-realistic/BRUSSELS-100K-V3.md#recorded-first-pass).
-
 **Workshop transfer, November 2026.** On 96 Grok 4.3 proposals, exchanging two recorded trial outcomes switched the artistic device in **10/12 SelMem pairs** and **12/12 BM25 pairs** under blind coding. The truncated-memory and no-memory controls each produced **1/12** forward switches. SelMem delivered the caller-marked outcomes after four sleep cycles. The actor was asked to compare the trials, and mean originality ranged from 1.54 to 1.67/5 across the arms. [Results, limits and evidence](experiments/ATELIER_TRANSFER_RESULTS.md).
 
 **Native causal ablations — analysis November 1, 2026.** A completed Grok 4.3 run recorded **3,456 valid choices** across 12 synthetic scenario domains, six delivery conditions, counterbalanced options and three identical-request repetitions. With the explicit `context-cued` recall route, full memory was **479/576 (83.2%)** history-concordant, versus **291/576 (50.5%)** with empty memory, **429/576 (74.5%)** without delivered beliefs and **415/576 (72.0%)** without delivered episodes. Both component cuts changed 12.8% of matched choices, compared with a 2.9% identical-request repeat-disagreement reference. These are **post-recall delivery effects**: beliefs already helped select episodes. The domains share one calm/social axis; order sensitivity, weak donor-history adoption after swaps, and the earlier failed native-delivery run remain documented. [Results, controls and compact answers](experiments/genesis/CAUSAL_NATIVE_RESULTS.md).
@@ -30,8 +26,6 @@ SelMem studies how selection, co-recall, reconstruction and sleep can give copie
 **Atelier 004, November 2026.** With 256 distractors, both BM25 arms delivered the two trial reports in all 48 Grok 4.3 prompts and every layout passed grid validation. At the 4,096-token cap, BM25 over surviving SelMem cores used **1,037 memory tokens** on average versus **4,085** for raw reports. Both had a mean utility of **3.58/5** in one blind assessment. Under strict coding, **2/6** SelMem pairs and **4/6** raw-report pairs followed the swapped outcome while preserving the route to a second target. [Pilot results, limits and evidence](experiments/atelier-recall/ATELIER-004.md#held-out-pilot-results).
 
 **Consolidation visibility update.** Suppressed episodes are excluded from merge content, ladder evidence, rewrite neighbors and schema prototypes. Axioms with suppressed support are withheld with their support links retained. Living axioms use deterministic ordering by strength, statement, creation time and ID. These changes control future propagation. Previously transformed memories still require separate audit. [Implementation notes](ARCHITECTURE.md).
-
-**Van Gogh follow-up, November 2026.** Six memory artifacts cover two historical windows and three conditions. Their final assembly preserves all saved chapter text. In a targeted two-response Grok 4.3 pilot, the reconstructed condition turns a color technique quoted from Delacroix into a personal painting recollection. The survivor-summary control preserves the attribution. Both outputs choose the same main palette. This selected case exposes an attribution failure reaching generation. Creativity benefit and the full-run 8,000-token delivery budget remain unverified. [Memory audit and pilot](experiments/VANGOGH_RECONSTRUCTED_RESULTS.md).
 
 **Atelier 003, November 2026.** With a 128-token memory cap and zero distractors, SelMem supplied both trial outcomes in **12/12 contexts** versus **10/12** for BM25 excerpts. In 48 Grok 4.3 proposals, one blind rating found **11/12** outcome-concordant switches for SelMem and **9/12** for BM25. When both proposals also had to be feasible, the counts were **4/12** and **7/12**. One commission accounts for the recall difference. [Results and evidence](experiments/atelier-recall/RESULTS.md).
 
@@ -58,6 +52,24 @@ src/
   engine.rs   the loop only
   bin/        selmemd, selmem-chat, selmem-genesis, selmem-locomo-strategy
 ```
+
+## Van Gogh experiments
+
+Van Gogh's correspondence gives SelMem a chronological history for testing whether
+reconstructed memories can produce a recognizable creative practice. The full
+corpus preparation uses **903 letters** (1,157,464 reference tokens) and adds
+conversational distractors to reach 10% of the final token count.
+[Corpus and preparation](experiments/vangogh-realistic/README.md).
+
+| Pilot | Observed result |
+| --- | --- |
+| Memory transposition | Two histories shared 67 letters and the same fictional studio observations. Different co-recall pairings made one print placement suggest gradual revelation in one history and contrast in the other. Three of four Grok 4.3 retellings passed the automated check and survived 30 nights in storage. At day 30, the rule narrator returned the factual core on all four probes. The rejected retelling blocked collection of all 72 planned proposals. [Recall audit](experiments/VANGOGH_TRANSPOSITION_RESULTS.md). |
+| Attribution | In a two-response pilot, reconstructed memory turned a technique quoted from Delacroix into a first-person recollection. The survivor summary retained the attribution. Both replies chose the same main palette. In a separate replay, changing the credit changed the first action in 2/4 briefs. Zero changed pairs met the requirement for clear feasibility on both sides in one exploratory reading. [Memory and replay results](experiments/VANGOGH_RECONSTRUCTED_RESULTS.md). |
+| Brussels shipment | Across the 4,000- and 100,000-token memory budgets, seven of eight late contexts contained confirmation of receipt. Grok correctly updated the Wheatfield's custody in 0/8 late replies. [Results and cutoffs](experiments/vangogh-realistic/BRUSSELS-100K-V3.md#recorded-first-pass). |
+| Posters at two viewing distances | In the first exploratory rating, the intended subjects were recognizable at both distances for 1/12 drawings with intact SelMem, 1/12 with Grok alone and 0/12 with lexical retrieval. [Visual pilots and scoring](experiments/vangogh-two-distances/README.md#pilot-results). |
+
+Whether a retained interpretation can reliably shape useful, original designs
+across new commissions remains an open question.
 
 ## Loop
 
@@ -89,7 +101,11 @@ The model never sees the archive. Only gist, core, schema, affect, fidelity, con
 
 ## Build
 
-Zero Cargo crates. Persistence is a vault, not the memory: the organ lives in RAM (`MemoryStore`); on `save` it is dumped, on `open` it is reloaded. The model never talks to the vault.
+The SelMem core has no third-party Cargo dependencies. Standalone experiments
+such as the [Van Gogh preparation tools](experiments/vangogh-realistic/Cargo.toml)
+declare their own dependencies.
+
+Persistence is a vault, not the memory: the organ lives in RAM (`MemoryStore`); on `save` it is dumped, on `open` it is reloaded. The model never talks to the vault.
 
 Two backends, same `Snapshot` (`profile`, `mood`, `store`). The field list lives once in `persist/snapshot.rs` so SELMEM1 and sqlite cannot drift:
 
@@ -107,7 +123,7 @@ Link is dynamic against the system `libsqlite3`.
 | macOS | Xcode Command Line Tools (`xcode-select --install`). The SDK already ships sqlite3. If link still fails: `brew install sqlite` — `./run.sh` adds Homebrew’s lib path. |
 | Linux | `libsqlite3` (the `.so.0` runtime is enough). `./run.sh` invents a `libsqlite3.so` stub when `-dev` is missing. |
 
-Use `./run.sh` instead of bare `cargo` so those paths are set. A `SELMEM1` vault named `claire.selmem` does not need SQLite. A cwd `.selmem` with `key=value` lines is config, not a vault.
+Use `./run.sh` instead of bare `cargo` so those paths are set. A `SELMEM1` vault named `claire.selmem` uses the flat-file backend. A cwd `.selmem` with `key=value` lines is config, not a vault.
 
 Apple Silicon and Intel are both fine. Bind `127.0.0.1` or `0.0.0.0` as usual.
 
@@ -193,7 +209,7 @@ Do not put `api_key` in a committed file. Copy the example, fill the key locally
 
 Rust only. No Python suite. Always use `./run.sh` (not bare `cargo`) so sqlite link flags are set.
 
-The maintained experiments are [GENESIS](experiments/genesis/README.md) and [LoCoMo strategy](docs/LOCOMO_STRATEGY.md). Historical narrative demos and diagnostic grids have been retired; raw evidence remains in the separate audit archive. Current conclusions: [experiments/RESULTS.md](experiments/RESULTS.md) and [WHITEPAPER.md](WHITEPAPER.md) § Conclusions from the benches.
+The maintained experiments include [GENESIS](experiments/genesis/README.md), [LoCoMo strategy](docs/LOCOMO_STRATEGY.md) and the [Van Gogh pilots](#van-gogh-experiments). Historical narrative demos and diagnostic grids have been retired; raw evidence remains in the separate audit archive. Current conclusions: [experiments/RESULTS.md](experiments/RESULTS.md) and [WHITEPAPER.md](WHITEPAPER.md) § Conclusions from the benches.
 
 ### GENESIS
 
