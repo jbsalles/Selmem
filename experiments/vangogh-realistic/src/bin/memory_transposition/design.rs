@@ -78,14 +78,19 @@ fn context(acq: &history::Acquisition, host: usize, gists: &[String; 2]) -> Stri
         .map(|p| format!("- {} {}", p.episode, p.gist))
         .collect::<Vec<_>>()
         .join("\n");
-    let co_recalls = acq.lives[host]
-        .pairs
-        .iter()
-        .map(|pair| format!("- {} with {}", pair.focal.episode, pair.neighbor.episode))
-        .collect::<Vec<_>>()
-        .join("\n");
+    let co_recalls = if acq.actor_focal.is_none() {
+        let pairs = acq.lives[host]
+            .pairs
+            .iter()
+            .map(|pair| format!("- {} with {}", pair.focal.episode, pair.neighbor.episode))
+            .collect::<Vec<_>>()
+            .join("\n");
+        format!("\n\nEpisodes revisited together\n{pairs}")
+    } else {
+        String::new()
+    };
     format!(
-        "Recorded studio observations\n{events}\n\nEpisodes revisited together\n{co_recalls}\n\nEarlier impressions\n- print {}\n- model {}",
+        "Recorded studio observations\n{events}{co_recalls}\n\nEarlier impressions\n- print {}\n- model {}",
         gists[0],gists[1]
     )
 }
@@ -220,6 +225,8 @@ mod tests {
                 .map(source)
                 .collect(),
             lives,
+            detail_rehearsal_gain: None,
+            actor_focal: None,
         };
         let readings = [
             [

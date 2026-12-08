@@ -9,6 +9,7 @@ These are exploratory engineering settings, not fitted psychological constants. 
 | `w_utility`, `w_goal`, `w_redundancy` | 0.15, 0.10, 0.20 | Utility/goal contribution and redundancy penalty |
 | `decay_lambda` | 0.08 | Accessibility decay |
 | `rehearsal_boost` | 0.18 | Rehearsal accessibility contribution |
+| `detail_rehearsal_gain` | 0.35 | Effect of rehearsal count on the lifetime of episodic detail |
 | `fidelity_loss_on_recall` | 0.04 | Recall-related fidelity change |
 | `reconsolidation_eta` | 0.25 | Rewrite strength |
 | `mood_blend` | 0.08 | Mood update strength |
@@ -18,6 +19,12 @@ These are exploratory engineering settings, not fitted psychological constants. 
 | `narrator_firmness` | 0.55 | Core pull-back strength |
 
 Tender and austere are starting profiles, not learned personalities; their new-trace thresholds are 0.28 and 0.40. Other defaults differ; see source rather than mixing profile settings.
+
+The detail lifetime includes the factor
+`1 + detail_rehearsal_gain × ln(1 + rehearsals)`. Set the gain on the
+organ's profile before sleep. The vault and SQLite formats persist it.
+The [studio calibration](experiments/vangogh-realistic/MEMORY-TRANSPOSITION.md#retention-calibration)
+measures the effect on ordinary recall after 30 nights.
 
 ## Observation support
 

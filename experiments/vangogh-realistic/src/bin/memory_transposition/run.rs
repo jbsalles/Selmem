@@ -80,7 +80,7 @@ pub fn lock(dir: &Path) -> Result<fs::File> {
     Ok(file)
 }
 
-fn acquisition(dir: &Path) -> Result<(history::Acquisition, String)> {
+pub fn acquisition(dir: &Path) -> Result<(history::Acquisition, String)> {
     let path = dir.join("acquisition.json");
     let digest = file_hash(&path)?;
     if fs::read_to_string(dir.join("acquisition.sha256"))?.trim() != digest {
@@ -253,7 +253,11 @@ fn reconsolidate(
     let mut inputs = Vec::new();
     for (host, life) in acq.lives.iter().enumerate() {
         let mut accepted = BTreeMap::new();
-        for pair in &life.pairs {
+        for pair in life.pairs.iter().filter(|pair| {
+            acq.actor_focal
+                .as_deref()
+                .is_none_or(|focal| focal == pair.focal.episode)
+        }) {
             let root = &pair.focal.episode;
             let source = json!({
                 "focal_core":pair.focal.core,"focal_old_gist":pair.focal.gist,
@@ -299,7 +303,9 @@ fn reconsolidate(
         .lives
         .iter()
         .zip(inputs)
-        .map(|(life, accepted)| history::consolidate(collector.dir, life, &accepted))
+        .map(|(life, accepted)| {
+            history::consolidate(collector.dir, life, &accepted, acq.detail_rehearsal_gain)
+        })
         .collect::<Result<Vec<_>>>()?;
     let inputs = history::actor_input(acq, &trajectories);
     Ok(Some(Readout {
@@ -341,7 +347,7 @@ pub fn actor(dir: &Path, cap: usize) -> Result<()> {
         save(&dir.join("readout.json"), &readout)?;
         let Some(inputs) = readout.inputs else {
             println!(
-                "The checked retellings did not remain distinct in accessible living traces at day 30"
+                "Day-30 readout did not yield distinct checked interpretations for both histories"
             );
             return Ok(());
         };

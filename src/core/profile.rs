@@ -69,6 +69,8 @@ pub struct EntityProfile {
     pub w_redundancy: f32,
     pub decay_lambda: f32,
     pub rehearsal_boost: f32,
+    /// Weight of rehearsals in the lifetime of episodic detail.
+    pub detail_rehearsal_gain: f32,
     pub embellish_gain: f32,
     pub disgust_gain: f32,
     pub disgust_cap: f32,
@@ -94,6 +96,8 @@ pub struct EntityProfile {
 }
 
 impl EntityProfile {
+    pub(crate) const DEFAULT_DETAIL_REHEARSAL_GAIN: f32 = 0.35;
+
     pub fn new(name: impl Into<String>) -> Self {
         Self {
             name: name.into(),
@@ -106,6 +110,7 @@ impl EntityProfile {
             w_redundancy: 0.20,
             decay_lambda: 0.08,
             rehearsal_boost: 0.18,
+            detail_rehearsal_gain: Self::DEFAULT_DETAIL_REHEARSAL_GAIN,
             embellish_gain: 0.12,
             disgust_gain: 0.10,
             disgust_cap: 0.92,

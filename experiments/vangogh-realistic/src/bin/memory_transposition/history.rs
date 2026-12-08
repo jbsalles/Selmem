@@ -91,10 +91,28 @@ pub struct Acquisition {
     pub admitted_events: usize,
     pub studio: Vec<Source>,
     pub lives: Vec<Life>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail_rehearsal_gain: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub actor_focal: Option<String>,
 }
 
-fn profile() -> EntityProfile {
+pub fn profile() -> EntityProfile {
     EntityProfile::new(PROFILE)
+}
+
+pub fn validate_detail_gain(gain: f32) -> Result<()> {
+    if !gain.is_finite() || !(0.0..=2.0).contains(&gain) {
+        return Err("detail rehearsal gain must be between 0 and 2".into());
+    }
+    Ok(())
+}
+
+pub fn validate_focal(focal: &str) -> Result<()> {
+    if !FOCALS.contains(&focal) {
+        return Err("focal episode must be print or model".into());
+    }
+    Ok(())
 }
 
 fn trace_id(organ: &SelectiveMemory, source: &str) -> Result<String> {
@@ -167,6 +185,9 @@ fn common(tei: &Path, dir: &Path) -> Result<(usize, usize, usize)> {
 }
 
 fn evoke(organ: &mut SelectiveMemory, id: &str) -> Result<String> {
+    if organ.store.traces.get(id).is_some_and(|t| t.suppressed) {
+        return Err("marked episode is suppressed".into());
+    }
     let marks = [id.to_owned()];
     let (hits, _) = organ.remember_with("", RecallWrite::ReadOnly, RecallBias::ForceMarked, &marks);
     hits.into_iter()
@@ -278,10 +299,21 @@ pub fn prepare(tei: &Path, dir: &Path) -> Result<Acquisition> {
         admitted_events,
         studio: retained,
         lives,
+        detail_rehearsal_gain: None,
+        actor_focal: None,
     })
 }
 
 pub fn validate(acquisition: &Acquisition, dir: &Path) -> Result<()> {
+    if let Some(gain) = acquisition.detail_rehearsal_gain {
+        validate_detail_gain(gain)?;
+    }
+    if let Some(focal) = acquisition.actor_focal.as_deref() {
+        validate_focal(focal)?;
+        if acquisition.detail_rehearsal_gain.is_none() {
+            return Err("a focal-only run requires an explicit detail rehearsal gain".into());
+        }
+    }
     if acquisition.edition_sha256 != EDITION_SHA
         || acquisition.lives.len() != LIVES.len()
         || acquisition.studio.len() != EPISODES.len()
@@ -306,6 +338,8 @@ pub fn validate(acquisition: &Acquisition, dir: &Path) -> Result<()> {
 
 #[derive(Serialize)]
 pub struct MeasuredTrace {
+    #[serde(skip)]
+    pub id: String,
     pub core: String,
     pub gist: String,
     pub native_recall: Option<String>,
@@ -331,6 +365,7 @@ fn checkpoint(
     for (&name, id) in ids {
         let native_recall = evoke(book, id).ok();
         let measured = book.store.traces.get(id).map(|trace| MeasuredTrace {
+            id: trace.id.clone(),
             core: trace.core.clone(),
             gist: trace.gist.clone(),
             native_recall,
@@ -347,8 +382,25 @@ pub fn consolidate(
     dir: &Path,
     life: &Life,
     accepted: &BTreeMap<String, String>,
+    detail_gain: Option<f32>,
 ) -> Result<Trajectory> {
+    replay(dir, life, accepted, detail_gain, None).map(|(trajectory, _)| trajectory)
+}
+
+pub fn replay(
+    dir: &Path,
+    life: &Life,
+    accepted: &BTreeMap<String, String>,
+    detail_gain: Option<f32>,
+    decay_lambda: Option<f32>,
+) -> Result<(Trajectory, SelectiveMemory)> {
     let mut book = SelectiveMemory::open(dir.join(&life.file), profile())?;
+    if let Some(gain) = detail_gain {
+        book.profile.detail_rehearsal_gain = gain;
+    }
+    if let Some(decay) = decay_lambda {
+        book.profile.decay_lambda = decay;
+    }
     book.profile.max_recall = 1;
     let ids: BTreeMap<_, _> = FOCALS
         .into_iter()
@@ -392,10 +444,13 @@ pub fn consolidate(
             checkpoints.push(checkpoint(&mut book, &ids, day));
         }
     }
-    Ok(Trajectory {
-        accepted: changed,
-        checkpoints,
-    })
+    Ok((
+        Trajectory {
+            accepted: changed,
+            checkpoints,
+        },
+        book,
+    ))
 }
 
 pub fn actor_input(
@@ -410,21 +465,34 @@ pub fn actor_input(
         let endpoint = tr.checkpoints.last()?;
         let mut pair = Vec::new();
         for root in FOCALS {
-            let stored = endpoint.traces.get(root)?.as_ref()?;
             let first = life.pairs.iter().find(|p| p.focal.episode == root)?;
+            if acquisition
+                .actor_focal
+                .as_deref()
+                .is_some_and(|f| f != root)
+            {
+                pair.push(first.focal.gist.clone());
+                continue;
+            }
+            let stored = endpoint.traces.get(root)?.as_ref()?;
             let committed = tr.checkpoints.first()?.traces.get(root)?.as_ref()?;
+            let spoken = stored.native_recall.as_ref()?;
             if !tr.accepted.iter().any(|id| id == root)
                 || stored.core != first.focal.core
-                || stored.native_recall.is_none()
                 || clean(&stored.gist) == clean(&first.focal.gist)
                 || clean(&stored.gist) == clean(&stored.core)
                 || stored.gist != committed.gist
             {
                 return None;
             }
-            // The dossier carries facts. Deliver the checked interpretation
-            // independently of the factual narrator's low-fidelity fallback.
-            pair.push(stored.gist.clone());
+            if acquisition.detail_rehearsal_gain.is_some() {
+                if spoken != &stored.gist {
+                    return None;
+                }
+                pair.push(spoken.clone());
+            } else {
+                pair.push(stored.gist.clone());
+            }
         }
         readings.push([pair.remove(0), pair.remove(0)]);
     }

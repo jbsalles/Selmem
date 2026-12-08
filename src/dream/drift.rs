@@ -50,7 +50,7 @@ pub fn stability_days(trace: &MemoryTrace, profile: &EntityProfile) -> f32 {
         * (1.0 + 0.8 * trace.arousal)
         * (1.0 + 2.2 * trace.permanence)
         * (1.0 + 5.0 * trace.anchor)
-        * (1.0 + 0.35 * (1.0 + trace.rehearsals as f32).ln())
+        * (1.0 + profile.detail_rehearsal_gain * (1.0 + trace.rehearsals as f32).ln())
 }
 
 /// Retention du détail (Ebbinghaus) : exp(-t / S).

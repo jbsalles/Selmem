@@ -181,7 +181,7 @@ pub fn assemble_mood(valence: f32, arousal: f32, disgust: f32) -> Mood {
 
 pub fn profile_params_line(p: &EntityProfile) -> String {
     format!(
-        "{} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}",
+        "{} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}",
         p.encode_threshold,
         p.w_arousal,
         p.w_novelty,
@@ -206,7 +206,8 @@ pub fn profile_params_line(p: &EntityProfile) -> String {
         p.ground_strikes,
         p.narrator_firmness,
         p.deep_min_hours,
-        p.deep_min_charge
+        p.deep_min_charge,
+        p.detail_rehearsal_gain
     )
 }
 
@@ -226,6 +227,10 @@ pub fn profile_from_params(name: impl Into<String>, n: &[f32]) -> Option<EntityP
         w_redundancy: n[6],
         decay_lambda: n[7],
         rehearsal_boost: n[8],
+        detail_rehearsal_gain: n
+            .get(25)
+            .copied()
+            .unwrap_or(EntityProfile::DEFAULT_DETAIL_REHEARSAL_GAIN),
         embellish_gain: n[9],
         disgust_gain: n[10],
         disgust_cap: n[11],

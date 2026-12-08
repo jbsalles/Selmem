@@ -65,6 +65,7 @@ fn revision_and_complete_trace_state_survive_both_formats_without_changing_facts
     for ext in ["vault", "db"] {
         let p = path(ext);
         let mut m = SelectiveMemory::open(&p, EntityProfile::new("Name with spaces")).unwrap();
+        m.profile.detail_rehearsal_gain = 0.85;
         let id = add(&mut m);
         let original = m.store.traces[&id].clone();
         m.advance_hours(72.);
@@ -79,6 +80,7 @@ fn revision_and_complete_trace_state_survive_both_formats_without_changing_facts
         let bytes = std::fs::read(&p).unwrap();
         let mut loaded = SelectiveMemory::open(&p, EntityProfile::new("fallback")).unwrap();
         assert_eq!(loaded.profile.name, "Name with spaces");
+        assert_eq!(loaded.profile.detail_rehearsal_gain, 0.85);
         assert_eq!(loaded.clock.jump, clock.jump);
         assert_eq!(loaded.clock.origin_real, clock.origin_real);
         let t = &loaded.store.traces[&id];

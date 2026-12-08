@@ -3,6 +3,30 @@ use selmem::{EncodeInput, EntityProfile, SelectiveMemory};
 const EVENT: &str = "In front of Alice, Bob and the rest of the team the file is cancelled and given to someone else. They say your effort did not enter the decision. You are not allowed to speak.";
 
 #[test]
+fn detail_rehearsal_gain_only_changes_retention_after_rehearsal() {
+    let baseline = EntityProfile::tender("test");
+    let tuned = EntityProfile {
+        detail_rehearsal_gain: 0.85,
+        ..baseline.clone()
+    };
+    let mut mem = SelectiveMemory::new(baseline.clone()).detach_clock();
+    let id = mem.live(EVENT).trace_id.unwrap();
+    mem.advance_hours(24.0 * 30.0);
+    let now = mem.clock.now();
+    let trace = &mem.store.traces[&id];
+    assert_eq!(
+        selmem::detail_retention(trace, &baseline, now),
+        selmem::detail_retention(trace, &tuned, now)
+    );
+    assert!(mem.note_spoken(&id));
+    let trace = &mem.store.traces[&id];
+    assert!(
+        selmem::detail_retention(trace, &tuned, now)
+            > selmem::detail_retention(trace, &baseline, now)
+    );
+}
+
+#[test]
 fn short_event_keeps_occurrence_and_negated_consequence() {
     let core = selmem::encode::core::extractive_core(EVENT);
     assert!(core.split_whitespace().count() <= 64);

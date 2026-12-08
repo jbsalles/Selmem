@@ -141,3 +141,62 @@ The English text comes from the Van Gogh Museum and Huygens Institute edition
 edited by Leo Jansen, Hans Luijten and Nienke Bakker. Edition text is licensed
 CC BY-NC-SA 4.0.
 [Source edition](https://github.com/HuygensING/vangogh/tree/ab158199731faf965b4312ff98815f687b8a6811/tei/2025-03-12/letters)
+
+## Retention calibration
+
+`calibrate` replays the prepared vaults through 30 nights with hand-written
+subjective readings of the studio events. Each trial starts from the same
+acquisition. On the print episode it narrows the search for
+`detail_rehearsal_gain` in steps of 0.15, 0.05 and 0.01. It tries the chosen
+value once on the held-out model and hand-mirror episode. Each episode has
+one interpretation per history. Both histories share the letter exposure.
+
+A setting qualifies when the factual cores and interpretations survive,
+the marked recall and the ordinary query each return the complete
+interpretation in both histories, and fidelity reaches 0.44. The final
+unrehearsed cores, gists, fidelity, accessibility and status, including
+suppression, must match the default run. The ordinary query has one recall slot
+and supplies no trace identifier. The fidelity target gives 0.02 headroom over
+the rule narrator's 0.42 threshold. The report also includes a global decay
+comparison at `decay_lambda = 0.05`.
+
+| Setting | Print, ordinary recall | Model and mirror, ordinary recall | Unrehearsed traces below 0.42 on the print replay |
+| --- | ---: | ---: | ---: |
+| Default gain 0.35 | 0/2 interpretations | 0/2 interpretations | 2,616/2,798 |
+| Gain 0.77 | 2/2 interpretations | 2/2 interpretations | 2,616/2,798 |
+| Slower global decay | 2/2 interpretations | — | 2,562/2,798 |
+
+The default narrator selected the relevant trace in all four cases and
+returned its core. The tuned gain preserved all four cores and returned the
+stored interpretation. The four probes come from two closely matched
+histories. They measure delivery of authored interpretations after sleep.
+
+```bash
+manifest=experiments/vangogh-realistic/Cargo.toml
+cargo run --release --locked --manifest-path "$manifest" \
+  --bin vangogh-memory-transposition -- calibrate target/fresh-transposition
+```
+
+### Creative follow-up
+
+Choose the focal episode at preparation. The print follow-up needs two
+accepted interpretations, one per history. The primary comparison exchanges
+those readings between histories. It holds the observation dossier and the
+second episode's original gist constant and supplies the checked reading
+produced by the day-30 narrator. The stored-before control supplies the
+original print gist. The six briefs and blind rubric above still apply.
+
+```bash
+cargo run --release --locked --manifest-path "$manifest" \
+  --bin vangogh-memory-transposition -- prepare path/to/tei/2025-03-12/letters \
+  target/tuned-print-001 --detail-rehearsal-gain 0.77 --focal print
+cargo run --release --locked --manifest-path "$manifest" \
+  --bin vangogh-memory-transposition -- actor target/tuned-print-001 4
+cargo run --release --locked --manifest-path "$manifest" \
+  --bin vangogh-memory-transposition -- actor target/tuned-print-001 76
+```
+
+The first cap covers two retellings and two checks. The larger cumulative
+cap covers 72 creative replies when both interpretations pass at day 30.
+The run uses `GROK_API_KEY` or `XAI_API_KEY`. Creative quality and the
+transfer of a design signature remain to be measured with real proposals.
