@@ -13,6 +13,25 @@ pub fn recall_with(
     marked: &[String],
     scorer: &dyn crate::recall::PropositionScorer,
 ) -> RecallOutcome {
+    recall_with_interpretation(
+        store, profile, narrator, embedder, query, mood, cut, write, bias, marked, scorer, true,
+    )
+}
+
+pub(crate) fn recall_with_interpretation(
+    store: &mut MemoryStore,
+    profile: &EntityProfile,
+    narrator: &dyn Narrator,
+    embedder: &dyn Embedder,
+    query: &str,
+    mood: &Mood,
+    cut: OrganCut,
+    write: RecallWrite,
+    bias: RecallBias,
+    marked: &[String],
+    scorer: &dyn crate::recall::PropositionScorer,
+    inline_interpretation: bool,
+) -> RecallOutcome {
     let live = write == RecallWrite::Live;
     let ranked = rank_candidates(store, profile, embedder, query, mood, cut, bias);
     let chosen_ids = choose_trace_ids(&ranked, store, profile, query, bias, marked);
@@ -220,11 +239,13 @@ pub fn recall_with(
                 trace.embedding = embedder.embed(&trace.gist);
             }
             // Subjective revision is available to the policy, never written into factual gist.
-            if trace.operations.iter().any(|op| op.kind == "reinterpret") {
-                memory
-                    .narrative
-                    .push_str("\n[Tentative interpretation; not an observed fact] ");
-                memory.narrative.push_str(&trace.interpretation.statement);
+            if inline_interpretation {
+                if let Some(interpretation) = trace.revised_interpretation() {
+                    memory
+                        .narrative
+                        .push_str("\n[Tentative interpretation; not an observed fact] ");
+                    memory.narrative.push_str(&interpretation.statement);
+                }
             }
         }
         if let Some(metadata) = store.observation_evidence.render(store, &memory.trace_id) {

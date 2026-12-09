@@ -1,5 +1,9 @@
+#[path = "../bm25.rs"]
+mod bm25;
 #[path = "memory_transposition/calibration.rs"]
 mod calibration;
+#[path = "memory_transposition/comparison.rs"]
+mod comparison;
 #[path = "memory_transposition/design.rs"]
 mod design;
 #[path = "memory_transposition/history.rs"]
@@ -32,7 +36,13 @@ fn save(path: &Path, body: &impl Serialize) -> Result<()> {
     fs::rename(tmp, path)?;
     Ok(())
 }
-fn prepare(dir: &Path, out: &Path, detail_gain: Option<f32>, focal: Option<&str>) -> Result<()> {
+fn prepare(
+    dir: &Path,
+    out: &Path,
+    detail_gain: Option<f32>,
+    focal: Option<&str>,
+    separate: bool,
+) -> Result<()> {
     if let Some(gain) = detail_gain {
         history::validate_detail_gain(gain)?;
     }
@@ -50,6 +60,7 @@ fn prepare(dir: &Path, out: &Path, detail_gain: Option<f32>, focal: Option<&str>
     let mut acquisition = history::prepare(dir, &stage)?;
     acquisition.detail_rehearsal_gain = detail_gain;
     acquisition.actor_focal = focal.map(str::to_owned);
+    acquisition.separate_interpretation = separate;
     let path = stage.join("acquisition.json");
     save(&path, &acquisition)?;
     fs::write(stage.join("acquisition.sha256"), file_hash(&path)?)?;
@@ -68,18 +79,37 @@ fn main() -> Result<()> {
         .collect::<Vec<_>>()
         .as_slice()
     {
-        ["prepare", dir, out] => prepare(Path::new(dir), Path::new(out), None, None),
+        ["prepare", dir, out] => prepare(Path::new(dir), Path::new(out), None, None, false),
         ["prepare", dir, out, "--detail-rehearsal-gain", gain] => {
-            prepare(Path::new(dir), Path::new(out), Some(gain.parse()?), None)
+            prepare(Path::new(dir), Path::new(out), Some(gain.parse()?), None, false)
         }
         ["prepare", dir, out, "--detail-rehearsal-gain", gain, "--focal", focal] => prepare(
             Path::new(dir),
             Path::new(out),
             Some(gain.parse()?),
             Some(focal),
+            false,
+        ),
+        ["prepare", dir, out, "--detail-rehearsal-gain", gain, "--focal", focal, "--separate-interpretation"] => prepare(
+            Path::new(dir),
+            Path::new(out),
+            Some(gain.parse()?),
+            Some(focal),
+            true,
         ),
         ["calibrate", path] => calibration::run(Path::new(path)),
+        ["verify-interpretation", path] => calibration::verify_interpretation(Path::new(path)),
         ["actor", path, cap] => run::actor(Path::new(path), cap.parse()?),
+        ["freeze", path, cap] => run::freeze(Path::new(path), cap.parse()?),
+        ["qualification-plan", path] => comparison::qualification(Path::new(path)),
+        ["comparison-plan", path, tei] => comparison::comparison(Path::new(path), Path::new(tei)),
+        ["collect", path, phase, model, cap] => comparison::collect(
+            Path::new(path),
+            comparison::Phase::parse(phase)?,
+            run::ActorModel::parse(model)?,
+            cap.parse()?,
+        ),
+        ["blind-matrix", path, phase] => comparison::blind(Path::new(path), comparison::Phase::parse(phase)?),
         ["blind", path] => ratings::export(Path::new(path)),
         ["score", path, qa, sa, qb, sb] => ratings::score(
             Path::new(path),
@@ -90,8 +120,10 @@ fn main() -> Result<()> {
         ),
         _ => Err(concat!(
             "usage: vangogh-memory-transposition ",
-            "prepare TEI_DIR RUN [--detail-rehearsal-gain GAIN [--focal print|model]] | ",
-            "calibrate RUN | actor RUN CAP | ",
+            "prepare TEI_DIR RUN [--detail-rehearsal-gain GAIN [--focal print|model [--separate-interpretation]]] | ",
+            "calibrate RUN | verify-interpretation RUN | actor RUN CAP | freeze RUN CAP | ",
+            "qualification-plan RUN | comparison-plan RUN TEI_DIR | ",
+            "collect RUN qualification|comparison grok|terra CAP | blind-matrix RUN qualification|comparison | ",
             "blind RUN | score RUN QUALITY_A SIGNATURE_A QUALITY_B SIGNATURE_B"
         )
         .into()),

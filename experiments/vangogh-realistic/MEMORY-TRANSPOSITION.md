@@ -200,3 +200,64 @@ The first cap covers two retellings and two checks. The larger cumulative
 cap covers 72 creative replies when both interpretations pass at day 30.
 The run uses `GROK_API_KEY` or `XAI_API_KEY`. Creative quality and the
 transfer of a design signature remain to be measured with real proposals.
+
+## Separate interpretation and paired actors
+
+The separate-interpretation route stores the checked reading with the
+episode's provenance and keeps it available as a tentative field in
+structured recall. The actor phase requires the complete reading to be
+selected by an ordinary day-30 query. The read-only probe supplies no
+trace ID and does not rehearse the episode.
+
+From the repository root, prepare a new run with the pinned TEI edition.
+
+    manifest=experiments/vangogh-realistic/Cargo.toml
+    cargo build --release --locked --manifest-path "$manifest" --bin vangogh-memory-transposition
+    runner=experiments/vangogh-realistic/target/release/vangogh-memory-transposition
+    tei=path/to/tei/2025-03-12/letters
+    run=target/paired-print-001
+    "$runner" prepare "$tei" "$run" --detail-rehearsal-gain 0.77 --focal print --separate-interpretation
+    "$runner" verify-interpretation "$run"
+    "$runner" qualification-plan "$run"
+
+The verification uses authored readings on both focal episodes at the
+default and configured gains. It measures recall and factual preservation.
+On the pinned edition the separate field returned 4/4 complete readings at
+day 30 at both 0.35 and 0.77, with the factual cores preserved. This replay
+uses hand-written interpretations.
+Qualification freezes 36 requests per model, combining six briefs, two
+draws, either authored interpretation and an empty-memory condition.
+Compare whether each actor expresses the two expected design tendencies
+and still meets the briefs before collecting the creative comparison.
+
+    "$runner" collect "$run" qualification grok 36
+    "$runner" collect "$run" qualification terra 36
+    "$runner" blind-matrix "$run" qualification
+
+Grok uses the GROK_API_KEY or XAI_API_KEY environment variable. Terra uses
+OPENAI_API_KEY. Both models receive the same frozen messages and settings,
+with reasoning effort set to none. Each phase and model has its own
+cumulative attempt budget and request hashes.
+
+    "$runner" freeze "$run" 4
+    "$runner" comparison-plan "$run" "$tei"
+    "$runner" collect "$run" comparison grok 96
+    "$runner" collect "$run" comparison terra 96
+    "$runner" blind-matrix "$run" comparison
+
+Freeze collects the Grok retellings and provenance checks. The four-call
+cap covers one request of each kind per focal reading. Raise the cumulative
+cap to recover a transport failure. The comparison adds BM25 over the
+original studio events and the same 67 letters as the SelMem exposure.
+Each arm has a 640-token memory ceiling measured with cl100k_base.
+The plan records the actual memory lengths. The 96 requests per model
+cover the original gist, own reading, transposed reading and raw BM25,
+with the same six briefs and two draws in each history.
+
+Give each independent evaluator a copy of blind-matrix.json and the rubric
+above. Require feasible proposals before comparing utility and originality.
+Use the signature field for progressive reveal, juxtaposition, or unclear.
+Keep condition-key.json separate until both evaluations are complete.
+Compare signature changes within a brief and host before comparing
+feasibility-adjusted originality with raw BM25. Treat repeated draws from
+each history and brief as matched observations.

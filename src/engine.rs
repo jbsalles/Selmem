@@ -17,7 +17,6 @@ use crate::dream::{self, DreamReport};
 use crate::encode::embed::{Embedder, HashEmbedder};
 use crate::encode::{self, EncodeDecision, EncodeInput};
 use crate::persist;
-use crate::recall;
 use crate::recall::narrator::{Narrator, RuleNarrator};
 use crate::recall::{RecallBias, RecallWrite, RetrievalDump};
 
@@ -518,6 +517,66 @@ impl SelectiveMemory {
         input: EncodeInput<'_>,
         excerpt: &str,
     ) -> Result<EncodeDecision, String> {
+        self.record_observed_excerpt(input, excerpt, true)
+    }
+
+    /// Record the host-observed consequence of an action this agent executed.
+    /// Supply a stable observation ID and a factual excerpt from the result.
+    /// The caller attests the action, its outcome and the application context.
+    pub fn record_action_outcome(
+        &mut self,
+        mut input: EncodeInput<'_>,
+        context: &str,
+        effect: crate::ActionEffect,
+        excerpt: &str,
+    ) -> Result<EncodeDecision, String> {
+        use crate::core::model::{Attribution, Bearer, StakeKind};
+        use crate::{LexicalInterpreter, SemanticInterpreter};
+        if matches!(
+            input.source.trim(),
+            "" | "interaction" | "talk" | "self-consolidation"
+        ) || input.attribution == Attribution::External
+            || input
+                .semantics
+                .as_ref()
+                .is_some_and(|s| s.attribution == Attribution::External)
+        {
+            return Err("action outcomes require a specific source and an internal action".into());
+        }
+        input.attribution = Attribution::Internal;
+        input.personal.context = context.trim().into();
+        input.personal.scope_facets.sort();
+        input.personal.action_effect = Some(effect);
+        input.personal.validate()?;
+        let mut semantics = match input.semantics.take() {
+            Some(semantics) => semantics,
+            None => {
+                let mut semantics = LexicalInterpreter.interpret_event(input.event)?;
+                semantics.valence = input.valence;
+                semantics.arousal = input.arousal;
+                semantics.disgust = input.disgust;
+                semantics.self_relevance = input.self_relevance;
+                semantics.goal_relevance = input.goal_align;
+                semantics
+            }
+        };
+        semantics.attribution = Attribution::Internal;
+        semantics.stake_kind = StakeKind::Decision;
+        semantics.bearer = Bearer::Self_;
+        semantics.schema = input
+            .schema
+            .clone()
+            .or_else(|| Some(input.personal.context.clone()));
+        input.semantics = Some(semantics);
+        self.record_observed_excerpt(input, excerpt, false)
+    }
+
+    fn record_observed_excerpt(
+        &mut self,
+        input: EncodeInput<'_>,
+        excerpt: &str,
+        hold: bool,
+    ) -> Result<EncodeDecision, String> {
         let observation = input
             .observation_id
             .filter(|id| !id.trim().is_empty())
@@ -542,7 +601,7 @@ impl SelectiveMemory {
             return Err("observation identity already retained".into());
         }
         let _clock = self.enter_clock();
-        Ok(self.ingest(input, true, Some(excerpt)))
+        Ok(self.ingest(input, hold, Some(excerpt)))
     }
 
     /// The sitting becomes hours, then the frame dies.
@@ -588,9 +647,20 @@ impl SelectiveMemory {
         bias: RecallBias,
         marked: &[String],
     ) -> (Vec<RecalledMemory>, RetrievalDump) {
+        self.remember_inner(query, write, bias, marked, true)
+    }
+
+    fn remember_inner(
+        &mut self,
+        query: &str,
+        write: RecallWrite,
+        bias: RecallBias,
+        marked: &[String],
+        inline_interpretation: bool,
+    ) -> (Vec<RecalledMemory>, RetrievalDump) {
         let _clock = self.enter_clock();
         let scorer = self.scorer.take();
-        let out = recall::recall_with(
+        let out = crate::recall::retrieve::recall_with_interpretation(
             &mut self.store,
             &self.profile,
             self.narrator.as_ref(),
@@ -602,6 +672,7 @@ impl SelectiveMemory {
             bias,
             marked,
             scorer.as_deref().unwrap_or(&crate::recall::NullScorer),
+            inline_interpretation,
         );
         self.scorer = scorer;
         if write == RecallWrite::Live {
@@ -909,6 +980,12 @@ impl SelectiveMemory {
     }
     pub fn open_mouth(&mut self, user: &str) -> MouthDraft {
         self.open_mouth_inner(user, true, RecallBias::Observed, &[], false)
+    }
+
+    /// Prepare a reply for an ordinary query without rehearsing recalled
+    /// episodes or reading the live conversation. Cancel the draft after use.
+    pub fn open_mouth_readonly(&mut self, user: &str) -> MouthDraft {
+        self.open_mouth_inner(user, false, RecallBias::Observed, &[], false)
     }
 
     pub fn close_mouth(&mut self, draft: &MouthDraft, reply: &str) {

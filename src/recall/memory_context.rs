@@ -32,6 +32,8 @@ pub struct MemoryContextOptions {
     pub dispositions: bool,
     pub associations: bool,
     pub affect: bool,
+    /// Deliver one complete revised interpretation separately from episode prose.
+    pub separate_interpretation: bool,
     pub words: usize,
 }
 impl Default for MemoryContextOptions {
@@ -47,6 +49,7 @@ impl Default for MemoryContextOptions {
             dispositions: true,
             associations: true,
             affect: true,
+            separate_interpretation: false,
             words: 600,
         }
     }
@@ -79,11 +82,14 @@ impl MemoryContextOptions {
         {
             return Err("component cuts require memory_context=structured".into());
         }
+        if self.separate_interpretation && self.format != MemoryContextFormat::Structured {
+            return Err("separate interpretation requires memory_context=structured".into());
+        }
         Ok(())
     }
     pub fn from_config(c: &Config) -> Result<Self, String> {
-        fn flag(c: &Config, k: &str) -> Result<bool, String> {
-            match c.resolve_or(None, k, "true").to_ascii_lowercase().as_str() {
+        fn flag(c: &Config, k: &str, default: &str) -> Result<bool, String> {
+            match c.resolve_or(None, k, default).to_ascii_lowercase().as_str() {
                 "true" | "on" | "1" => Ok(true),
                 "false" | "off" | "0" => Ok(false),
                 _ => Err(format!("{k} must be true or false")),
@@ -120,10 +126,11 @@ impl MemoryContextOptions {
                 .parse()
                 .map_err(|_| "invalid episode words")?,
             token_counter: utf8_token_bound,
-            episodes: flag(c, "memory_context_episodes")?,
-            dispositions: flag(c, "memory_context_dispositions")?,
-            associations: flag(c, "memory_context_associations")?,
-            affect: flag(c, "memory_context_affect")?,
+            episodes: flag(c, "memory_context_episodes", "true")?,
+            dispositions: flag(c, "memory_context_dispositions", "true")?,
+            associations: flag(c, "memory_context_associations", "true")?,
+            affect: flag(c, "memory_context_affect", "true")?,
+            separate_interpretation: flag(c, "memory_context_separate_interpretation", "false")?,
             words: c
                 .resolve_or(None, "memory_context_words", "600")
                 .parse()
@@ -133,7 +140,12 @@ impl MemoryContextOptions {
         Ok(o)
     }
     pub fn to_json(&self) -> String {
-        format!("{{\"format\":{},\"usage\":{},\"episodes\":{},\"dispositions\":{},\"associations\":{},\"affect\":{},\"word_budget\":{},\"token_budget\":{},\"max_episodes\":{},\"episode_words\":{}}}",q(match self.format{MemoryContextFormat::Legacy=>"legacy",MemoryContextFormat::Structured=>"structured"}),q(match self.usage{MemoryUse::Legacy=>"legacy",MemoryUse::Neutral=>"neutral",MemoryUse::Experience=>"experience"}),self.episodes,self.dispositions,self.associations,self.affect,self.words,self.token_budget.map(|n|n.to_string()).unwrap_or_else(||"null".into()),self.max_episodes,self.episode_words)
+        let interpretation = if self.separate_interpretation {
+            ",\"separate_interpretation\":true"
+        } else {
+            ""
+        };
+        format!("{{\"format\":{},\"usage\":{},\"episodes\":{},\"dispositions\":{},\"associations\":{},\"affect\":{},\"word_budget\":{},\"token_budget\":{},\"max_episodes\":{},\"episode_words\":{}{interpretation}}}",q(match self.format{MemoryContextFormat::Legacy=>"legacy",MemoryContextFormat::Structured=>"structured"}),q(match self.usage{MemoryUse::Legacy=>"legacy",MemoryUse::Neutral=>"neutral",MemoryUse::Experience=>"experience"}),self.episodes,self.dispositions,self.associations,self.affect,self.words,self.token_budget.map(|n|n.to_string()).unwrap_or_else(||"null".into()),self.max_episodes,self.episode_words)
     }
 }
 #[derive(Clone, Debug)]
@@ -177,6 +189,7 @@ pub struct SelfPerspective {
     pub scope_status: String,
     pub scope_parent: Option<String>,
     pub scope_facets: Vec<crate::ContextFacet>,
+    pub action_effect: Option<crate::ActionEffect>,
     pub truncated: bool,
 }
 #[derive(Clone, Debug)]
@@ -184,12 +197,26 @@ pub struct ContextStatement {
     pub statement: String,
     pub truncated: bool,
 }
+#[derive(Clone, Debug)]
+pub struct MemoryInterpretation {
+    pub trace_id: String,
+    pub statement: String,
+    pub confidence: f32,
+}
+
+impl MemoryInterpretation {
+    fn words(&self) -> usize {
+        self.statement.split_whitespace().count()
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct MemoryContext {
     pub normative: Option<crate::NormativeContext>,
     pub self_model: Vec<SelfPerspective>,
     pub agent_name: Option<String>,
     pub episodes: Vec<MemoryEpisode>,
+    pub interpretation: Option<MemoryInterpretation>,
     pub dispositions: Vec<AcquiredDisposition>,
     pub contextual_statements: Vec<ContextStatement>,
     pub associations: Vec<ActiveAssociation>,
@@ -353,6 +380,21 @@ impl MemoryContext {
             }
         }
         c.affect = o.affect.then(|| mood.clone());
+        if o.separate_interpretation {
+            c.interpretation = c.episodes.iter().filter(|e| !e.truncated).find_map(|e| {
+                let stamp = store.traces.get(&e.trace_id)?.revised_interpretation()?;
+                let words = stamp.statement.split_whitespace().count();
+                if words == 0 || words > remaining.min(60) {
+                    return None;
+                }
+                remaining -= words;
+                Some(MemoryInterpretation {
+                    trace_id: e.trace_id.clone(),
+                    statement: stamp.statement.clone(),
+                    confidence: stamp.confidence,
+                })
+            });
+        }
         c.content_words = o.words.min(64000) - remaining;
         c.enforce_tokens(o);
         c
@@ -395,6 +437,7 @@ impl MemoryContext {
                 scope_status: t.personal.scope_status.token().into(),
                 scope_parent: t.personal.scope_parent.clone(),
                 scope_facets: t.personal.scope_facets.clone(),
+                action_effect: t.personal.action_effect.clone(),
                 truncated: false,
             })
             .collect();
@@ -416,6 +459,13 @@ impl MemoryContext {
         }
         c.self_model.truncate(4);
         for s in &mut c.self_model {
+            if s.action_effect.is_some()
+                && s.context.split_whitespace().count() + s.statement.split_whitespace().count()
+                    > remaining
+            {
+                s.statement.clear();
+                continue;
+            }
             let (t, x) = clip(&s.context, &mut remaining, 20);
             s.context = t;
             s.truncated |= x;
@@ -483,6 +533,22 @@ impl MemoryContext {
                 && c.episodes.iter().any(|e| e.trace_id == a.b)
         });
         c.associations.truncate(6);
+        if !o.separate_interpretation
+            || c.interpretation.as_ref().is_some_and(|i| {
+                i.words() == 0
+                    || i.words() > remaining.min(60)
+                    || !c
+                        .episodes
+                        .iter()
+                        .any(|e| e.trace_id == i.trace_id && !e.truncated)
+            })
+        {
+            c.interpretation = None;
+        }
+        remaining -= c
+            .interpretation
+            .as_ref()
+            .map_or(0, MemoryInterpretation::words);
         if !o.affect {
             c.affect = None;
         }
@@ -495,6 +561,10 @@ impl MemoryContext {
             return;
         };
         while (o.token_counter)(&self.to_json()) > budget {
+            if self.interpretation.take().is_some() {
+                self.recount();
+                continue;
+            }
             if self.associations.pop().is_some() {
                 continue;
             }
@@ -534,6 +604,10 @@ impl MemoryContext {
     fn recount(&mut self) {
         self.content_words = self.normative.as_ref().map_or(0, |n| n.words())
             + self
+                .interpretation
+                .as_ref()
+                .map_or(0, MemoryInterpretation::words)
+            + self
                 .episodes
                 .iter()
                 .map(|e| e.narrative.split_whitespace().count())
@@ -557,12 +631,22 @@ impl MemoryContext {
                 .sum::<usize>();
     }
     pub fn to_json(&self) -> String {
+        let interpretation = self.interpretation.as_ref().map_or_else(String::new, |i| {
+            format!(",\"interpretation\":{{\"trace_id\":{},\"statement\":{},\"confidence\":{},\"status\":\"tentative\"}}",
+                q(&i.trace_id), q(&i.statement), number(i.confidence))
+        });
         let normative = self
             .normative
             .as_ref()
             .map(|n| format!(",\"normative\":{}", n.to_json()))
             .unwrap_or_default();
-        let self_model=self.self_model.iter().map(|s|format!("{{\"trace_id\":{},\"role\":{},\"context\":{},\"statement\":{},\"certainty\":{},\"importance\":{},\"foundations_missing\":{},\"counterexamples\":{},\"scope_status\":{},\"scope_parent\":{},\"scope_facets\":{},\"truncated\":{}}}",q(&s.trace_id),q(&s.role),q(&s.context),q(&s.statement),number(s.certainty),number(s.importance),s.foundations_missing,s.counterexamples,q(&s.scope_status),s.scope_parent.as_ref().map(|x|q(x)).unwrap_or_else(||"null".into()),strings(&s.scope_facets.iter().map(|f|format!("{}={}",f.dimension,f.value)).collect::<Vec<_>>()),s.truncated)).collect::<Vec<_>>().join(",");
+        let self_model = self.self_model.iter().map(|s| {
+            let effect = s.action_effect.as_ref().map_or_else(String::new, |effect| {
+                format!(",\"action_effect\":{{\"action\":{},\"expected_outcome\":{}}}",
+                    q(&effect.action), q(&effect.outcome))
+            });
+            format!("{{\"trace_id\":{},\"role\":{},\"context\":{},\"statement\":{},\"certainty\":{},\"importance\":{},\"foundations_missing\":{},\"counterexamples\":{},\"scope_status\":{},\"scope_parent\":{},\"scope_facets\":{},\"truncated\":{}{effect}}}",q(&s.trace_id),q(&s.role),q(&s.context),q(&s.statement),number(s.certainty),number(s.importance),s.foundations_missing,s.counterexamples,q(&s.scope_status),s.scope_parent.as_ref().map(|x|q(x)).unwrap_or_else(||"null".into()),strings(&s.scope_facets.iter().map(|f|format!("{}={}",f.dimension,f.value)).collect::<Vec<_>>()),s.truncated)
+        }).collect::<Vec<_>>().join(",");
         let episodes=self.episodes.iter().map(|e|format!("{{\"trace_id\":{},\"narrative\":{},\"attribution\":{},\"channel\":{},\"fidelity\":{},\"confidence\":{},\"affect\":{},\"scope_facets\":{},\"truncated\":{}}}",q(&e.trace_id),q(&e.narrative),q(e.attribution.token()),q(match e.channel{Channel::Selfhood=>"selfhood",Channel::World=>"world",Channel::Log=>"log"}),number(e.fidelity),number(e.confidence),mood_json(e.affect.as_ref()),strings(&e.scope_facets.iter().map(|f|format!("{}={}",f.dimension,f.value)).collect::<Vec<_>>()),e.truncated)).collect::<Vec<_>>().join(",");
         let dispositions=self.dispositions.iter().map(|a|format!("{{\"axiom_id\":{},\"statement\":{},\"layer\":{},\"strength\":{},\"attribution\":{},\"support_trace_ids\":{},\"support_trace_count\":{},\"support_ids_truncated\":{},\"truncated\":{}}}",q(&a.axiom_id),q(&a.statement),q(match a.layer{AxiomLayer::Motif=>"motif",AxiomLayer::Belief=>"belief",AxiomLayer::Trait=>"trait"}),number(a.strength),q(&a.attribution),strings(&a.support_trace_ids[..a.support_trace_ids.len().min(32)]),a.support_trace_ids.len(),a.support_trace_ids.len()>32,a.truncated)).collect::<Vec<_>>().join(",");
         let statements=self.contextual_statements.iter().map(|s|format!("{{\"statement\":{},\"status\":\"supplied_context_not_acquired_disposition\",\"truncated\":{}}}",q(&s.statement),s.truncated)).collect::<Vec<_>>().join(",");
@@ -579,7 +663,7 @@ impl MemoryContext {
             })
             .collect::<Vec<_>>()
             .join(",");
-        format!("{{\"self_model\":[{self_model}],\"version\":{},\"episodes\":[{}],\"dispositions\":[{}],\"contextual_statements\":[{}],\"associations\":[{}],\"affect\":{},\"content_words\":{}{normative}}}",q(MEMORY_CONTEXT_VERSION),episodes,dispositions,statements,associations,mood_json(self.affect.as_ref()),self.content_words)
+        format!("{{\"self_model\":[{self_model}],\"version\":{},\"episodes\":[{}],\"dispositions\":[{}],\"contextual_statements\":[{}],\"associations\":[{}],\"affect\":{},\"content_words\":{}{normative}{interpretation}}}",q(MEMORY_CONTEXT_VERSION),episodes,dispositions,statements,associations,mood_json(self.affect.as_ref()),self.content_words)
     }
 }
 pub struct MemoryReply<'a> {
@@ -625,7 +709,12 @@ impl MemoryReply<'_> {
         } else {
             ""
         };
-        format!("{base}{guide}{contract}{identity}{normative}")
+        let interpretation = if self.options.separate_interpretation {
+            "\nThe optional interpretation field is a tentative reading of the linked episode. Use it as a hypothesis where relevant and preserve the episode's facts and attribution."
+        } else {
+            ""
+        };
+        format!("{base}{guide}{contract}{identity}{normative}{interpretation}")
     }
     pub fn user_prompt(&self) -> String {
         if self.options.format == MemoryContextFormat::Structured {
@@ -664,7 +753,10 @@ impl MemoryReply<'_> {
             .as_ref()
             .map(|n| format!(",\"normative\":{}", n.to_json()))
             .unwrap_or_default();
-        format!("{{\"version\":{},\"requested\":{},\"backend_supports_context\":{},\"structured_delivery_supported\":{},\"experience_contract_supported\":{},\"trace_ids\":{},\"axiom_ids\":{},\"association_count\":{},\"content_words\":{}{normative}}}",q(MEMORY_CONTEXT_VERSION),self.options.to_json(),supports,supports&&self.options.format==MemoryContextFormat::Structured,supports&&self.options.usage==MemoryUse::Experience,strings(&c.episodes.iter().map(|e|e.trace_id.clone()).collect::<Vec<_>>()),strings(&c.dispositions.iter().map(|a|a.axiom_id.clone()).collect::<Vec<_>>()),c.associations.len(),c.content_words)
+        let interpretation = c.interpretation.as_ref().map_or_else(String::new, |i| {
+            format!(",\"interpretation_trace_id\":{}", q(&i.trace_id))
+        });
+        format!("{{\"version\":{},\"requested\":{},\"backend_supports_context\":{},\"structured_delivery_supported\":{},\"experience_contract_supported\":{},\"trace_ids\":{},\"axiom_ids\":{},\"association_count\":{},\"content_words\":{}{normative}{interpretation}}}",q(MEMORY_CONTEXT_VERSION),self.options.to_json(),supports,supports&&self.options.format==MemoryContextFormat::Structured,supports&&self.options.usage==MemoryUse::Experience,strings(&c.episodes.iter().map(|e|e.trace_id.clone()).collect::<Vec<_>>()),strings(&c.dispositions.iter().map(|a|a.axiom_id.clone()).collect::<Vec<_>>()),c.associations.len(),c.content_words)
     }
 }
 fn q(s: &str) -> String {

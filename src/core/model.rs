@@ -568,6 +568,13 @@ pub(crate) const OBSERVED_EXCERPT_OPERATION: &str = "observed-excerpt";
 pub(crate) const DATED_CORE_OPERATION: &str = "dated-core";
 
 impl MemoryTrace {
+    pub(crate) fn revised_interpretation(&self) -> Option<&InterpretationStamp> {
+        self.operations
+            .iter()
+            .any(|op| op.kind == "reinterpret")
+            .then_some(&self.interpretation)
+    }
+
     pub(crate) fn has_dated_core(&self) -> bool {
         self.operations
             .iter()

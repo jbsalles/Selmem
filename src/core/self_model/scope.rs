@@ -23,6 +23,7 @@ fn propose_scope(
         .values()
         .filter(|t| {
             t.personal.role == SelfRole::Belief
+                && t.personal.action_effect.is_none()
                 && t.personal.scope_status == ScopeStatus::General
                 && !t.suppressed
                 && !t.personal.retired

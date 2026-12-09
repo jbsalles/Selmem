@@ -46,6 +46,15 @@ Disabling episodes also removes association endpoints. The existing association
 reconstruction switch remains required. Affect cuts remove both episode and
 current-state affect. Nonfinite numeric metadata renders as JSON null.
 
+Set memory_context_separate_interpretation=true to expose one revised
+interpretation as a structured field tied to its selected episode. The field
+is tentative and carries its source trace ID and confidence. It can accompany
+a low-fidelity episode narrated from its core. The first complete interpretation
+that fits after the other memory fields is selected in episode order. It is
+omitted if the source is missing or clipped, or if the statement cannot fit
+whole. The serialized token cap drops it before other memory. The ordinary
+recall API continues to render the existing annotated narrative.
+
 Options are not saved into a vault. Encoding, retrieval and sleep rules are not
 changed. Both normal speak and the daemon use the same packet frozen by
 `open_mouth`. The daemon still releases its mutex before HTTP.

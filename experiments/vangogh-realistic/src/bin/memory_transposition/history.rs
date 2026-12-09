@@ -1,7 +1,7 @@
 use crate::{clean, file_hash, Result};
 use selmem::{
     Attribution, Embedder, EncodeInput, EntityProfile, EvidenceOrigin, HashEmbedder,
-    MemoryOperation, RecallBias, RecallWrite, SelectiveMemory, TraceStatus,
+    MemoryContextOptions, MemoryOperation, RecallBias, RecallWrite, SelectiveMemory, TraceStatus,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -9,6 +9,10 @@ use std::path::Path;
 
 pub const LIVES: [&str; 2] = ["history-0", "history-1"];
 pub const FOCALS: [&str; 2] = ["print", "model"];
+pub const FOCAL_QUERIES: [&str; 2] = [
+    "What happened with the print between the blue panel and the grey panel?",
+    "What happened at the east table with the small model and the hand mirror?",
+];
 const WARMUP: usize = 8;
 const FOLLOWUP: usize = 30;
 const PROFILE: &str = "Studio designer";
@@ -95,6 +99,8 @@ pub struct Acquisition {
     pub detail_rehearsal_gain: Option<f32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub actor_focal: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub separate_interpretation: bool,
 }
 
 pub fn profile() -> EntityProfile {
@@ -301,7 +307,17 @@ pub fn prepare(tei: &Path, dir: &Path) -> Result<Acquisition> {
         lives,
         detail_rehearsal_gain: None,
         actor_focal: None,
+        separate_interpretation: false,
     })
+}
+
+pub fn raw_documents(dir: &Path) -> Result<Vec<String>> {
+    let (_, letters) = tei::exposure(dir)?;
+    Ok(letters
+        .into_iter()
+        .map(|(id, event)| format!("{id}: {event}"))
+        .chain(EPISODES.iter().map(|(id, event)| format!("{id}: {event}")))
+        .collect())
 }
 
 pub fn validate(acquisition: &Acquisition, dir: &Path) -> Result<()> {
@@ -343,6 +359,10 @@ pub struct MeasuredTrace {
     pub core: String,
     pub gist: String,
     pub native_recall: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub interpretation: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ordinary_interpretation: Option<String>,
     pub fidelity: f32,
 }
 #[derive(Serialize)]
@@ -360,15 +380,45 @@ fn checkpoint(
     book: &mut SelectiveMemory,
     ids: &BTreeMap<&'static str, String>,
     day: usize,
+    separate: bool,
 ) -> Checkpoint {
     let mut traces = BTreeMap::new();
     for (&name, id) in ids {
         let native_recall = evoke(book, id).ok();
+        let interpretation = separate
+            .then(|| {
+                book.store
+                    .traces
+                    .get(id)
+                    .filter(|t| t.operations.iter().any(|op| op.kind == "reinterpret"))
+                    .map(|t| t.interpretation.statement.clone())
+            })
+            .flatten();
+        let ordinary_interpretation = if interpretation.is_some() && day == FOLLOWUP {
+            let query = FOCALS
+                .iter()
+                .position(|f| f == &name)
+                .map(|i| FOCAL_QUERIES[i])
+                .unwrap();
+            let draft = book.open_mouth_readonly(query);
+            let interpretation = draft
+                .memory_reply()
+                .filtered_context()
+                .interpretation
+                .filter(|interpretation| &interpretation.trace_id == id)
+                .map(|interpretation| interpretation.statement);
+            book.cancel_mouth(&draft);
+            interpretation
+        } else {
+            None
+        };
         let measured = book.store.traces.get(id).map(|trace| MeasuredTrace {
             id: trace.id.clone(),
             core: trace.core.clone(),
             gist: trace.gist.clone(),
             native_recall,
+            interpretation,
+            ordinary_interpretation,
             fidelity: trace.fidelity,
         });
         traces.insert(name, measured);
@@ -383,8 +433,9 @@ pub fn consolidate(
     life: &Life,
     accepted: &BTreeMap<String, String>,
     detail_gain: Option<f32>,
+    separate: bool,
 ) -> Result<Trajectory> {
-    replay(dir, life, accepted, detail_gain, None).map(|(trajectory, _)| trajectory)
+    replay_mode(dir, life, accepted, detail_gain, None, separate).map(|(trajectory, _)| trajectory)
 }
 
 pub fn replay(
@@ -394,6 +445,17 @@ pub fn replay(
     detail_gain: Option<f32>,
     decay_lambda: Option<f32>,
 ) -> Result<(Trajectory, SelectiveMemory)> {
+    replay_mode(dir, life, accepted, detail_gain, decay_lambda, false)
+}
+
+fn replay_mode(
+    dir: &Path,
+    life: &Life,
+    accepted: &BTreeMap<String, String>,
+    detail_gain: Option<f32>,
+    decay_lambda: Option<f32>,
+    separate: bool,
+) -> Result<(Trajectory, SelectiveMemory)> {
     let mut book = SelectiveMemory::open(dir.join(&life.file), profile())?;
     if let Some(gain) = detail_gain {
         book.profile.detail_rehearsal_gain = gain;
@@ -402,6 +464,12 @@ pub fn replay(
         book.profile.decay_lambda = decay;
     }
     book.profile.max_recall = 1;
+    if separate {
+        book.set_memory_context_options(MemoryContextOptions {
+            separate_interpretation: true,
+            ..MemoryContextOptions::default()
+        })?;
+    }
     let ids: BTreeMap<_, _> = FOCALS
         .into_iter()
         .map(|name| Ok((name, trace_id(&book, name)?)))
@@ -421,6 +489,21 @@ pub fn replay(
         if t.core != p.focal.core || t.gist != p.focal.gist || gist == &t.gist {
             return Err("retelling does not match its acquisition checkpoint".into());
         }
+        if separate {
+            if !book.reinterpret(&ids[name], gist) {
+                return Err("could not write checked interpretation".into());
+            }
+            if let Some(operation) = book
+                .store
+                .traces
+                .get_mut(&ids[name])
+                .and_then(|t| t.operations.last_mut())
+            {
+                operation.source_trace_ids.push(neighbor);
+            }
+            changed.push(name.to_owned());
+            continue;
+        }
         let before = std::mem::replace(&mut t.gist, gist.clone());
         t.embedding = HashEmbedder.embed(gist);
         t.record_operation(MemoryOperation {
@@ -436,12 +519,12 @@ pub fn replay(
         });
         changed.push(name.to_owned());
     }
-    let mut checkpoints = vec![checkpoint(&mut book, &ids, 0)];
+    let mut checkpoints = vec![checkpoint(&mut book, &ids, 0, separate)];
     for day in 1..=FOLLOWUP {
         book.advance_hours(24.0);
         book.sleep();
         if [1, 8, FOLLOWUP].contains(&day) {
-            checkpoints.push(checkpoint(&mut book, &ids, day));
+            checkpoints.push(checkpoint(&mut book, &ids, day, separate));
         }
     }
     Ok((
@@ -476,6 +559,19 @@ pub fn actor_input(
             }
             let stored = endpoint.traces.get(root)?.as_ref()?;
             let committed = tr.checkpoints.first()?.traces.get(root)?.as_ref()?;
+            if acquisition.separate_interpretation {
+                let delivered = stored.ordinary_interpretation.as_ref()?;
+                if stored.core != first.focal.core
+                    || stored.interpretation.as_ref() != Some(delivered)
+                    || committed.interpretation.as_ref() != Some(delivered)
+                    || clean(delivered) == clean(&first.focal.gist)
+                    || !tr.accepted.iter().any(|id| id == root)
+                {
+                    return None;
+                }
+                pair.push(delivered.clone());
+                continue;
+            }
             let spoken = stored.native_recall.as_ref()?;
             if !tr.accepted.iter().any(|id| id == root)
                 || stored.core != first.focal.core

@@ -181,6 +181,28 @@ At consolidation, if a broad action-pattern belief has at least two distinct att
 Only typed, separately attested facts supplied through scoped APIs activate conditional beliefs. Application context and circumstance facets are separate: `open_mouth_scoped` supplies facets but does not by itself transmit a context label such as `choice-pattern` to the self-view filter. User prompt text (including dimension=value literals) cannot activate them. Ordinary unannotated chat cannot yet supply reliable contextual dimensions and therefore may not retrieve them. Missing dimensions mean unknown rather than a mismatch. Free-text contextual extraction, generalization across additional dimensions and long-term behavioral effects remain unimplemented and require GENESIS controls and held-out probes.
 
 
+## Learning from executed actions
+
+The host can record an executed action and its observed consequence with
+SelectiveMemory::record_action_outcome. Use EncodeInput::observed with an
+explicit source, a stable observation ID, the application context, a short
+ActionEffect, and an exact excerpt containing the observed result. The host
+decides how to verify the result. Writing a proposal in the conversation
+provides no action observation. A retry of a retained observation is rejected
+by the existing observed-excerpt intake.
+
+A learned co-recall between two distinct results with the same scope, action
+and outcome can qualify a tentative expectation during sleep. The outcome
+must have a majority among fresh observations for that scope and action.
+Later, distinct outcome observations revise the expectation. Rehearsals can
+change its availability and the association weights. They supply no new
+evidence. The structured self view delivers the expected action and outcome
+only in an applicable scope with live foundations. Both persistence backends
+use the shared versioned self-memory codec.
+
+The offline action-effect tests exercise the mechanism with simulated
+observations and a deterministic reader of the delivered packet.
+
 ## Native delivery diagnosis and causal v2
 
 In the [completed 12-scenario ablation run](../experiments/genesis/CAUSAL_NATIVE_RESULTS.md), the revised `context-cued` route delivered a conditional belief and two relevant episodes in all 192 query cells. Full memory was history-concordant in 479/576 choices, compared with 429/576 after removing delivered beliefs and 415/576 after removing episodes. An earlier uncorrected native run delivered no self-view beliefs and only background episodes; it does not support a belief-effect claim.

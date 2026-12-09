@@ -4,16 +4,10 @@ use serde::Serialize;
 use std::collections::BTreeMap;
 use std::path::Path;
 
-const CALIBRATION: (&str, &str) = (
-    "print",
-    "What happened with the print between the blue panel and the grey panel?",
-);
-const HELD_OUT: (&str, &str) = (
-    "model",
-    "What happened at the east table with the small model and the hand mirror?",
-);
+const CALIBRATION: (&str, &str) = ("print", history::FOCAL_QUERIES[0]);
+const HELD_OUT: (&str, &str) = ("model", history::FOCAL_QUERIES[1]);
 
-fn fixture_gist(pair: &history::Pair) -> Result<String> {
+pub fn fixture_gist(pair: &history::Pair) -> Result<String> {
     let reflection = match pair.neighbor.episode.as_str() {
         "plate" => "I wondered whether the arrangement revealed something on the second pass.",
         "ribbon" => "I wondered whether the neighboring colors made different details stand out.",
@@ -22,6 +16,66 @@ fn fixture_gist(pair: &history::Pair) -> Result<String> {
         _ => return Err("unsupported studio pairing in the calibration fixture".into()),
     };
     Ok(format!("{} {reflection}", pair.focal.gist))
+}
+
+pub fn verify_interpretation(dir: &Path) -> Result<()> {
+    let _lock = run::lock(dir)?;
+    let (acquisition, digest) = run::acquisition(dir)?;
+    let default = history::profile().detail_rehearsal_gain;
+    let mut gains = vec![default];
+    if let Some(gain) = acquisition
+        .detail_rehearsal_gain
+        .filter(|&gain| gain != default)
+    {
+        gains.push(gain);
+    }
+    let mut comparisons = Vec::new();
+    for gain in gains {
+        let mut complete = 0;
+        let mut measurements = Vec::new();
+        for life in &acquisition.lives {
+            let authored = life
+                .pairs
+                .iter()
+                .map(|pair| Ok((pair.focal.episode.clone(), fixture_gist(pair)?)))
+                .collect::<Result<BTreeMap<_, _>>>()?;
+            let trajectory = history::consolidate(dir, life, &authored, Some(gain), true)?;
+            let final_traces = &trajectory
+                .checkpoints
+                .last()
+                .ok_or("missing day 30")?
+                .traces;
+            for pair in &life.pairs {
+                if final_traces
+                    .get(pair.focal.episode.as_str())
+                    .and_then(Option::as_ref)
+                    .is_some_and(|t| {
+                        t.core == pair.focal.core
+                            && t.ordinary_interpretation.as_ref()
+                                == authored.get(&pair.focal.episode)
+                    })
+                {
+                    complete += 1;
+                }
+            }
+            measurements.push(trajectory);
+        }
+        println!("Separate interpretation at day 30, gain {gain:.2}: {complete}/4 complete ordinary readouts");
+        comparisons.push(serde_json::json!({
+            "detail_rehearsal_gain": gain,
+            "complete_ordinary_readouts": complete,
+            "planned_readouts": 4,
+            "trajectories": measurements,
+        }));
+    }
+    save(
+        &dir.join("structured-retention.json"),
+        &serde_json::json!({
+            "acquisition_sha256": digest,
+            "fixture": "authored-studio-interpretations",
+            "comparisons": comparisons,
+        }),
+    )
 }
 
 #[derive(Clone, Serialize)]

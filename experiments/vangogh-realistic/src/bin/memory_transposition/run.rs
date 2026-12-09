@@ -121,7 +121,57 @@ pub fn actor_plan(dir: &Path) -> Result<design::Plan> {
     Ok(plan)
 }
 
-fn grok(body: &Value, key: &str, path: &Path) -> Result<Value> {
+#[derive(Clone, Copy)]
+pub enum ActorModel {
+    Grok,
+    Terra,
+}
+
+impl ActorModel {
+    pub const ALL: [Self; 2] = [Self::Grok, Self::Terra];
+
+    pub fn parse(name: &str) -> Result<Self> {
+        match name {
+            "grok" => Ok(Self::Grok),
+            "terra" => Ok(Self::Terra),
+            _ => Err("choose grok or terra".into()),
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Grok => "grok-4.3",
+            Self::Terra => "gpt-6.1-terra",
+        }
+    }
+
+    fn endpoint(self) -> &'static str {
+        match self {
+            Self::Grok => "https://api.x.ai/v1/chat/completions",
+            Self::Terra => "https://api.openai.com/v1/chat/completions",
+        }
+    }
+
+    fn key(self) -> Result<String> {
+        let names: &[&str] = match self {
+            Self::Grok => &["GROK_API_KEY", "XAI_API_KEY"],
+            Self::Terra => &["OPENAI_API_KEY"],
+        };
+        names
+            .iter()
+            .filter_map(|name| env::var(name).ok())
+            .find(|key| !key.trim().is_empty())
+            .ok_or_else(|| format!("{} requires {}", self.name(), names.join(" or ")).into())
+    }
+
+    pub fn request(self, frozen: &Value) -> Value {
+        let mut body = frozen.clone();
+        body["model"] = json!(self.name());
+        body
+    }
+}
+
+fn complete(body: &Value, model: ActorModel, key: &str, path: &Path) -> Result<Value> {
     let mut child = Command::new("curl")
         .args([
             "--disable",
@@ -135,7 +185,7 @@ fn grok(body: &Value, key: &str, path: &Path) -> Result<Value> {
             "--header",
             "Content-Type: application/json",
         ])
-        .arg("https://api.x.ai/v1/chat/completions")
+        .arg(model.endpoint())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -152,7 +202,8 @@ fn grok(body: &Value, key: &str, path: &Path) -> Result<Value> {
     fs::write(path, &output.stdout)?;
     if !output.status.success() {
         return Err(format!(
-            "Grok request failed ({}) with response in {}",
+            "{} request failed ({}) with response in {}",
+            model.name(),
             output.status,
             path.display()
         )
@@ -170,6 +221,7 @@ struct Collector<'a> {
     dir: &'a Path,
     cap: usize,
     key: String,
+    model: ActorModel,
     journal: Journal,
 }
 
@@ -198,8 +250,9 @@ impl Collector<'_> {
         });
         save(&ledger, &self.journal)?;
         let n = self.journal.attempts.len();
-        let reply = grok(
+        let reply = complete(
             body,
+            self.model,
             &self.key,
             &self.dir.join("raw").join(format!("attempt-{n:03}.json")),
         )?;
@@ -304,7 +357,13 @@ fn reconsolidate(
         .iter()
         .zip(inputs)
         .map(|(life, accepted)| {
-            history::consolidate(collector.dir, life, &accepted, acq.detail_rehearsal_gain)
+            history::consolidate(
+                collector.dir,
+                life,
+                &accepted,
+                acq.detail_rehearsal_gain,
+                acq.separate_interpretation,
+            )
         })
         .collect::<Result<Vec<_>>>()?;
     let inputs = history::actor_input(acq, &trajectories);
@@ -317,26 +376,39 @@ fn reconsolidate(
 }
 
 pub fn actor(dir: &Path, cap: usize) -> Result<()> {
+    collect_transposition(dir, cap, true)
+}
+
+pub fn freeze(dir: &Path, cap: usize) -> Result<()> {
+    collect_transposition(dir, cap, false)
+}
+
+fn collect_transposition(dir: &Path, cap: usize, generate: bool) -> Result<()> {
     if cap == 0 {
         return Err("actor requires a positive cumulative HTTP cap".into());
     }
-    let key = ["GROK_API_KEY", "XAI_API_KEY"]
-        .into_iter()
-        .filter_map(|name| env::var(name).ok())
-        .find(|key| !key.trim().is_empty())
-        .ok_or("export GROK_API_KEY or XAI_API_KEY before actor")?;
     let _lock = lock(dir)?;
     let (acq, digest) = acquisition(dir)?;
+    let plan_path = dir.join("actor-plan.json");
+    let hash_path = dir.join("actor-plan.sha256");
+    if !generate && plan_path.exists() && hash_path.exists() {
+        let plan = actor_plan(dir)?;
+        println!(
+            "{} matched transposition requests are already frozen",
+            plan.jobs.len()
+        );
+        return Ok(());
+    }
+    let model = ActorModel::Grok;
     let mut collector = Collector {
         dir,
         cap,
-        key,
+        key: model.key()?,
+        model,
         journal: journal(dir, &digest)?,
     };
     fs::create_dir_all(dir.join("raw"))?;
 
-    let plan_path = dir.join("actor-plan.json");
-    let hash_path = dir.join("actor-plan.sha256");
     let plan = if plan_path.exists() && hash_path.exists() {
         actor_plan(dir)?
     } else {
@@ -356,6 +428,10 @@ pub fn actor(dir: &Path, cap: usize) -> Result<()> {
         fs::write(hash_path, file_hash(&plan_path)?)?;
         plan
     };
+    if !generate {
+        println!("Froze {} matched transposition requests", plan.jobs.len());
+        return Ok(());
+    }
     for job in &plan.jobs {
         if collector.request(&job.id, &job.request)?.is_none() {
             break;
@@ -370,6 +446,40 @@ pub fn actor(dir: &Path, cap: usize) -> Result<()> {
     println!(
         "{complete} / {} creative completions with {} cumulative attempts",
         plan.jobs.len(),
+        collector.journal.attempts.len()
+    );
+    Ok(())
+}
+
+pub fn collect_matrix<'a>(
+    dir: &Path,
+    plan_sha256: &str,
+    model: ActorModel,
+    cap: usize,
+    jobs: impl IntoIterator<Item = (&'a str, &'a Value)>,
+) -> Result<()> {
+    if cap == 0 {
+        return Err("collect requires a positive cumulative HTTP cap".into());
+    }
+    let key = model.key()?;
+    fs::create_dir_all(dir.join("raw"))?;
+    let _lock = lock(dir)?;
+    let mut collector = Collector {
+        dir,
+        cap,
+        key,
+        model,
+        journal: journal(dir, plan_sha256)?,
+    };
+    for (id, frozen) in jobs {
+        if collector.request(id, &model.request(frozen))?.is_none() {
+            break;
+        }
+    }
+    println!(
+        "{}: {} completions after {} attempts",
+        model.name(),
+        collector.journal.replies().len(),
         collector.journal.attempts.len()
     );
     Ok(())

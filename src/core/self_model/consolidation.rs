@@ -47,6 +47,10 @@ pub fn consolidate_with_scorer(
             p.certainty = (p.certainty - 0.1).max(0.0);
         }
         p.foundations_missing = missing;
+        if p.action_effect.is_some() {
+            t.confidence = p.certainty;
+            continue;
+        }
         if t.suppressed || p.retired {
             continue;
         }
@@ -85,10 +89,12 @@ pub fn consolidate_with_scorer(
         }
         t.confidence = p.certainty;
     }
+    action_effect::consolidate(store, &episodes, embedder);
     differentiate(store, &episodes, embedder, scorer);
     let mut groups: BTreeMap<String, Vec<&MemoryTrace>> = BTreeMap::new();
     for e in &episodes {
-        if e.attribution != Attribution::Internal
+        if e.personal.action_effect.is_some()
+            || e.attribution != Attribution::Internal
             || e.stake_kind != StakeKind::Decision
             || e.bearer != Bearer::Self_
         {
@@ -115,6 +121,7 @@ pub fn consolidate_with_scorer(
             || store.traces.values().any(|t| {
                 !t.personal.retired
                     && t.personal.role != SelfRole::Episode
+                    && t.personal.action_effect.is_none()
                     && t.personal.context == context
             })
         {
@@ -189,11 +196,7 @@ pub fn consolidate_with_scorer(
             })
             .map(|t| root(t))
             .collect();
-        let mut t = support[0].clone();
-        t.id = new_id("self");
-        t.gist = statement;
-        t.core = t.gist.clone();
-        t.personal = SelfMemory {
+        let personal = SelfMemory {
             role: SelfRole::Belief,
             evidence: SelfEvidence::Interpretation,
             context,
@@ -206,24 +209,38 @@ pub fn consolidate_with_scorer(
             ..SelfMemory::default()
         };
         store.self_consolidation_audit.push(check);
-        t.archive_id = None;
-        t.observation_id = None;
-        t.source = "self-consolidation".into();
-        t.reality = RealityAnchor::default();
-        t.operations.clear();
-        t.drifts.clear();
-        t.rehearsals = 0;
-        t.created_at = now_secs();
-        t.last_recalled_at = None;
-        t.last_consolidated_at = Some(now_secs());
-        t.embedding = embedder.embed(&t.gist);
-        t.semantic.claim = t.gist.clone();
-        t.semantic.confidence = 0.35;
-        t.interpretation.statement = t.gist.clone();
-        t.interpretation.confidence = 0.35;
-        t.confidence = 0.35;
-        t.permanence = 0.4;
-        t.anchor = 0.;
-        store.add_trace(t);
+        store.add_trace(belief_trace(support[0], statement, personal, embedder));
     }
+}
+
+pub(super) fn belief_trace(
+    source: &MemoryTrace,
+    statement: String,
+    personal: SelfMemory,
+    embedder: &dyn Embedder,
+) -> MemoryTrace {
+    let mut trace = source.clone();
+    trace.id = new_id("self");
+    trace.gist = statement;
+    trace.core = trace.gist.clone();
+    trace.personal = personal;
+    trace.archive_id = None;
+    trace.observation_id = None;
+    trace.source = "self-consolidation".into();
+    trace.reality = RealityAnchor::default();
+    trace.operations.clear();
+    trace.drifts.clear();
+    trace.rehearsals = 0;
+    trace.created_at = now_secs();
+    trace.last_recalled_at = None;
+    trace.last_consolidated_at = Some(now_secs());
+    trace.embedding = embedder.embed(&trace.gist);
+    trace.semantic.claim = trace.gist.clone();
+    trace.semantic.confidence = trace.personal.certainty;
+    trace.interpretation.statement = trace.gist.clone();
+    trace.interpretation.confidence = trace.personal.certainty;
+    trace.confidence = trace.personal.certainty;
+    trace.permanence = 0.4;
+    trace.anchor = 0.;
+    trace
 }

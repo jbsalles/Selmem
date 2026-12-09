@@ -50,7 +50,9 @@ impl SelectiveMemory {
         {
             self.profile.max_recall = self.memory_context_options.max_episodes;
         }
-        let (recalled, dump) = self.remember_with(&query, write, bias, marked);
+        let separate_interpretation = self.memory_context_options.separate_interpretation;
+        let (recalled, dump) =
+            self.remember_inner(&query, write, bias, marked, !separate_interpretation);
         self.profile.max_recall = previous_cap;
         // Structured delivery already enforces its episode and word budgets.
         // Do not discard selected evidence at the legacy two-scene boundary.
@@ -93,7 +95,7 @@ impl SelectiveMemory {
         };
         // Isolated probes: retrieved scenes + living axioms.
         // Stance-without-scene lives in recall/stance.rs (ablation only).
-        let (memories, axioms) = if hold {
+        let (mut memories, axioms) = if hold {
             let memories: Vec<String> = recalled
                 .into_iter()
                 .take(delivery_cap)
@@ -214,6 +216,14 @@ impl SelectiveMemory {
             &self.memory_context_options,
             &query_scope,
         );
+        if separate_interpretation && !self.narrator.supports_memory_context() {
+            for (id, memory) in delivered_ids.iter().zip(&mut memories) {
+                if let Some(interpretation) = self.store.traces[id].revised_interpretation() {
+                    memory.push_str("\n[Tentative interpretation; not an observed fact] ");
+                    memory.push_str(&interpretation.statement);
+                }
+            }
+        }
         if hold && asks_about_human_name(user) && self.memory_context_options.dispositions {
             if let Some(t) = self
                 .store

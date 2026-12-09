@@ -38,7 +38,7 @@ impl Arm {
             host
         }
     }
-    fn name(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         match self {
             Self::StoredBefore => "stored_before",
             Self::Own => "own",
@@ -71,7 +71,7 @@ pub fn request(system: &str, user: &str, temperature: f64, max_tokens: usize) ->
         "messages":[{"role":"system","content":system},{"role":"user","content":user}]})
 }
 
-fn context(acq: &history::Acquisition, host: usize, gists: &[String; 2]) -> String {
+pub fn context(acq: &history::Acquisition, host: usize, gists: &[String; 2]) -> String {
     let events = acq
         .studio
         .iter()
@@ -227,6 +227,7 @@ mod tests {
             lives,
             detail_rehearsal_gain: None,
             actor_focal: None,
+            separate_interpretation: false,
         };
         let readings = [
             [

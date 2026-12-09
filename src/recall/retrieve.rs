@@ -136,6 +136,7 @@ mod pipeline;
 mod ranking;
 mod selection;
 pub use pipeline::recall_with;
+pub(crate) use pipeline::recall_with_interpretation;
 use ranking::rank_candidates;
 use selection::choose_trace_ids;
 

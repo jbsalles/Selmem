@@ -69,7 +69,8 @@ pub mod util;
 
 mod engine;
 pub use core::self_model::{
-    Appraisal, ContextFacet, ScopeStatus, SelfEvidence, SelfMemory, SelfPolicy, SelfRole,
+    ActionEffect, Appraisal, ContextFacet, ScopeStatus, SelfEvidence, SelfMemory, SelfPolicy,
+    SelfRole,
 };
 
 pub use config::Config;

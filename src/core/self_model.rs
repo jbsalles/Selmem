@@ -108,6 +108,32 @@ impl ScopeStatus {
         }
     }
 }
+/// An executed action and its observed outcome, or a tentative prediction
+/// about that pair when attached to a belief.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ActionEffect {
+    pub action: String,
+    pub outcome: String,
+}
+
+impl ActionEffect {
+    pub fn new(action: impl AsRef<str>, outcome: impl AsRef<str>) -> Self {
+        Self {
+            action: action.as_ref().trim().into(),
+            outcome: outcome.as_ref().trim().into(),
+        }
+    }
+
+    fn valid(&self) -> bool {
+        [&self.action, &self.outcome].into_iter().all(|text| {
+            !text.trim().is_empty()
+                && text.len() <= 160
+                && text.split_whitespace().count() <= 12
+                && !text.chars().any(char::is_control)
+        })
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SelfMemory {
     pub role: SelfRole,
@@ -132,6 +158,7 @@ pub struct SelfMemory {
     pub scope_status: ScopeStatus,
     /// Stable trace-id checkpoint for recovery and future specialization.
     pub scope_epoch: Option<String>,
+    pub action_effect: Option<ActionEffect>,
 }
 impl SelfMemory {
     pub fn validate(&self) -> Result<(), String> {
@@ -181,12 +208,32 @@ impl SelfMemory {
                 return Err("invalid conditional belief".into());
             }
         }
+        if let Some(effect) = &self.action_effect {
+            if !effect.valid()
+                || self.context.trim().is_empty()
+                || self.context.len() > 128
+                || self.context.split_whitespace().count() > 20
+                || self.context.chars().any(char::is_control)
+                || !matches!(
+                    (self.role, self.evidence),
+                    (SelfRole::Episode, SelfEvidence::Observation)
+                        | (SelfRole::Belief, SelfEvidence::Interpretation)
+                )
+            {
+                return Err("invalid scoped action effect".into());
+            }
+        }
         Ok(())
     }
     /// Shared, versioned length-prefixed codec for file and SQLite containers.
     pub fn pack(&self) -> String {
         let mut fields = vec![
-            "3".into(),
+            if self.action_effect.is_some() {
+                "4"
+            } else {
+                "3"
+            }
+            .into(),
             self.role.token().into(),
             self.evidence.token().into(),
             self.context.clone(),
@@ -220,6 +267,10 @@ impl SelfMemory {
             fields.push(f.dimension.clone());
             fields.push(f.value.clone());
         }
+        if let Some(effect) = &self.action_effect {
+            fields.push(effect.action.clone());
+            fields.push(effect.outcome.clone());
+        }
         fields.iter().map(|s| format!("{}:{s}", s.len())).collect()
     }
     pub fn unpack(mut s: &str) -> Result<Self, String> {
@@ -241,7 +292,7 @@ impl SelfMemory {
             };
         }
         let version = field(&mut s)?;
-        if version != "1" && version != "2" && version != "3" {
+        if !matches!(version.as_str(), "1" | "2" | "3" | "4") {
             return Err("unsupported self-memory version".into());
         }
         let role = match field(&mut s)?.as_str() {
@@ -292,7 +343,7 @@ impl SelfMemory {
                 xs.push(field(&mut s)?);
             }
         }
-        if version == "2" || version == "3" {
+        if version != "1" {
             m.scope_status = match field(&mut s)?.as_str() {
                 "general" => ScopeStatus::General,
                 "candidate" => ScopeStatus::Candidate,
@@ -307,7 +358,7 @@ impl SelfMemory {
             } else {
                 Some(parent)
             };
-            if version == "3" {
+            if version != "2" {
                 let checkpoint = field(&mut s)?;
                 m.scope_epoch = if checkpoint.is_empty() {
                     None
@@ -323,6 +374,12 @@ impl SelfMemory {
                 m.scope_facets
                     .push(ContextFacet::new(field(&mut s)?, field(&mut s)?));
             }
+        }
+        if version == "4" {
+            m.action_effect = Some(ActionEffect {
+                action: field(&mut s)?,
+                outcome: field(&mut s)?,
+            });
         }
         if !s.is_empty() {
             return Err("trailing self-memory data".into());
@@ -411,6 +468,8 @@ pub fn view_scoped<'a>(
                 && (t.personal.scope_parent.is_none() || store.contextual_scope.enabled)
                 && !(t.personal.scope_parent.is_some()
                     && t.personal.scope_status == ScopeStatus::Conflicted)
+                && (t.personal.action_effect.is_none()
+                    || action_effect::present_foundations(store, &t.personal))
         })
         .filter(|t| context_matches(&t.personal.context, query, context))
         .filter(|t| {
@@ -467,7 +526,10 @@ pub fn appraise_scoped(
         at: now_secs(),
         ..Appraisal::default()
     };
-    for t in view_scoped(store, event, context, facets) {
+    for t in view_scoped(store, event, context, facets)
+        .into_iter()
+        .filter(|t| t.personal.action_effect.is_none())
+    {
         a.prior_ids.push(t.id.clone());
         a.continuity = a.continuity.max(t.personal.importance);
         if t.personal.expectation.is_empty() {
@@ -687,6 +749,7 @@ fn spawn_child(
 mod scope;
 use scope::differentiate;
 
+mod action_effect;
 mod consolidation;
 pub use consolidation::{consolidate, consolidate_with_scorer};
 
