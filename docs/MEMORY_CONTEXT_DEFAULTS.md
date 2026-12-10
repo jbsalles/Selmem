@@ -46,24 +46,35 @@ Disabling episodes also removes association endpoints. The existing association
 reconstruction switch remains required. Affect cuts remove both episode and
 current-state affect. Nonfinite numeric metadata renders as JSON null.
 
-Set memory_context_separate_interpretation=true to expose one revised
-interpretation as a structured field tied to its selected episode. The field
-is tentative and carries its source trace ID and confidence. It can accompany
-a low-fidelity episode narrated from its core. The first complete interpretation
-that fits after the other memory fields is selected in episode order. It is
-omitted if the source is missing or clipped, or if the statement cannot fit
-whole. The serialized token cap drops it before other memory. The ordinary
-recall API continues to render the existing annotated narrative.
+`open_mouth` and `speak` infer reply intent from the request.
+`open_mouth_with_intent` and `open_mouth_in_context_with_intent` give the
+caller direct control when a request is ambiguous.
 
-Options are not saved into a vault. Encoding, retrieval and sleep rules are not
-changed. Both normal speak and the daemon use the same packet frozen by
-`open_mouth`. The daemon still releases its mutex before HTTP.
+| `RecallIntent` | Delivered memory |
+| --- | --- |
+| `Factual` | Retained evidence with source, attribution, evidence kind and storage time. Complete passages are selected for the budget. Caller-attested facets exclude episodes with a known incompatible value. |
+| `Decision` | Lived accounts and the applicable self view, including expectations grounded in available observations. |
+| `Creative` | Source episodes and a relevant, tentative interpretation or analogy. |
+| `FactualCreative` | Factual evidence first. Recognizable requests have separate retrieval queries for the facts and proposal. A source analogue uses spare space and is marked `use: analogy`. |
+
+For creative use, the typed `goal` facet can match the outcome of an attested
+`ActionEffect` across settings. For example `recognition_at_multiple_distances`
+matches `recognition at multiple distances`. The source supplies its own
+constraints, action and observed effect. The proposed application is tentative.
+Creative use enables the separate interpretation field in structured delivery.
+Setting `memory_context_separate_interpretation=true` also enables it for
+decision requests. A complete, relevant interpretation must fit alongside the
+source episode. The serialized token cap can drop the interpretation first.
+
+Options are supplied at runtime. Both normal speak and the daemon use the same
+packet frozen by `open_mouth`. The low-level `remember_with` API still exposes
+explicit recall biases for experiments.
 
 Compatible HTTP backends use the structured protocol. Existing custom/rule
 narrators report no protocol capability and retain their historical reply path
 when all components are enabled. When a component is cut they receive filtered
-values. Do not count an unsupported backend or a rule fallback as a model
-experiment with the new contract.
+values, including factual passages and tentative interpretations. Model
+experiments with the new contract require a compatible backend.
 
 To audit the prepared packet without an extra reply call:
 

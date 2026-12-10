@@ -218,10 +218,15 @@ impl Narrator for HttpNarrator {
         *self.choice_audit.lock().unwrap_or_else(|e| e.into_inner()) = None;
         if r.options.format == crate::MemoryContextFormat::Legacy
             && r.options.usage == crate::MemoryUse::Legacy
+            && !r
+                .context
+                .intent
+                .is_some_and(crate::RecallIntent::evidence_only)
         {
             return self.reply_disposed(r.user, r.memories, r.axioms, r.mood, r.talk, r.reading);
         }
         if r.options.format == crate::MemoryContextFormat::Structured
+            && r.context.intent != Some(crate::RecallIntent::Factual)
             && self.choice_options.active(r.user)
         {
             let result = crate::recall::choice::json::parse(&r.user_prompt()).and_then(|input| {

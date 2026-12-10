@@ -196,17 +196,29 @@ pub fn anchor_score(trace: &MemoryTrace, axioms: &[&IdentityAxiom]) -> f32 {
         .iter()
         .any(|a| a.superseded_by.is_none() && a.support_trace_ids.iter().any(|id| id == &trace.id));
     let ax = if axiomatic { 0.72 } else { 0.0 };
-    seed.max(ax).max(trace.anchor)
+    seed.max(ax)
 }
 
 pub fn apply_anchors(store: &mut MemoryStore) {
+    update_anchors(store, false);
+}
+
+pub(crate) fn age_anchors(store: &mut MemoryStore) {
+    update_anchors(store, true);
+}
+
+fn update_anchors(store: &mut MemoryStore, age: bool) {
     let axioms: Vec<IdentityAxiom> = store.living_axioms().into_iter().cloned().collect();
     let refs: Vec<&IdentityAxiom> = axioms.iter().collect();
+    let now = crate::now_secs();
     for t in store.traces.values_mut() {
         let a = anchor_score(t, &refs);
-        if a > t.anchor {
-            t.anchor = a;
+        let last = t.last_consolidated_at.unwrap_or(t.created_at);
+        let days = now.saturating_sub(last) as f32 / 86_400.0;
+        if age && days >= 1.0 {
+            t.anchor *= (-days / 45.0).exp2();
         }
+        t.anchor = t.anchor.max(a);
         t.clamp();
     }
 }

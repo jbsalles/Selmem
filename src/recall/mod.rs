@@ -23,4 +23,6 @@ pub use retrieve::{
 };
 pub use score::{HttpScorer, NullScorer, PropositionLabel, PropositionScorer};
 mod dependency;
+pub(crate) mod intent;
+pub use intent::RecallIntent;
 pub mod interpretation;

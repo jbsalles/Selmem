@@ -38,13 +38,21 @@ pub(super) fn rank_candidates(
     mood: &Mood,
     cut: OrganCut,
     bias: RecallBias,
+    delivery: RecallDelivery<'_>,
 ) -> Vec<ScoredTrace> {
-    let query_embedding = if store.embedding_space.as_deref() == Some(embedder.space_id().as_str())
-    {
-        embedder.embed(query)
-    } else {
-        Vec::new()
-    };
+    let factual = matches!(
+        delivery.intent,
+        Some(crate::RecallIntent::Factual | crate::RecallIntent::FactualCreative)
+    ) && bias != RecallBias::Transfer;
+    let evidence_only = delivery
+        .intent
+        .is_some_and(crate::RecallIntent::evidence_only);
+    let query_embedding =
+        if !factual && store.embedding_space.as_deref() == Some(embedder.space_id().as_str()) {
+            embedder.embed(query)
+        } else {
+            Vec::new()
+        };
     let transfer_query = transfer_terms(query);
     let is_episode_query = episode_ask(query);
     let asks_when = query
@@ -53,9 +61,17 @@ pub(super) fn rank_candidates(
         .is_some_and(|word| {
             word.eq_ignore_ascii_case("when") || word.eq_ignore_ascii_case("quand")
         });
-    let axiom_strength = axiom_support_strengths(store);
-    let cloud = context_cloud(store, query, &query_embedding);
-    let subject_matches = crate::recall::interpretation::subject_matcher(store, query);
+    let axiom_strength = if factual {
+        Default::default()
+    } else {
+        axiom_support_strengths(store)
+    };
+    let cloud = if factual {
+        Default::default()
+    } else {
+        context_cloud(store, query, &query_embedding)
+    };
+    let subject_matches = crate::recall::interpretation::subject_matcher(store, query, factual);
     let ids: Vec<String> = store.active_ids();
     let mut ranked: Vec<ScoredTrace> = ids
         .into_iter()
@@ -64,17 +80,60 @@ pub(super) fn rank_candidates(
             if trace.personal.role != crate::SelfRole::Episode {
                 return None;
             }
+            if factual
+                && crate::core::self_model::facets_conflict(
+                    &trace.personal.scope_facets,
+                    delivery.observed_facets,
+                )
+            {
+                return None;
+            }
             if trace.suppressed && !matches!(bias, RecallBias::ForceMarked) {
                 return None;
             }
+            let source = if evidence_only {
+                Some(crate::recall::intent::evidence(trace)?)
+            } else {
+                None
+            };
             let talk = trace.source == "talk";
-            let access = crate::encode::scoring::access_value(trace, profile);
+            let access = if store.normative.get(&trace_id).is_some() {
+                1.0
+            } else {
+                crate::encode::scoring::access_value(trace, profile)
+            };
             if talk && access < 0.10 {
                 return None;
             }
-            let mut score = recall_score_emb(trace, query, Some(&query_embedding), mood, profile);
-            // Operational facts have no identity/affect/recency dependency.
-            // Require lexical relevance; never give unrelated World records a floor.
+            if factual {
+                let source = source?;
+                let cue = trace
+                    .cues
+                    .iter()
+                    .map(|cue| topic_relevance(query, cue))
+                    .fold(0.0, f32::max);
+                let anchor = topic_relevance(query, source).max(0.60 * cue);
+                let similarity = crate::encode::scoring::lexical_similarity(query, source);
+                let applicable = trace.attribution != crate::core::model::Attribution::External
+                    || (subject_matches(trace)
+                        && crate::recall::interpretation::factual_relation_matches(query, source));
+                let score = if applicable && anchor > 0.0 {
+                    (0.55 * anchor + 0.30 * similarity + 0.15) * access
+                } else {
+                    0.0
+                };
+                return Some(ScoredTrace {
+                    trace_id,
+                    score,
+                    status: trace.status,
+                    base_score: score,
+                    anchor,
+                });
+            }
+            let mut score = recall_score_emb(trace, query, Some(&query_embedding), mood, profile)
+                * access.sqrt();
+            // Verbatim evidence is independent of affect. Wording stays fixed
+            // even as an unpinned record becomes less accessible.
             if trace.channel.verbatim() && !talk {
                 let sim = crate::encode::scoring::lexical_similarity(query, &trace.gist).max(
                     crate::encode::scoring::lexical_similarity(query, &trace.core),
@@ -82,7 +141,7 @@ pub(super) fn rank_candidates(
                 if sim <= 0.0 {
                     return None;
                 }
-                score = 0.75 * sim + 0.25;
+                score = (0.75 * sim + 0.25) * access;
             }
             let relevance = topic_relevance(query, &trace.core);
             let base_score = score;
@@ -128,8 +187,7 @@ pub(super) fn rank_candidates(
                 && cued
                 && relevance >= 0.5
             {
-                // Access already includes fidelity. Multiplying it again
-                // would penalize detail loss twice, although the core is frozen.
+                // A precise cue can still reach a frozen core with little detail.
                 score = score.max(0.5 * relevance * access);
             }
             if let Some(i) = &transfer {
@@ -154,19 +212,34 @@ pub(super) fn rank_candidates(
                 }
             }
             if bias == RecallBias::Transfer {
-                // Analogy needs topical content, not the identity of the old speaker.
-                // Hash collisions, timestamps and affect alone cannot license a source.
                 let content = crate::encode::scoring::event_content;
                 let relevant =
                     topic_relevance(&transfer_query, &transfer_terms(content(&trace.core))).max(
                         topic_relevance(&transfer_query, &transfer_terms(content(&trace.gist))),
                     );
-                anchor = relevant;
-                score = if relevant > 0.0 {
-                    (0.75 * relevant + 0.25 * base_score.clamp(0.0, 1.0)) * access
+                let effect = delivery
+                    .intent
+                    .filter(|intent| intent.creative())
+                    .map_or(0.0, |_| {
+                        crate::recall::intent::effect_fit(trace, query, delivery.transfer_goal)
+                    });
+                anchor = relevant.max(effect);
+                score = if anchor > 0.0 {
+                    (0.75 * relevant + 0.25 * base_score.clamp(0.0, 1.0)).max(0.9 * effect) * access
                 } else {
                     0.0
                 };
+            } else if is_episode_query
+                && trace.fidelity < 0.42
+                && relevance == 0.0
+                && trace
+                    .cues
+                    .iter()
+                    .all(|cue| topic_relevance(query, cue) == 0.0)
+            {
+                // A low-detail episode needs an independent cue. Broad cloud
+                // associations can still guide deliberation and transfer.
+                score = 0.0;
             }
             // Schema names are metadata, not query evidence.
             if bias != RecallBias::Transfer

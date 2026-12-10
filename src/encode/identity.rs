@@ -87,41 +87,100 @@ pub fn measure_congruence(store: &MemoryStore, schema: Option<&str>, valence: f3
 fn paint_latent(store: &mut MemoryStore, input: &mut EncodeInput<'_>) {
     use crate::core::model::TraceStatus;
     let event = input.event.to_lowercase();
-    let mut pull_v = 0.0;
-    let mut pull_d = 0.0;
-    let mut n = 0.0;
-    let mut touched: Vec<String> = Vec::new();
-    for t in store.traces.values() {
-        if t.status != TraceStatus::Latent {
-            continue;
-        }
-        let schema = t.schema.as_deref().unwrap_or("");
-        if !schema_or_key(&event, schema, &t.core) && !schema_or_key(&event, schema, &t.gist) {
-            continue;
-        }
-        let strong =
-            schema_or_key(&event, schema, &t.core) || schema_or_key(&event, schema, &t.gist);
-        n += 1.0;
-        pull_v += t.valence;
-        pull_d += t.disgust;
-        if strong {
-            touched.push(t.id.clone());
-            if input.schema.is_none() && !schema.is_empty() {
-                input.schema = Some(schema.to_string());
+    let mut related: Vec<_> = store
+        .traces
+        .values()
+        .filter(|t| {
+            if t.suppressed
+                || t.channel.verbatim()
+                || t.status != TraceStatus::Latent
+                || crate::core::self_model::facets_conflict(
+                    &t.personal.scope_facets,
+                    &input.personal.scope_facets,
+                )
+            {
+                return false;
             }
-        }
-    }
-    for id in touched {
-        if let Some(t) = store.traces.get_mut(&id) {
-            t.rehearsals = t.rehearsals.saturating_add(1);
-            t.access = (t.access + 0.08).clamp(0.0, 1.0);
-            t.fidelity = (t.fidelity + 0.04).clamp(0.0, 1.0);
-        }
-    }
-    if n > 0.0 {
+            let schema = t.schema.as_deref().unwrap_or("");
+            schema_or_key(&event, schema, &t.core) || schema_or_key(&event, schema, &t.gist)
+        })
+        .collect();
+    if !related.is_empty() {
+        related.sort_unstable_by(|a, b| a.id.cmp(&b.id));
+        let n = related.len() as f32;
+        let pull_v: f32 = related.iter().map(|t| t.valence).sum();
+        let pull_d: f32 = related.iter().map(|t| t.disgust).sum();
         input.valence = (0.7 * input.valence + 0.3 * (pull_v / n)).clamp(-1.0, 1.0);
         input.disgust = (input.disgust + 0.25 * (pull_d / n)).clamp(0.0, 1.0);
         input.paint_from = Some("latent".into());
+    }
+}
+
+/// A newly admitted experience can bring back one closely related latent core.
+pub(crate) fn reactivate_latent(
+    store: &mut MemoryStore,
+    trigger_id: &str,
+    event: &str,
+    cue_schema: Option<&str>,
+) {
+    use crate::core::model::{now_secs, TraceStatus};
+    let Some(trigger) = store.traces.get(trigger_id) else {
+        return;
+    };
+    if trigger.source == "talk"
+        || trigger.channel.verbatim()
+        || trigger.suppressed
+        || trigger.personal.evidence == crate::SelfEvidence::Interpretation
+        || trigger.personal.role != crate::SelfRole::Episode
+    {
+        return;
+    }
+    let related = store
+        .traces
+        .values()
+        .filter_map(|t| {
+            if t.suppressed
+                || t.channel.verbatim()
+                || t.status != TraceStatus::Latent
+                || t.core.is_empty()
+                || t.personal.evidence == crate::SelfEvidence::Interpretation
+                || (t.source == trigger.source && t.observation_id == trigger.observation_id)
+                || crate::core::self_model::facets_conflict(
+                    &t.personal.scope_facets,
+                    &trigger.personal.scope_facets,
+                )
+            {
+                return None;
+            }
+            let prior_schema = t.schema.as_deref();
+            if cue_schema
+                .zip(prior_schema)
+                .is_some_and(|(source, prior)| source != prior)
+            {
+                return None;
+            }
+            let same_schema = cue_schema.is_some() && cue_schema == prior_schema;
+            let (shared, total) = crate::recall::retrieve::topic_overlap(event, &t.core);
+            (shared >= 2 && (same_schema || 2 * shared >= total)).then_some((
+                shared,
+                same_schema,
+                t.created_at,
+                t.id.as_str(),
+            ))
+        })
+        .max()
+        .map(|(_, _, _, id)| id.to_owned());
+    if let Some(id) = related {
+        let t = store.traces.get_mut(&id).unwrap();
+        if t.gist != t.core {
+            t.embedding.clear();
+        }
+        t.gist = t.core.clone();
+        t.status = TraceStatus::Cold;
+        t.last_recalled_at = Some(now_secs());
+        t.access = t.access.max(0.22);
+        t.rehearsals = t.rehearsals.saturating_add(1);
+        t.detach_strikes = 0;
     }
 }
 

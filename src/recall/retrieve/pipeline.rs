@@ -1,5 +1,16 @@
 //! Reconstruct, ground, and write back one recall transaction.
 use super::*;
+use crate::recall::RecallIntent;
+
+#[derive(Clone, Copy, Default)]
+pub(crate) struct RecallDelivery<'a> {
+    pub intent: Option<RecallIntent>,
+    pub inline_interpretation: bool,
+    pub transfer_goal: Option<&'a str>,
+    pub mixed_queries: Option<(&'a str, &'a str)>,
+    pub observed_facets: &'a [crate::ContextFacet],
+}
+
 pub fn recall_with(
     store: &mut MemoryStore,
     profile: &EntityProfile,
@@ -13,12 +24,26 @@ pub fn recall_with(
     marked: &[String],
     scorer: &dyn crate::recall::PropositionScorer,
 ) -> RecallOutcome {
-    recall_with_interpretation(
-        store, profile, narrator, embedder, query, mood, cut, write, bias, marked, scorer, true,
+    recall_with_delivery(
+        store,
+        profile,
+        narrator,
+        embedder,
+        query,
+        mood,
+        cut,
+        write,
+        bias,
+        marked,
+        scorer,
+        RecallDelivery {
+            inline_interpretation: true,
+            ..RecallDelivery::default()
+        },
     )
 }
 
-pub(crate) fn recall_with_interpretation(
+pub(crate) fn recall_with_delivery(
     store: &mut MemoryStore,
     profile: &EntityProfile,
     narrator: &dyn Narrator,
@@ -30,11 +55,53 @@ pub(crate) fn recall_with_interpretation(
     bias: RecallBias,
     marked: &[String],
     scorer: &dyn crate::recall::PropositionScorer,
-    inline_interpretation: bool,
+    delivery: RecallDelivery<'_>,
 ) -> RecallOutcome {
+    let evidence_only = delivery.intent.is_some_and(RecallIntent::evidence_only);
+    let bias = if delivery.intent == Some(RecallIntent::Creative) {
+        RecallBias::Transfer
+    } else {
+        bias
+    };
     let live = write == RecallWrite::Live;
-    let ranked = rank_candidates(store, profile, embedder, query, mood, cut, bias);
-    let chosen_ids = choose_trace_ids(&ranked, store, profile, query, bias, marked);
+    let (main_query, proposal_query) = delivery.mixed_queries.unwrap_or((query, query));
+    let mut ranked = rank_candidates(
+        store, profile, embedder, main_query, mood, cut, bias, delivery,
+    );
+    let mut chosen_ids = choose_trace_ids(&ranked, store, profile, main_query, bias, marked);
+    let mut analogy_source = None;
+    if delivery.intent == Some(RecallIntent::FactualCreative)
+        && chosen_ids.len() < profile.max_recall
+    {
+        let analogies = rank_candidates(
+            store,
+            profile,
+            embedder,
+            proposal_query,
+            mood,
+            cut,
+            RecallBias::Transfer,
+            delivery,
+        );
+        let transfer = select_transfer(&analogies, store, profile.max_recall);
+        if let Some(id) = transfer.into_iter().find(|id| {
+            !chosen_ids.contains(id)
+                && crate::recall::intent::effect_fit(
+                    &store.traces[id],
+                    proposal_query,
+                    delivery.transfer_goal,
+                ) > 0.0
+        }) {
+            ranked.retain(|candidate| candidate.trace_id != id);
+            ranked.extend(
+                analogies
+                    .into_iter()
+                    .filter(|candidate| candidate.trace_id == id),
+            );
+            analogy_source = Some(id.clone());
+            chosen_ids.push(id);
+        }
+    }
 
     // Freeze all cue content and weights before the first trace can write back.
     let before: Vec<_> = chosen_ids
@@ -43,7 +110,11 @@ pub(crate) fn recall_with_interpretation(
         .collect();
     let now = now_secs();
     let mut cues = std::collections::BTreeMap::new();
-    if store.associations.reconstruct && cut.reconstruct && narrator.supports_associations() {
+    if !evidence_only
+        && store.associations.reconstruct
+        && cut.reconstruct
+        && narrator.supports_associations()
+    {
         for target in &before {
             if target.attribution == crate::core::model::Attribution::External
                 || target.channel.verbatim()
@@ -95,7 +166,19 @@ pub(crate) fn recall_with_interpretation(
 
         let associates = cues.get(trace_id).map(Vec::as_slice).unwrap_or(&[]);
         let mut association_accepted = false;
-        let (narrative, disclaimer, fidelity, pulled, reconsolidated) = if channel.verbatim() {
+        let (narrative, disclaimer, fidelity, pulled, reconsolidated) = if evidence_only {
+            let trace = &store.traces[trace_id];
+            let Some(evidence) = crate::recall::intent::evidence(trace) else {
+                continue;
+            };
+            (
+                evidence.to_owned(),
+                "retained evidence".into(),
+                trace.fidelity,
+                false,
+                false,
+            )
+        } else if channel.verbatim() {
             (
                 gist,
                 "verbatim record, not distorted".to_string(),
@@ -144,19 +227,10 @@ pub(crate) fn recall_with_interpretation(
                 accepted: association_accepted,
             });
         }
-        if live {
-            let operational = store
-                .traces
-                .get(trace_id)
-                .map(|t| t.channel.verbatim() && t.source != "talk")
-                .unwrap_or(false);
+        if live && delivery.intent.is_none() {
             if let Some(trace) = store.traces.get_mut(trace_id) {
-                if operational {
-                    trace.access = 1.0;
-                } else {
-                    refresh_access(trace, profile);
-                }
                 trace.last_recalled_at = Some(now_secs());
+                refresh_access(trace, profile);
             }
         }
         if pulled {
@@ -177,6 +251,7 @@ pub(crate) fn recall_with_interpretation(
         });
     }
     let associations_reinforced = if live
+        && !evidence_only
         && cut.reconstruct
         && matches!(bias, RecallBias::Observed | RecallBias::Transfer)
         && narrator.failure_log().failures == failures_before
@@ -230,6 +305,9 @@ pub(crate) fn recall_with_interpretation(
     // Attach provenance-derived counts only after reconstruction/grounding and
     // co-recall learning. They never enter gist write-back or the frozen core.
     for memory in &mut recalled {
+        if evidence_only {
+            continue;
+        }
         if let Some(trace) = store.traces.get_mut(&memory.trace_id) {
             if write == RecallWrite::Live
                 && before
@@ -239,12 +317,16 @@ pub(crate) fn recall_with_interpretation(
                 trace.embedding = embedder.embed(&trace.gist);
             }
             // Subjective revision is available to the policy, never written into factual gist.
-            if inline_interpretation {
+            if delivery.inline_interpretation {
                 if let Some(interpretation) = trace.revised_interpretation() {
-                    memory
-                        .narrative
-                        .push_str("\n[Tentative interpretation; not an observed fact] ");
-                    memory.narrative.push_str(&interpretation.statement);
+                    if delivery.intent.is_none()
+                        || topic_relevance(query, &interpretation.statement) > 0.0
+                    {
+                        memory
+                            .narrative
+                            .push_str("\n[Tentative interpretation; not an observed fact] ");
+                        memory.narrative.push_str(&interpretation.statement);
+                    }
                 }
             }
         }
@@ -289,6 +371,7 @@ pub(crate) fn recall_with_interpretation(
             associations_reinforced,
             candidates: ranked,
             selected: chosen_ids,
+            analogy_source,
             pulled: pulled_n,
             reconsolidated: recon_n,
             scorer: scorer.name().to_string(),

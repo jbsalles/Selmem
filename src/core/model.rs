@@ -154,7 +154,7 @@ pub fn set_next_id(n: u64) {
 pub enum Channel {
     Selfhood,
     World,
-    /// Tool / journal lines. Always kept. No reconstruct, weather, or merge.
+    /// Tool / journal lines. Wording stays fixed while access can cool.
     Log,
 }
 

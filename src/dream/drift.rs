@@ -12,33 +12,39 @@ pub fn apply_reconsolidation(
     }
     let resist = 1.0 - 0.75 * trace.anchor;
     let eta = profile.reconsolidation_eta * (0.5 + 0.5 * trace.arousal) * resist;
+    let before_fidelity = trace.fidelity;
     if !narrative.is_empty() && narrative != trace.gist && eta >= 0.15 {
         // Spoken recall may wander. The book only moves if the sentence
         // still talks about this hour. Core is never written here.
         if crate::encode::accept_core(narrative, &trace.core).is_some()
             || crate::encode::accept_core(narrative, &trace.gist).is_some()
         {
-            trace.gist = blend_text(&trace.gist, narrative, eta);
+            let blended = blend_text(&trace.gist, narrative, eta);
+            if blended != trace.gist {
+                trace.gist = blended;
+                let loss = profile.fidelity_loss_on_recall * resist;
+                trace.fidelity -= loss.min((trace.fidelity - 0.15).max(0.0));
+            }
         }
     }
     let before_v = trace.valence;
+    let before_disgust = trace.disgust;
     let pull = eta * 0.32 * resist * (mood_valence - trace.valence);
     trace.valence = (trace.valence + pull).clamp(-1.0, 1.0);
     if mood_valence < -0.25 && trace.valence < 0.0 {
         trace.disgust = (trace.disgust + eta * 0.08 * resist).min(profile.disgust_cap);
     }
-    if (trace.valence - before_v).abs() >= 0.06 {
+    let fidelity_delta = trace.fidelity - before_fidelity;
+    if fidelity_delta != 0.0 || (trace.valence - before_v).abs() >= 0.06 {
         trace.drifts.push(DriftEvent {
             kind: DriftKind::Reinterpret,
             at: now_secs(),
             note: format!("sense shifted ({before_v:.2} → {:.2})", trace.valence),
-            fidelity_delta: -0.02,
+            fidelity_delta,
             valence_delta: trace.valence - before_v,
-            disgust_delta: 0.0,
+            disgust_delta: trace.disgust - before_disgust,
         });
     }
-    let loss = profile.fidelity_loss_on_recall * resist;
-    trace.fidelity = (trace.fidelity - loss).max(0.15);
     trace.clamp();
 }
 
@@ -161,28 +167,29 @@ pub fn sculpt(
     let resist = 1.0 - 0.7 * trace.anchor;
     let told = retell(&trace.gist, profile, trace.valence, trace.disgust);
     let text_changed = told != trace.gist && allow_retell;
+    let before_fidelity = trace.fidelity;
     if text_changed {
         trace.gist = told;
-        trace.fidelity = (trace.fidelity - 0.03 * resist).max(0.15);
+        trace.fidelity -= (0.03 * resist).min((trace.fidelity - 0.15).max(0.0));
     }
+    let fidelity_delta = trace.fidelity - before_fidelity;
 
     if trace.disgust >= 0.35 || trace.valence <= -0.45 {
         let delta = profile.disgust_gain * (0.5 + 0.5 * trace.arousal) * resist;
         if delta < 0.004 {
             if text_changed {
-                return text_drift(trace);
+                return text_drift(trace, fidelity_delta);
             }
             return None;
         }
         let old = trace.disgust;
         trace.disgust = (trace.disgust + delta).min(profile.disgust_cap);
         trace.valence = (trace.valence - 0.35 * delta).max(-1.0);
-        trace.fidelity = (trace.fidelity - 0.03 * resist).max(0.15);
         let event = DriftEvent {
             kind: DriftKind::AmplifyDisgust,
             at: now_secs(),
             note: "withdrawal amplified".into(),
-            fidelity_delta: -0.03 * resist,
+            fidelity_delta,
             valence_delta: -0.35 * delta,
             disgust_delta: trace.disgust - old,
         };
@@ -195,17 +202,16 @@ pub fn sculpt(
         let gain = profile.embellish_gain * (0.4 + 0.6 * trace.self_relevance) * resist;
         if gain < 0.004 {
             if text_changed {
-                return text_drift(trace);
+                return text_drift(trace, fidelity_delta);
             }
             return None;
         }
         trace.valence = (trace.valence + gain).min(1.0);
-        trace.fidelity = (trace.fidelity - 0.04 * resist).max(0.15);
         let event = DriftEvent {
             kind: DriftKind::Embellish,
             at: now_secs(),
             note: "embellissement identitaire".into(),
-            fidelity_delta: -0.04 * resist,
+            fidelity_delta,
             valence_delta: gain,
             disgust_delta: 0.0,
         };
@@ -216,17 +222,17 @@ pub fn sculpt(
     }
 
     if text_changed {
-        return text_drift(trace);
+        return text_drift(trace, fidelity_delta);
     }
     None
 }
 
-fn text_drift(trace: &mut MemoryTrace) -> Option<DriftEvent> {
+fn text_drift(trace: &mut MemoryTrace, fidelity_delta: f32) -> Option<DriftEvent> {
     let event = DriftEvent {
         kind: DriftKind::Rewrite,
         at: now_secs(),
         note: "retell".into(),
-        fidelity_delta: -0.03,
+        fidelity_delta,
         valence_delta: 0.0,
         disgust_delta: 0.0,
     };

@@ -1,7 +1,9 @@
 //! Attributed, bounded delivery of already selected lived state, never archives.
+use super::retrieve::RecallDelivery;
 use crate::net::httpx::json_esc;
 use crate::{
-    Attribution, AxiomLayer, Channel, Config, MemoryStore, Mood, TraceStatus, WorkingTalk,
+    Attribution, AxiomLayer, Channel, Config, MemoryStore, Mood, RecallIntent, TraceStatus,
+    WorkingTalk,
 };
 use std::collections::BTreeSet;
 pub const MEMORY_CONTEXT_VERSION: &str = "selmem-memory-context-1";
@@ -159,6 +161,26 @@ pub struct MemoryEpisode {
     pub affect: Option<Mood>,
     pub scope_facets: Vec<crate::ContextFacet>,
     pub truncated: bool,
+    pub evidence: Option<MemoryEvidence>,
+}
+
+#[derive(Clone, Debug)]
+pub struct MemoryEvidence {
+    pub source: String,
+    pub observation_id: Option<String>,
+    pub recorded_at: u64,
+    pub kind: crate::SelfEvidence,
+    pub analogy: bool,
+}
+
+impl MemoryEvidence {
+    pub(crate) fn use_label(&self) -> &'static str {
+        if self.analogy {
+            "analogy"
+        } else {
+            "evidence"
+        }
+    }
 }
 #[derive(Clone, Debug)]
 pub struct AcquiredDisposition {
@@ -212,6 +234,7 @@ impl MemoryInterpretation {
 
 #[derive(Clone, Debug, Default)]
 pub struct MemoryContext {
+    pub intent: Option<RecallIntent>,
     pub normative: Option<crate::NormativeContext>,
     pub self_model: Vec<SelfPerspective>,
     pub agent_name: Option<String>,
@@ -233,7 +256,37 @@ impl MemoryContext {
         o: &MemoryContextOptions,
         now: u64,
     ) -> Self {
-        let mut c = Self::default();
+        Self::from_selected_for_query(
+            store,
+            ids,
+            narratives,
+            axioms,
+            mood,
+            o,
+            now,
+            "",
+            RecallDelivery::default(),
+            None,
+        )
+    }
+
+    pub(crate) fn from_selected_for_query(
+        store: &MemoryStore,
+        ids: &[String],
+        narratives: &[String],
+        axioms: &[String],
+        mood: &Mood,
+        o: &MemoryContextOptions,
+        now: u64,
+        query: &str,
+        delivery: RecallDelivery<'_>,
+        analogy_source: Option<&str>,
+    ) -> Self {
+        let mut c = Self {
+            intent: delivery.intent,
+            ..Self::default()
+        };
+        let evidence_only = delivery.intent.is_some_and(RecallIntent::evidence_only);
         let mut remaining = o.words.min(64000);
         let mut seen = BTreeSet::new();
         if o.episodes {
@@ -266,6 +319,9 @@ impl MemoryContext {
                 let mut text = narrative.as_str();
                 let mut trimmed_metadata = false;
                 let budget = remaining.min(o.episode_words);
+                if evidence_only && text.split_whitespace().count() > budget {
+                    continue;
+                }
                 if text.split_whitespace().count() > budget {
                     if let Some(passage) =
                         crate::encode::calendar::reconstruction(t).filter(|p| text.starts_with(p))
@@ -296,6 +352,14 @@ impl MemoryContext {
                     }),
                     scope_facets: t.personal.scope_facets.clone(),
                     truncated: truncated || trimmed_metadata,
+                    evidence: evidence_only.then(|| MemoryEvidence {
+                        source: t.source.clone(),
+                        observation_id: t.observation_id.clone(),
+                        recorded_at: t.created_at,
+                        kind: t.personal.evidence,
+                        analogy: delivery.intent == Some(RecallIntent::Creative)
+                            || analogy_source == Some(id.as_str()),
+                    }),
                 });
             }
         }
@@ -381,19 +445,20 @@ impl MemoryContext {
         }
         c.affect = o.affect.then(|| mood.clone());
         if o.separate_interpretation {
-            c.interpretation = c.episodes.iter().filter(|e| !e.truncated).find_map(|e| {
-                let stamp = store.traces.get(&e.trace_id)?.revised_interpretation()?;
-                let words = stamp.statement.split_whitespace().count();
-                if words == 0 || words > remaining.min(60) {
-                    return None;
-                }
-                remaining -= words;
-                Some(MemoryInterpretation {
-                    trace_id: e.trace_id.clone(),
-                    statement: stamp.statement.clone(),
-                    confidence: stamp.confidence,
-                })
-            });
+            c.interpretation = select_interpretation(
+                store,
+                c.episodes
+                    .iter()
+                    .filter(|e| !e.truncated)
+                    .map(|e| e.trace_id.as_str()),
+                query,
+                delivery,
+                remaining.min(60),
+            );
+            remaining -= c
+                .interpretation
+                .as_ref()
+                .map_or(0, MemoryInterpretation::words);
         }
         c.content_words = o.words.min(64000) - remaining;
         c.enforce_tokens(o);
@@ -419,28 +484,41 @@ impl MemoryContext {
         o: &MemoryContextOptions,
         facets: &[crate::ContextFacet],
     ) {
+        self.attach_self_view_at(store, query, context, o, facets, None);
+    }
+
+    pub(crate) fn attach_self_view_at(
+        &mut self,
+        store: &MemoryStore,
+        query: &str,
+        context: Option<&str>,
+        o: &MemoryContextOptions,
+        facets: &[crate::ContextFacet],
+        profile: Option<&crate::EntityProfile>,
+    ) {
         if !o.dispositions {
             return;
         }
-        self.self_model = crate::core::self_model::view_scoped(store, query, context, facets)
-            .into_iter()
-            .take(4)
-            .map(|t| SelfPerspective {
-                trace_id: t.id.clone(),
-                role: t.personal.role.token().into(),
-                context: t.personal.context.clone(),
-                statement: t.gist.clone(),
-                certainty: t.personal.certainty,
-                importance: t.personal.importance,
-                foundations_missing: t.personal.foundations_missing,
-                counterexamples: t.personal.counter_ids.len(),
-                scope_status: t.personal.scope_status.token().into(),
-                scope_parent: t.personal.scope_parent.clone(),
-                scope_facets: t.personal.scope_facets.clone(),
-                action_effect: t.personal.action_effect.clone(),
-                truncated: false,
-            })
-            .collect();
+        self.self_model =
+            crate::core::self_model::scoped_beliefs(store, query, context, facets, profile)
+                .into_iter()
+                .take(4)
+                .map(|(t, evidence)| SelfPerspective {
+                    trace_id: t.id.clone(),
+                    role: t.personal.role.token().into(),
+                    context: t.personal.context.clone(),
+                    statement: t.gist.clone(),
+                    certainty: evidence.certainty,
+                    importance: evidence.importance,
+                    foundations_missing: evidence.foundations_missing,
+                    counterexamples: evidence.counterexamples,
+                    scope_status: t.personal.scope_status.token().into(),
+                    scope_parent: t.personal.scope_parent.clone(),
+                    scope_facets: t.personal.scope_facets.clone(),
+                    action_effect: t.personal.action_effect.clone(),
+                    truncated: false,
+                })
+                .collect();
         *self = self.filtered(o);
     }
     pub fn filtered(&self, o: &MemoryContextOptions) -> Self {
@@ -454,7 +532,7 @@ impl MemoryContext {
             remaining = remaining.saturating_sub(n.words());
             c.normative = Some(n);
         }
-        if !o.dispositions {
+        if !o.dispositions || c.intent.is_some_and(RecallIntent::facts_first) {
             c.self_model.clear();
         }
         c.self_model.truncate(4);
@@ -481,7 +559,7 @@ impl MemoryContext {
         let mut delivered_records = Vec::new();
         for e in &mut c.episodes {
             if e.narrative.split_whitespace().count() > remaining.min(o.episode_words)
-                && crate::encode::calendar::has_dated_claim(&e.narrative)
+                && (e.evidence.is_some() || crate::encode::calendar::has_dated_claim(&e.narrative))
             {
                 e.narrative.clear();
                 continue;
@@ -647,7 +725,14 @@ impl MemoryContext {
             });
             format!("{{\"trace_id\":{},\"role\":{},\"context\":{},\"statement\":{},\"certainty\":{},\"importance\":{},\"foundations_missing\":{},\"counterexamples\":{},\"scope_status\":{},\"scope_parent\":{},\"scope_facets\":{},\"truncated\":{}{effect}}}",q(&s.trace_id),q(&s.role),q(&s.context),q(&s.statement),number(s.certainty),number(s.importance),s.foundations_missing,s.counterexamples,q(&s.scope_status),s.scope_parent.as_ref().map(|x|q(x)).unwrap_or_else(||"null".into()),strings(&s.scope_facets.iter().map(|f|format!("{}={}",f.dimension,f.value)).collect::<Vec<_>>()),s.truncated)
         }).collect::<Vec<_>>().join(",");
-        let episodes=self.episodes.iter().map(|e|format!("{{\"trace_id\":{},\"narrative\":{},\"attribution\":{},\"channel\":{},\"fidelity\":{},\"confidence\":{},\"affect\":{},\"scope_facets\":{},\"truncated\":{}}}",q(&e.trace_id),q(&e.narrative),q(e.attribution.token()),q(match e.channel{Channel::Selfhood=>"selfhood",Channel::World=>"world",Channel::Log=>"log"}),number(e.fidelity),number(e.confidence),mood_json(e.affect.as_ref()),strings(&e.scope_facets.iter().map(|f|format!("{}={}",f.dimension,f.value)).collect::<Vec<_>>()),e.truncated)).collect::<Vec<_>>().join(",");
+        let episodes = self.episodes.iter().map(|e| {
+            let evidence = e.evidence.as_ref().map_or_else(String::new, |p| {
+                let id = p.observation_id.as_deref().map(q).unwrap_or_else(|| "null".into());
+                format!(",\"evidence\":{{\"source\":{},\"observation_id\":{id},\"recorded_at\":{},\"kind\":{},\"use\":{}}}",
+                    q(&p.source), p.recorded_at, q(p.kind.token()), q(p.use_label()))
+            });
+            format!("{{\"trace_id\":{},\"narrative\":{},\"attribution\":{},\"channel\":{},\"fidelity\":{},\"confidence\":{},\"affect\":{},\"scope_facets\":{},\"truncated\":{}{evidence}}}",q(&e.trace_id),q(&e.narrative),q(e.attribution.token()),q(match e.channel{Channel::Selfhood=>"selfhood",Channel::World=>"world",Channel::Log=>"log"}),number(e.fidelity),number(e.confidence),mood_json(e.affect.as_ref()),strings(&e.scope_facets.iter().map(|f|format!("{}={}",f.dimension,f.value)).collect::<Vec<_>>()),e.truncated)
+        }).collect::<Vec<_>>().join(",");
         let dispositions=self.dispositions.iter().map(|a|format!("{{\"axiom_id\":{},\"statement\":{},\"layer\":{},\"strength\":{},\"attribution\":{},\"support_trace_ids\":{},\"support_trace_count\":{},\"support_ids_truncated\":{},\"truncated\":{}}}",q(&a.axiom_id),q(&a.statement),q(match a.layer{AxiomLayer::Motif=>"motif",AxiomLayer::Belief=>"belief",AxiomLayer::Trait=>"trait"}),number(a.strength),q(&a.attribution),strings(&a.support_trace_ids[..a.support_trace_ids.len().min(32)]),a.support_trace_ids.len(),a.support_trace_ids.len()>32,a.truncated)).collect::<Vec<_>>().join(",");
         let statements=self.contextual_statements.iter().map(|s|format!("{{\"statement\":{},\"status\":\"supplied_context_not_acquired_disposition\",\"truncated\":{}}}",q(&s.statement),s.truncated)).collect::<Vec<_>>().join(",");
         let associations = self
@@ -666,6 +751,57 @@ impl MemoryContext {
         format!("{{\"self_model\":[{self_model}],\"version\":{},\"episodes\":[{}],\"dispositions\":[{}],\"contextual_statements\":[{}],\"associations\":[{}],\"affect\":{},\"content_words\":{}{normative}{interpretation}}}",q(MEMORY_CONTEXT_VERSION),episodes,dispositions,statements,associations,mood_json(self.affect.as_ref()),self.content_words)
     }
 }
+
+pub(crate) fn select_interpretation<'a>(
+    store: &MemoryStore,
+    ids: impl Iterator<Item = &'a str>,
+    query: &str,
+    delivery: RecallDelivery<'_>,
+    budget: usize,
+) -> Option<MemoryInterpretation> {
+    let query = delivery
+        .mixed_queries
+        .map_or(query, |(_, proposal)| proposal);
+    let mut best = None;
+    let mut best_score = 0.0;
+    for id in ids {
+        let Some(t) = store.traces.get(id) else {
+            continue;
+        };
+        let fit = if delivery.intent.is_some_and(RecallIntent::creative) {
+            super::intent::effect_fit(t, query, delivery.transfer_goal)
+        } else {
+            0.0
+        };
+        let candidate = if let Some(effect) =
+            crate::core::self_model::observed_effect(t).filter(|_| fit > 0.0)
+        {
+            (format!("In {}, {} was followed by {}. Explore whether that relationship can transfer under the new constraints.",
+                t.personal.context, effect.action, effect.outcome), t.semantic.confidence, 1.0 + fit)
+        } else if let Some(stamp) = t.revised_interpretation() {
+            let relevant = if query.is_empty() {
+                1.0
+            } else {
+                super::retrieve::topic_relevance(query, &stamp.statement)
+            };
+            (stamp.statement.clone(), stamp.confidence, relevant)
+        } else {
+            continue;
+        };
+        let (statement, confidence, relevance) = candidate;
+        let words = statement.split_whitespace().count();
+        if relevance > best_score && words > 0 && words <= budget {
+            best_score = relevance;
+            best = Some(MemoryInterpretation {
+                trace_id: id.into(),
+                statement,
+                confidence,
+            });
+        }
+    }
+    best
+}
+
 pub struct MemoryReply<'a> {
     pub user: &'a str,
     pub memories: &'a [String],
@@ -682,11 +818,13 @@ impl MemoryReply<'_> {
     }
     pub fn system_prompt(&self) -> String {
         let base = match self.options.usage {
-            MemoryUse::Legacy => format!(
-                "{}\n{}",
-                crate::lexicon::prompts().reply,
-                crate::net::httpx::READING_CONSTRAINT
-            ),
+            MemoryUse::Legacy if !self.context.intent.is_some_and(RecallIntent::evidence_only) => {
+                format!(
+                    "{}\n{}",
+                    crate::lexicon::prompts().reply,
+                    crate::net::httpx::READING_CONSTRAINT
+                )
+            }
             _ => NEUTRAL.into(),
         };
         let guide = if self.options.format == MemoryContextFormat::Structured
@@ -696,7 +834,9 @@ impl MemoryReply<'_> {
         } else {
             String::new()
         };
-        let contract = if self.options.usage == MemoryUse::Experience {
+        let contract = if self.options.usage == MemoryUse::Experience
+            && !self.context.intent.is_some_and(RecallIntent::facts_first)
+        {
             format!("\n{MEMORY_USE_CONTRACT}")
         } else {
             String::new()
@@ -714,7 +854,13 @@ impl MemoryReply<'_> {
         } else {
             ""
         };
-        format!("{base}{guide}{contract}{identity}{normative}{interpretation}")
+        let intent = match self.context.intent {
+            Some(RecallIntent::Factual) => "\nAnswer from retained evidence. Preserve wording where exactness matters, source, dates, attribution, and uncertainty. A recorded report is a report. A record timestamp is when it was stored. Say what the evidence leaves unresolved.",
+            Some(RecallIntent::Creative) => "\nUse the retained episodes as sources of inspiration. Transfer a useful relationship between a constraint, an action and an effect. Label the proposed application as a new idea and preserve attribution to the source experience.",
+            Some(RecallIntent::FactualCreative) => "\nGive the supported facts with their source, date and attribution, then give the creative proposal as a hypothesis. Sources marked analogy are for the proposal. A record timestamp is when the evidence was stored.",
+            _ => "",
+        };
+        format!("{base}{guide}{contract}{identity}{normative}{interpretation}{intent}")
     }
     pub fn user_prompt(&self) -> String {
         if self.options.format == MemoryContextFormat::Structured {

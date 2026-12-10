@@ -9,6 +9,16 @@ pub fn consolidate_with_scorer(
     embedder: &dyn Embedder,
     scorer: &dyn PropositionScorer,
 ) {
+    consolidate_at(store, narrator, embedder, scorer, None);
+}
+
+pub(crate) fn consolidate_at(
+    store: &mut MemoryStore,
+    narrator: &dyn Narrator,
+    embedder: &dyn Embedder,
+    scorer: &dyn PropositionScorer,
+    profile: Option<&EntityProfile>,
+) {
     store.self_consolidation_audit.clear();
     if !store.self_policy.consolidation {
         return;
@@ -42,15 +52,14 @@ pub fn consolidate_with_scorer(
         t.personal.role != SelfRole::Episode && (scope_enabled || t.personal.scope_parent.is_none())
     }) {
         let p = &mut t.personal;
+        if p.action_effect.is_some() {
+            continue;
+        }
         let missing = p.support_ids.iter().any(|id| !live.contains(id));
         if missing && !p.foundations_missing {
             p.certainty = (p.certainty - 0.1).max(0.0);
         }
         p.foundations_missing = missing;
-        if p.action_effect.is_some() {
-            t.confidence = p.certainty;
-            continue;
-        }
         if t.suppressed || p.retired {
             continue;
         }
@@ -89,7 +98,7 @@ pub fn consolidate_with_scorer(
         }
         t.confidence = p.certainty;
     }
-    action_effect::consolidate(store, &episodes, embedder);
+    action_effect::consolidate(store, &episodes, embedder, profile);
     differentiate(store, &episodes, embedder, scorer);
     let mut groups: BTreeMap<String, Vec<&MemoryTrace>> = BTreeMap::new();
     for e in &episodes {

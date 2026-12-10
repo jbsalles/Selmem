@@ -673,7 +673,7 @@ fn latent_forgets_the_scene_keeps_the_reaction() {
 }
 
 #[test]
-fn world_fact_does_not_cool_or_mythologize() {
+fn world_fact_cools_without_rewriting_its_evidence() {
     let mut mem = SelectiveMemory::new(EntityProfile::tender("Claire"));
     let mut ev = EncodeInput::new("Le rendez-vous est mardi 10h, salle B.");
     ev.channel = Channel::World;
@@ -681,6 +681,7 @@ fn world_fact_does_not_cool_or_mythologize() {
     ev.permanence = 0.2;
     ev.self_relevance = 0.1;
     let id = mem.live_with(ev).trace_id.expect("world is kept");
+    let original = mem.store.traces[&id].gist.clone();
     {
         let t = mem.store.traces.get_mut(&id).unwrap();
         t.created_at = t.created_at.saturating_sub(86_400 * 400);
@@ -688,18 +689,17 @@ fn world_fact_does_not_cool_or_mythologize() {
         t.access = 0.02;
         t.fidelity = 0.2;
     }
-    for _ in 0..4 {
-        mem.sleep();
-    }
+    mem.sleep();
     let t = &mem.store.traces[&id];
-    assert_eq!(t.status, TraceStatus::Active);
-    assert!(t.access >= 0.85, "world access pinned, got {}", t.access);
+    assert_eq!(t.status, TraceStatus::Latent);
+    assert!(t.access < 0.10);
+    assert_eq!(t.gist, original);
+    mem.sleep();
     let rec = mem.remember("rendez-vous mardi");
-    assert!(
-        rec.iter()
-            .any(|r| r.narrative.contains("mardi") || r.narrative.contains("salle")),
-        "world fact must remain recallable: {:?}",
-        rec.iter().map(|r| &r.narrative).collect::<Vec<_>>()
+    assert!(rec.iter().all(|r| r.trace_id != id));
+    assert_eq!(
+        mem.audit(&id),
+        Some("Le rendez-vous est mardi 10h, salle B.")
     );
 }
 
@@ -763,8 +763,9 @@ fn latent_traces_do_not_mint_a_belief() {
         ev.valence = -0.6;
         ev.self_relevance = 0.9;
         ev.permanence = 0.9;
-        let id = mem.live_with(ev).trace_id.expect("kept");
-        let t = mem.store.traces.get_mut(&id).unwrap();
+        assert!(mem.live_with(ev).kept);
+    }
+    for t in mem.store.traces.values_mut() {
         t.status = TraceStatus::Latent;
         t.fidelity = 0.2;
         t.access = 0.1;
@@ -794,7 +795,7 @@ fn latent_traces_do_not_mint_a_belief() {
 }
 
 #[test]
-fn latent_can_return_as_a_cold_core_after_rehearsal() {
+fn latent_can_return_as_a_cold_core_after_a_new_experience() {
     let mut mem = SelectiveMemory::new(EntityProfile::tender("Claire"));
     let mut ev = EncodeInput::new("You laughed at the red umbrella I was holding in the rain.");
     ev.schema = Some("humiliation".into());
@@ -811,14 +812,12 @@ fn latent_can_return_as_a_cold_core_after_rehearsal() {
         t.core = "humiliation in the rain".into();
         t.gist = "You laughed at the red umbrella.".into();
     }
-    for _ in 0..2 {
-        let mut next = EncodeInput::new("Encore une humiliation in the rain.");
-        next.schema = Some("humiliation".into());
-        next.valence = -0.2;
-        next.self_relevance = 0.5;
-        mem.live_with(next);
-    }
-    assert!(mem.store.traces[&id].rehearsals >= 2);
+    let mut next = EncodeInput::new("I endured another humiliation in the rain.");
+    next.schema = Some("humiliation".into());
+    next.valence = -0.2;
+    next.self_relevance = 0.5;
+    assert!(mem.live_with(next).kept);
+    assert_eq!(mem.store.traces[&id].rehearsals, 1);
     mem.sleep();
     let t = &mem.store.traces[&id];
     assert_eq!(t.status, TraceStatus::Cold);

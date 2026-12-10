@@ -16,6 +16,7 @@ pub fn run(
     let mut groups: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for t in store.traces.values() {
         if t.suppressed
+            || t.status == TraceStatus::Latent
             || t.channel != Channel::Selfhood
             || t.personal.role != crate::SelfRole::Episode
             || t.has_observed_excerpt()

@@ -104,7 +104,8 @@ pub use net::api;
 pub use recall::stance::{charged_mood, is_charged, isolated_stance, query_hits_episode};
 pub use recall::{
     FailurePolicy, HttpNarrator, HttpScorer, LlmCallLog, Narrator, NullScorer, PropositionLabel,
-    PropositionScorer, RecallBias, RecallWrite, RetrievalDump, RuleNarrator, SpeakOnlyHttp,
+    PropositionScorer, RecallBias, RecallIntent, RecallWrite, RetrievalDump, RuleNarrator,
+    SpeakOnlyHttp,
 };
 pub use HttpNarrator as LLMNarrator;
 

@@ -103,6 +103,99 @@ fn co_recall_mints_a_scoped_hypothesis_and_distinct_outcomes_revise_it() {
     assert_eq!(effect(&mut book, "day"), None);
 }
 
+#[test]
+fn scope_is_rebuilt_from_the_observations_still_available() {
+    let mut profile = EntityProfile::new("studio");
+    profile.encode_threshold = 0.0;
+    let mut book = SelectiveMemory::new(profile).detach_clock();
+    let a = trial(&mut book, 1, STUDIO, EARLY_EFFECT);
+    let b = trial(&mut book, 2, STUDIO, EARLY_EFFECT);
+    paired_rehearsal(&mut book, &a, &b);
+    book.sleep();
+    let c = trial(&mut book, 3, STUDIO, EARLY_EFFECT);
+    book.sleep();
+
+    assert!(book.store.release_trace(&a).is_some());
+    assert_eq!(effect(&mut book, "day").as_deref(), Some(EARLY_EFFECT));
+    assert!(book.suppress(&b));
+    assert_eq!(effect(&mut book, "day"), None);
+
+    trial(&mut book, 4, STUDIO, EARLY_EFFECT);
+    book.sleep();
+    assert_eq!(effect(&mut book, "day").as_deref(), Some(EARLY_EFFECT));
+    assert!(book.suppress(&c));
+    assert_eq!(effect(&mut book, "day"), None);
+}
+
+#[test]
+fn an_attested_counterexample_can_pass_a_high_admission_threshold() {
+    let mut profile = EntityProfile::new("studio");
+    profile.encode_threshold = 0.0;
+    let mut book = SelectiveMemory::new(profile).detach_clock();
+    let a = trial(&mut book, 1, STUDIO, EARLY_EFFECT);
+    let b = trial(&mut book, 2, STUDIO, EARLY_EFFECT);
+    paired_rehearsal(&mut book, &a, &b);
+    book.sleep();
+    book.profile.encode_threshold = 1.0;
+
+    let text = "I staged the print and visitors were unable to see it.";
+    for (number, lighting, keep) in [(1, "night", false), (2, "day", true)] {
+        let id = format!("visitor-check-{number}");
+        let mut input = EncodeInput::observed(text, &id);
+        input.source = "visitor-study";
+        input.permanence = 0.15;
+        input.personal.scope_facets = vec![ContextFacet::new("lighting", lighting)];
+        let decision = book
+            .record_action_outcome(input, STUDIO, ActionEffect::new(ACTION, LATER_EFFECT), text)
+            .unwrap();
+        assert_eq!(decision.kept, keep);
+    }
+    book.sleep();
+    let belief = book
+        .store
+        .traces
+        .values()
+        .find(|t| t.personal.role == SelfRole::Belief && t.personal.action_effect.is_some())
+        .unwrap();
+    assert_eq!(belief.personal.counter_ids.len(), 1);
+    assert!(belief.personal.certainty < 0.35);
+}
+
+#[test]
+fn expired_trials_stop_supporting_a_belief_before_the_next_sleep() {
+    let mut profile = EntityProfile::new("studio");
+    profile.encode_threshold = 0.0;
+    let mut book = SelectiveMemory::new(profile).detach_clock();
+    let a = trial(&mut book, 1, STUDIO, EARLY_EFFECT);
+    let b = trial(&mut book, 2, STUDIO, EARLY_EFFECT);
+    for id in [&a, &b] {
+        let trace = book.store.traces.get_mut(id).unwrap();
+        trace.permanence = 0.05;
+        trace.anchor = 0.0;
+        trace.salience_at_encode = 0.05;
+    }
+    paired_rehearsal(&mut book, &a, &b);
+    book.sleep();
+    assert_eq!(effect(&mut book, "day").as_deref(), Some(EARLY_EFFECT));
+
+    book.advance_hours(240.0 * 24.0);
+    assert!(book.store.traces[&a].access > 0.05);
+    assert_eq!(effect(&mut book, "day"), None);
+
+    book.profile.encode_threshold = 1.0;
+    let text = "I staged the print and visitors were unable to see it.";
+    let mut input = EncodeInput::observed(text, "counter-after-idle");
+    input.source = "visitor-study";
+    input.permanence = 0.15;
+    input.personal.scope_facets = vec![ContextFacet::new("lighting", "day")];
+    assert!(
+        !book
+            .record_action_outcome(input, STUDIO, ActionEffect::new(ACTION, LATER_EFFECT), text)
+            .unwrap()
+            .kept
+    );
+}
+
 fn executed(
     book: &mut SelectiveMemory,
     serial: usize,

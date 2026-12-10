@@ -20,12 +20,11 @@ pub fn run(store: &mut MemoryStore, previously_latent: &std::collections::HashSe
         .filter(|t| {
             t.personal.protected_until <= crate::now_secs()
                 && previously_latent.contains(&t.id)
-                && !t.channel.verbatim()
                 && t.status == TraceStatus::Latent
                 && t.access < 0.10
                 && t.anchor < 0.50
                 && t.permanence < 0.80
-                && crate::encode::scoring::hazard_scale(t) * t.stake_kind.survival() >= 0.08
+                && store.normative.get(&t.id).is_none()
                 && !supported.contains(&t.id)
         })
         .map(|t| t.id.clone())

@@ -225,6 +225,8 @@ impl SelectiveMemory {
                 self.scorer.as_deref().unwrap_or(&crate::recall::NullScorer),
             );
         }
+        // Scope used for reactivation comes from the incoming experience.
+        let cue_schema = input.schema.clone();
         // The active lived self supersedes legacy axiom coloration.
         if !self.store.self_policy.selection || input.personal.appraisal.prior_ids.is_empty() {
             encode::paint(&mut self.store, &self.mood, &mut input);
@@ -269,6 +271,16 @@ impl SelectiveMemory {
             );
         }
         if decision.kept {
+            if decision.parts == 1 {
+                if let Some(id) = decision.trace_id.as_deref() {
+                    encode::identity::reactivate_latent(
+                        &mut self.store,
+                        id,
+                        &event_owned,
+                        cue_schema.as_deref(),
+                    );
+                }
+            }
             if observation_is_external && decision.parts == 1 {
                 if let (Some(id), Some(observation)) =
                     (decision.trace_id.as_deref(), observation_id.as_deref())

@@ -79,7 +79,7 @@ fn structured_interpretation_is_atomic_and_tied_to_its_delivered_episode() {
     trace.fidelity = 0.3;
     let reading = "Space out the details so the viewer discovers the scene in several stages.";
     assert!(memory.reinterpret(&id, reading));
-    let q = "Where did I place the studio print between blue and gray panels?";
+    let q = "Imagine showing the studio print so the viewer discovers details in stages.";
     memory
         .set_memory_context_options(MemoryContextOptions {
             separate_interpretation: true,

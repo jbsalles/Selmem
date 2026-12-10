@@ -8,10 +8,40 @@ impl SelectiveMemory {
         bias: RecallBias,
         marked: &[String],
         axioms_only: bool,
+        intent: Option<RecallIntent>,
     ) -> MouthDraft {
         let query_scope = std::mem::take(&mut self.query_scope);
         let query_context = self.query_context.take();
         let query_self_cues = std::mem::take(&mut self.query_self_cues);
+        let factual = intent == Some(RecallIntent::Factual);
+        let evidence_only = intent.is_some_and(RecallIntent::evidence_only);
+        let creative = intent.is_some_and(RecallIntent::creative);
+        let facts_first = intent.is_some_and(RecallIntent::facts_first);
+        let mut options = self.memory_context_options.clone();
+        if facts_first {
+            options.affect = false;
+            options.associations = false;
+        }
+        if factual {
+            options.separate_interpretation = false;
+        } else if creative && options.format == crate::MemoryContextFormat::Structured {
+            options.separate_interpretation = true;
+        }
+        let transfer_goal = query_scope
+            .iter()
+            .find(|f| f.dimension == "goal")
+            .map(|f| f.value.as_str());
+        let delivery = RecallDelivery {
+            intent,
+            inline_interpretation: !options.separate_interpretation,
+            transfer_goal,
+            mixed_queries: if intent == Some(RecallIntent::FactualCreative) {
+                crate::recall::intent::mixed_queries(user)
+            } else {
+                None
+            },
+            observed_facets: &query_scope,
+        };
         let _clock = self.enter_clock();
         self.mouth_held = true;
         if hold {
@@ -25,12 +55,13 @@ impl SelectiveMemory {
         // Explicit context activates native top-down recall, not forced trace IDs.
         // self_cues lesion keeps the episodic store but withholds belief gists
         // from the retrieval query (pre-retrieval belief ablation).
-        if query_self_cues && self.cut.self_cues {
-            for t in crate::core::self_model::view_scoped(
+        if query_self_cues && self.cut.self_cues && !evidence_only {
+            for (t, _) in crate::core::self_model::scoped_beliefs(
                 &self.store,
                 user,
                 query_context.as_deref(),
                 &query_scope,
+                Some(&self.profile),
             )
             .into_iter()
             .take(4)
@@ -39,7 +70,7 @@ impl SelectiveMemory {
                 query.push_str(&t.gist);
             }
         }
-        let write = if hold {
+        let write = if hold && !evidence_only {
             RecallWrite::Live
         } else {
             RecallWrite::ReadOnly
@@ -50,9 +81,7 @@ impl SelectiveMemory {
         {
             self.profile.max_recall = self.memory_context_options.max_episodes;
         }
-        let separate_interpretation = self.memory_context_options.separate_interpretation;
-        let (recalled, dump) =
-            self.remember_inner(&query, write, bias, marked, !separate_interpretation);
+        let (recalled, dump) = self.remember_inner(&query, write, bias, marked, delivery);
         self.profile.max_recall = previous_cap;
         // Structured delivery already enforces its episode and word budgets.
         // Do not discard selected evidence at the legacy two-scene boundary.
@@ -71,20 +100,18 @@ impl SelectiveMemory {
                 .map(|r| r.trace_id.clone())
                 .collect()
         };
-        if hold {
-            // Spoken utility: the hour that actually entered the mouth, not every neighbor.
-            if let Some(id) = dump.selected.first() {
-                self.note_spoken(id);
-            }
-        }
         let empty = WorkingTalk::default();
         let talk = if hold { &self.talk } else { &empty };
-        let scoped_reading = crate::recall::reading::ReadingProfile::for_query(
-            &self.store,
-            &self.mood,
-            user,
-            &dump.selected,
-        );
+        let scoped_reading = if evidence_only {
+            crate::recall::reading::ReadingProfile::default()
+        } else {
+            crate::recall::reading::ReadingProfile::for_query(
+                &self.store,
+                &self.mood,
+                user,
+                &dump.selected,
+            )
+        };
         let external_axiom_allowed = |a: &crate::core::model::IdentityAxiom| {
             let external = a
                 .support_trace_ids
@@ -100,6 +127,9 @@ impl SelectiveMemory {
                 .into_iter()
                 .take(delivery_cap)
                 .map(|r| {
+                    if evidence_only {
+                        return r.narrative;
+                    }
                     let core = self
                         .store
                         .traces
@@ -170,18 +200,21 @@ impl SelectiveMemory {
             (memories, axioms)
         };
         let mut axioms = axioms;
-        if self.memory_context_options.format == crate::MemoryContextFormat::Legacy {
-            for t in crate::core::self_model::view_scoped(
+        if facts_first {
+            axioms.retain(|line| line == &format!("I am {}.", self.profile.name));
+        } else if options.format == crate::MemoryContextFormat::Legacy {
+            for (t, evidence) in crate::core::self_model::scoped_beliefs(
                 &self.store,
                 user,
                 query_context.as_deref(),
                 &query_scope,
+                Some(&self.profile),
             )
             .into_iter()
             .take(4)
             .rev()
             {
-                axioms.insert(0,format!("Lived {} in {} (certainty {:.2}; foundations missing {}; counterexamples {}): {}",t.personal.role.token(),t.personal.context,t.personal.certainty,t.personal.foundations_missing,t.personal.counter_ids.len(),t.gist));
+                axioms.insert(0,format!("Lived {} in {} (certainty {:.2}; foundations missing {}; counterexamples {}): {}",t.personal.role.token(),t.personal.context,evidence.certainty,evidence.foundations_missing,evidence.counterexamples,t.gist));
             }
         }
         for interpretation in scoped_reading
@@ -194,33 +227,67 @@ impl SelectiveMemory {
             }
         }
         let mut memory_context =
-            if self.memory_context_options.format == crate::MemoryContextFormat::Structured {
-                crate::MemoryContext::from_selected(
+            if options.format == crate::MemoryContextFormat::Structured || evidence_only {
+                crate::MemoryContext::from_selected_for_query(
                     &self.store,
                     &delivered_ids,
                     &memories,
                     &axioms,
                     &self.mood,
-                    &self.memory_context_options,
+                    &options,
                     self.clock.now(),
+                    user,
+                    delivery,
+                    dump.analogy_source.as_deref(),
                 )
             } else {
-                crate::MemoryContext::default()
+                crate::MemoryContext {
+                    intent,
+                    ..Default::default()
+                }
             };
         // The agent's direct identity is constitutive; no recall required.
         memory_context.agent_name = Some(self.profile.name.clone());
-        memory_context.attach_self_view_in_context(
-            &self.store,
-            user,
-            query_context.as_deref(),
-            &self.memory_context_options,
-            &query_scope,
-        );
-        if separate_interpretation && !self.narrator.supports_memory_context() {
-            for (id, memory) in delivered_ids.iter().zip(&mut memories) {
-                if let Some(interpretation) = self.store.traces[id].revised_interpretation() {
-                    memory.push_str("\n[Tentative interpretation; not an observed fact] ");
-                    memory.push_str(&interpretation.statement);
+        if !facts_first {
+            memory_context.attach_self_view_at(
+                &self.store,
+                user,
+                query_context.as_deref(),
+                &options,
+                &query_scope,
+                Some(&self.profile),
+            );
+        }
+        if evidence_only && options.format == crate::MemoryContextFormat::Legacy {
+            let context = memory_context.filtered(&options);
+            memories = context
+                .episodes
+                .iter()
+                .filter_map(|e| {
+                    let evidence = e.evidence.as_ref()?;
+                    Some(format!(
+                        "{}\n[Source: {}; attribution: {}; kind: {}; use: {}]",
+                        e.narrative,
+                        evidence.source,
+                        e.attribution.token(),
+                        evidence.kind.token(),
+                        evidence.use_label(),
+                    ))
+                })
+                .collect();
+            if creative {
+                let remaining = options.words.saturating_sub(context.content_words);
+                if let Some(i) = crate::recall::memory_context::select_interpretation(
+                    &self.store,
+                    context.episodes.iter().map(|e| e.trace_id.as_str()),
+                    user,
+                    delivery,
+                    remaining.min(60),
+                ) {
+                    axioms.insert(
+                        0,
+                        format!("Tentative transfer from {}: {}", i.trace_id, i.statement),
+                    );
                 }
             }
         }
@@ -235,6 +302,7 @@ impl SelectiveMemory {
                         && !t.suppressed
                         && t.status == crate::core::model::TraceStatus::Active
                         && t.access >= 0.15
+                        && (!facts_first || crate::recall::intent::evidence(t).is_some())
                 })
                 .max_by(|a, b| {
                     a.created_at
@@ -248,7 +316,11 @@ impl SelectiveMemory {
                     crate::recall::memory_context::ContextStatement {
                         statement: format!(
                             "Fallible recollection of what the human told me: {}",
-                            t.gist
+                            if facts_first {
+                                crate::recall::intent::evidence(t).unwrap_or(&t.core)
+                            } else {
+                                &t.gist
+                            }
                         ),
                         truncated: false,
                     },
@@ -265,7 +337,7 @@ impl SelectiveMemory {
                 });
             }
         }
-        let reading = if self.drop_stake {
+        let reading = if self.drop_stake || evidence_only {
             String::new()
         } else {
             scoped_reading.render()
@@ -274,12 +346,16 @@ impl SelectiveMemory {
             user: user.to_string(),
             memories,
             axioms,
-            mood: self.mood.clone(),
+            mood: if options.affect {
+                self.mood.clone()
+            } else {
+                Mood::default()
+            },
             talk: talk.clone(),
             hold,
             dump,
             memory_context,
-            memory_context_options: self.memory_context_options.clone(),
+            memory_context_options: options,
             reading,
             epoch: {
                 self.mouth_epoch = self.mouth_epoch.saturating_add(1);

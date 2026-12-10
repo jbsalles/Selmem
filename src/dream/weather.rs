@@ -1,5 +1,4 @@
-//! First night pass: decay detail, unused disgust, status, latent revive.
-//! World traces stay Active with access = 1.
+//! Age detail, affect and accessibility on their respective schedules.
 
 use crate::core::model::{now_secs, DriftEvent, TraceStatus};
 use crate::core::profile::EntityProfile;
@@ -24,11 +23,14 @@ pub fn run(store: &mut MemoryStore, profile: &EntityProfile) -> WeatherReport {
     let mut extinguished = 0;
     let mut weathered = 0;
     let ids = store.active_ids();
+    let now = now_secs();
 
     for id in &ids {
         {
+            let normative = store.normative.get(id).is_some();
             let trace = store.traces.get_mut(id).unwrap();
-            if trace.personal.protected_until > crate::now_secs() {
+            if trace.personal.protected_until > now || normative {
+                stamp_day(trace, now);
                 continue;
             }
             if trace.personal.role != crate::SelfRole::Episode {
@@ -37,15 +39,15 @@ pub fn run(store: &mut MemoryStore, profile: &EntityProfile) -> WeatherReport {
                     trace.status = TraceStatus::Cold;
                 }
                 trace.confidence = trace.personal.certainty;
+                stamp_day(trace, now);
                 continue;
             }
             if trace.channel.verbatim() {
-                // Operational facts do not cool, mythologize, or go latent.
-                trace.status = TraceStatus::Active;
-                trace.access = 1.0;
+                refresh_access(trace, profile);
+                cool(trace, profile, &mut cold, &mut myth);
+                stamp_day(trace, now);
                 continue;
             }
-            // Age slows affective change; it must never disable maintenance.
         }
         let (hold_gist, retell) = {
             let t = store.traces.get(id).unwrap();
@@ -60,56 +62,43 @@ pub fn run(store: &mut MemoryStore, profile: &EntityProfile) -> WeatherReport {
             if weather(trace, profile, hold_gist).is_some() {
                 weathered += 1;
             }
+            let elapsed_days = trace
+                .last_consolidated_at
+                .map_or(1.0, |last| now.saturating_sub(last) as f32 / 86_400.0);
+            if elapsed_days < 1.0 || trace.status == TraceStatus::Latent {
+                refresh_access(trace, profile);
+                cool(trace, profile, &mut cold, &mut myth);
+                stamp_day(trace, now);
+                continue;
+            }
             let unused = match (trace.last_recalled_at, trace.last_consolidated_at) {
                 (None, _) => true,
                 (Some(r), Some(c)) => r <= c,
                 (Some(_), None) => false,
             };
             let mut slow = profile.clone();
-            let hazard = crate::encode::scoring::hazard_scale(trace);
-            slow.extinction_rate *= hazard;
-            slow.disgust_gain *= hazard;
-            slow.embellish_gain *= hazard;
+            let exposure = elapsed_days.min(7.0) * crate::encode::scoring::hazard_scale(trace);
+            slow.extinction_rate *= exposure;
+            slow.disgust_gain *= exposure;
+            slow.embellish_gain *= exposure;
             let ev = if unused && extinguish(trace, &slow) {
                 extinguished += 1;
                 None
             } else {
                 sculpt(trace, &slow, retell)
             };
-            if trace.last_consolidated_at.is_none() {
-                trace.last_consolidated_at = Some(trace.created_at);
-            } else {
-                trace.last_consolidated_at = Some(now_secs());
-            }
+            trace.last_consolidated_at = Some(now);
             ev
         };
         if let Some(ev) = event {
             sculpted.push(ev);
         }
         let trace = store.traces.get_mut(id).unwrap();
-        // Status must use the fidelity produced by this pass, not yesterday's access.
         refresh_access(trace, profile);
-        if trace.permanence >= 0.8 {
-            continue;
-        }
-        if !trace.channel.verbatim()
-            && trace.fidelity < 0.34
-            && trace.access < 0.26
-            && (trace.valence.abs() > 0.25 || trace.disgust > 0.22 || trace.schema.is_some())
-        {
-            if trace.status != TraceStatus::Latent {
-                trace.status = TraceStatus::Latent;
-            }
-        } else if trace.access < profile.myth_access && trace.status != TraceStatus::Myth {
-            trace.status = TraceStatus::Myth;
-            myth += 1;
-        } else if trace.access < profile.cold_access && trace.status == TraceStatus::Active {
-            trace.status = TraceStatus::Cold;
-            cold += 1;
-        } else if trace.access < profile.myth_access / 2.0 {
+        cool(trace, profile, &mut cold, &mut myth);
+        if trace.status == TraceStatus::Latent {
             faded += 1;
         }
-        maybe_revive_latent(trace);
     }
 
     WeatherReport {
@@ -119,6 +108,35 @@ pub fn run(store: &mut MemoryStore, profile: &EntityProfile) -> WeatherReport {
         extinguished,
         weathered,
         sculpted,
+    }
+}
+
+fn stamp_day(trace: &mut crate::core::model::MemoryTrace, now: u64) {
+    if trace
+        .last_consolidated_at
+        .map_or(true, |last| now.saturating_sub(last) >= 86_400)
+    {
+        trace.last_consolidated_at = Some(now);
+    }
+}
+
+fn cool(
+    trace: &mut crate::core::model::MemoryTrace,
+    profile: &EntityProfile,
+    cold: &mut u32,
+    myth: &mut u32,
+) {
+    if trace.permanence >= 0.8 || trace.status == TraceStatus::Latent {
+        return;
+    }
+    if trace.access < (profile.myth_access / 2.0).min(0.10) {
+        trace.status = TraceStatus::Latent;
+    } else if trace.access < profile.myth_access && trace.status != TraceStatus::Myth {
+        trace.status = TraceStatus::Myth;
+        *myth += 1;
+    } else if trace.access < profile.cold_access && trace.status == TraceStatus::Active {
+        trace.status = TraceStatus::Cold;
+        *cold += 1;
     }
 }
 
@@ -149,22 +167,4 @@ fn extinguish(trace: &mut crate::core::model::MemoryTrace, profile: &EntityProfi
     } else {
         false
     }
-}
-
-/// The charge was lived again. The original scene does not return:
-/// only the core, as a cold blur.
-fn maybe_revive_latent(trace: &mut crate::core::model::MemoryTrace) {
-    if trace.status != TraceStatus::Latent {
-        return;
-    }
-    if trace.rehearsals < 2 {
-        return;
-    }
-    if !trace.core.is_empty() {
-        trace.gist = trace.core.clone();
-    }
-    trace.status = TraceStatus::Cold;
-    trace.fidelity = trace.fidelity.max(0.40).min(0.55);
-    trace.access = trace.access.max(0.22);
-    trace.detach_strikes = 0;
 }

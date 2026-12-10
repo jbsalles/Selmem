@@ -377,7 +377,13 @@ fn encode_one(
     }
     let personal_admission = store.self_policy.selection
         && input.channel == Channel::Selfhood
-        && (a.revision >= 0.8 || a.continuity >= 0.8 || a.opening);
+        && (a.revision >= 0.8
+            || a.continuity >= 0.8
+            || a.opening
+            || (observed_excerpt.is_some()
+                && input.attribution == crate::Attribution::Internal
+                && input.personal.evidence == crate::SelfEvidence::Observation
+                && crate::core::self_model::contradicts_effect(store, &input.personal, profile)));
     let mut threshold = profile.encode_threshold;
     if input.channel.verbatim() {
         threshold *= 0.6;

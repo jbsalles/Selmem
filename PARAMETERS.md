@@ -10,7 +10,7 @@ These are exploratory engineering settings, not fitted psychological constants. 
 | `decay_lambda` | 0.08 | Accessibility decay |
 | `rehearsal_boost` | 0.18 | Rehearsal accessibility contribution |
 | `detail_rehearsal_gain` | 0.35 | Effect of rehearsal count on the lifetime of episodic detail |
-| `fidelity_loss_on_recall` | 0.04 | Recall-related fidelity change |
+| `fidelity_loss_on_recall` | 0.04 | Fidelity cost of an actual change to the reconsolidated gist |
 | `reconsolidation_eta` | 0.25 | Rewrite strength |
 | `mood_blend` | 0.08 | Mood update strength |
 | `max_recall` | 4 | Selected trace limit |
@@ -25,6 +25,16 @@ The detail lifetime includes the factor
 organ's profile before sleep. The vault and SQLite formats persist it.
 The [studio calibration](experiments/vangogh-realistic/MEMORY-TRANSPOSITION.md#retention-calibration)
 measures the effect on ordinary recall after 30 nights.
+
+Accessibility decays independently of episodic detail. Its exposure is the
+integrated idle-time hazard, with a 30% continuing rate. Salience, arousal,
+permanence, anchoring and stake change the effective rate. The primary episode
+delivered in a completed reply earns one rehearsal per elapsed day. A fresh
+episode can reactivate one latent core with sufficiently specific overlap and
+compatible observed facets. Released episodes remain in the
+sealed archive. Unpinned World and Log records also cool while retaining their
+wording. Registered normative records and pinned records receive retention
+protection.
 
 ## Observation support
 

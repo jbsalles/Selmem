@@ -68,6 +68,8 @@ pub struct RetrievalDump {
     pub associations_reinforced: Vec<AssociationChange>,
     pub candidates: Vec<ScoredTrace>,
     pub selected: Vec<String>,
+    /// Supplemental source for the creative part of a mixed request.
+    pub analogy_source: Option<String>,
     pub pulled: u32,
     pub reconsolidated: u32,
     /// Name from the scorer. `null` when none is attached.
@@ -136,7 +138,7 @@ mod pipeline;
 mod ranking;
 mod selection;
 pub use pipeline::recall_with;
-pub(crate) use pipeline::recall_with_interpretation;
+pub(crate) use pipeline::{recall_with_delivery, RecallDelivery};
 use ranking::rank_candidates;
 use selection::choose_trace_ids;
 
@@ -798,7 +800,7 @@ pub fn topic_relevance(query: &str, core: &str) -> f32 {
     }
 }
 
-fn topic_overlap(query: &str, core: &str) -> (usize, usize) {
+pub(crate) fn topic_overlap(query: &str, core: &str) -> (usize, usize) {
     let subject = core.split_once(" said:").map(|(s, _)| s.to_lowercase());
     let tokens = |text: &str| {
         crate::encode::scoring::token_set(text)

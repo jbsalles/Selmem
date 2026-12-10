@@ -52,7 +52,7 @@ fn no_self_cues_changes_top_episode_on_context_cued_route() {
     let office_id = m.live_with(office).trace_id.expect("office");
 
     let facets = [ContextFacet::new("company", "alone")];
-    let query = "Where did I work on the report?";
+    let query = "Where should I work on the report?";
 
     m.cut = OrganCut::full();
     let cued = m

@@ -1,5 +1,5 @@
 //! The contextual self is a view of lived traces, not a second biography.
-use super::{model::*, store::MemoryStore};
+use super::{model::*, profile::EntityProfile, store::MemoryStore};
 use crate::encode::{embed::Embedder, scoring::token_set};
 use crate::recall::{Narrator, PropositionLabel, PropositionScorer};
 use std::collections::{BTreeMap, BTreeSet};
@@ -391,6 +391,32 @@ impl SelfMemory {
 pub fn available(t: &MemoryTrace) -> bool {
     !t.suppressed && t.status != TraceStatus::Latent && t.access > 0.05
 }
+
+pub(crate) use action_effect::{contradicts_effect, observed_effect};
+
+pub(crate) struct BeliefReadout {
+    pub certainty: f32,
+    pub importance: f32,
+    pub foundations_missing: bool,
+    pub counterexamples: usize,
+}
+
+fn belief_readout(
+    store: &MemoryStore,
+    trace: &MemoryTrace,
+    profile: Option<&EntityProfile>,
+) -> Option<BeliefReadout> {
+    let p = &trace.personal;
+    if p.action_effect.is_some() {
+        return action_effect::readout(store, trace, profile);
+    }
+    Some(BeliefReadout {
+        certainty: p.certainty,
+        importance: p.importance,
+        foundations_missing: p.foundations_missing,
+        counterexamples: p.counter_ids.len(),
+    })
+}
 /// A supplied context is authoritative: prose overlap cannot override a mismatch.
 /// Without annotations, only distinctive tokens of the stored CONTEXT are used.
 pub fn context_matches(stored: &str, query: &str, explicit: Option<&str>) -> bool {
@@ -435,6 +461,13 @@ fn facet_matches(f: &ContextFacet, observed: &[ContextFacet]) -> bool {
         .any(|x| x.dimension == f.dimension && x.value == f.value)
 }
 
+pub(crate) fn facets_conflict(a: &[ContextFacet], b: &[ContextFacet]) -> bool {
+    a.iter().any(|left| {
+        b.iter()
+            .any(|right| left.dimension == right.dimension && left.value != right.value)
+    })
+}
+
 pub fn validate_context_facets(facets: &[ContextFacet]) -> Result<(), String> {
     if facets.len() > 8 || !facets.iter().all(ContextFacet::valid) {
         return Err("invalid context facets".into());
@@ -454,6 +487,19 @@ pub fn view_scoped<'a>(
     context: Option<&str>,
     observed: &[ContextFacet],
 ) -> Vec<&'a MemoryTrace> {
+    scoped_beliefs(store, query, context, observed, None)
+        .into_iter()
+        .map(|(trace, _)| trace)
+        .collect()
+}
+
+pub(crate) fn scoped_beliefs<'a>(
+    store: &'a MemoryStore,
+    query: &str,
+    context: Option<&str>,
+    observed: &[ContextFacet],
+    profile: Option<&EntityProfile>,
+) -> Vec<(&'a MemoryTrace, BeliefReadout)> {
     let mut xs: Vec<_> = store
         .traces
         .values()
@@ -468,8 +514,6 @@ pub fn view_scoped<'a>(
                 && (t.personal.scope_parent.is_none() || store.contextual_scope.enabled)
                 && !(t.personal.scope_parent.is_some()
                     && t.personal.scope_status == ScopeStatus::Conflicted)
-                && (t.personal.action_effect.is_none()
-                    || action_effect::present_foundations(store, &t.personal))
         })
         .filter(|t| context_matches(&t.personal.context, query, context))
         .filter(|t| {
@@ -478,21 +522,22 @@ pub fn view_scoped<'a>(
                 .iter()
                 .all(|f| facet_matches(f, observed))
         })
+        .filter_map(|t| belief_readout(store, t, profile).map(|readout| (t, readout)))
         .collect();
     let parents = xs
         .iter()
-        .filter(|t| {
+        .filter(|(t, _)| {
             store.contextual_scope.enabled && t.personal.scope_status == ScopeStatus::Conditional
         })
-        .filter_map(|t| t.personal.scope_parent.clone())
+        .filter_map(|(t, _)| t.personal.scope_parent.clone())
         .collect::<BTreeSet<_>>();
-    xs.retain(|t| !parents.contains(&t.id));
-    xs.sort_by(|a, b| {
+    xs.retain(|(t, _)| !parents.contains(&t.id));
+    xs.sort_by(|(a, first), (b, second)| {
         b.personal
             .scope_facets
             .len()
             .cmp(&a.personal.scope_facets.len())
-            .then(b.personal.importance.total_cmp(&a.personal.importance))
+            .then_with(|| second.importance.total_cmp(&first.importance))
             .then(a.id.cmp(&b.id))
     });
     xs.truncate(8);
@@ -751,6 +796,7 @@ use scope::differentiate;
 
 mod action_effect;
 mod consolidation;
+pub(crate) use consolidation::consolidate_at;
 pub use consolidation::{consolidate, consolidate_with_scorer};
 
 #[derive(Clone, Debug)]

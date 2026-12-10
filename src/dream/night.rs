@@ -123,7 +123,7 @@ pub fn dream_kind(
     kind: NightKind,
     scorer: &dyn crate::recall::PropositionScorer,
 ) -> DreamReport {
-    crate::core::self_model::consolidate_with_scorer(store, narrator, embedder, scorer);
+    crate::core::self_model::consolidate_at(store, narrator, embedder, scorer, Some(profile));
     let budget = evaluate_budget(store, profile);
     let previously_latent: std::collections::HashSet<String> = store
         .traces
@@ -132,7 +132,7 @@ pub fn dream_kind(
         .map(|t| t.id.clone())
         .collect();
 
-    singularite::apply_anchors(store);
+    singularite::age_anchors(store);
     let w = weather::run(store, profile);
     let (rewrite_diagnostics, pulled, merged, axioms) = if kind == NightKind::Deep {
         let _ = crate::dream::confab::run(store, profile);

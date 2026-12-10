@@ -169,19 +169,24 @@ pub fn behavior_weight(trace: &MemoryTrace) -> f32 {
 }
 
 pub fn access_value(trace: &MemoryTrace, profile: &EntityProfile) -> f32 {
-    let age_days = since_use_days(trace);
-    // Low salience at the gate → faster access decay. High salience holds.
-    // Survival slows the hazard: the first days forget, a survivor does not.
+    if trace.channel.verbatim() && trace.permanence >= 0.8 {
+        return 1.0;
+    }
+    let idle = since_use_days(trace);
+    let age_at_use = (survival_days(trace) - idle).max(0.0);
+    // Integrate the declining hazard over the idle interval. A small ongoing
+    // rate still lets unused survivors leave. Fidelity describes detail only.
+    let exposure = 0.30 * idle + 0.70 * 3.0 * (idle / (3.0 + age_at_use)).ln_1p();
     let forget = 0.45 + 1.55 * (1.0 - trace.salience_at_encode.clamp(0.0, 1.0));
     let lam = profile.decay_lambda
         * forget
         * (1.0 - 0.7 * trace.arousal)
         * (1.0 - trace.permanence)
         * (1.0 - 0.85 * trace.anchor)
-        * hazard_scale(trace);
-    let decay = (-lam * age_days).exp();
+        * trace.stake_kind.survival();
+    let decay = (-lam * exposure).exp();
     let rehearsal = 1.0 + profile.rehearsal_boost * (1.0 + trace.rehearsals as f32).ln();
-    (trace.fidelity * decay * rehearsal).clamp(0.0, 1.0)
+    (decay * rehearsal).clamp(0.0, 1.0)
 }
 
 pub fn refresh_access(trace: &mut MemoryTrace, profile: &EntityProfile) -> f32 {

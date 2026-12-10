@@ -18,7 +18,8 @@ use crate::encode::embed::{Embedder, HashEmbedder};
 use crate::encode::{self, EncodeDecision, EncodeInput};
 use crate::persist;
 use crate::recall::narrator::{Narrator, RuleNarrator};
-use crate::recall::{RecallBias, RecallWrite, RetrievalDump};
+use crate::recall::retrieve::RecallDelivery;
+use crate::recall::{RecallBias, RecallIntent, RecallWrite, RetrievalDump};
 
 #[path = "engine/ingest.rs"]
 mod ingest;
@@ -647,7 +648,16 @@ impl SelectiveMemory {
         bias: RecallBias,
         marked: &[String],
     ) -> (Vec<RecalledMemory>, RetrievalDump) {
-        self.remember_inner(query, write, bias, marked, true)
+        self.remember_inner(
+            query,
+            write,
+            bias,
+            marked,
+            RecallDelivery {
+                inline_interpretation: true,
+                ..RecallDelivery::default()
+            },
+        )
     }
 
     fn remember_inner(
@@ -656,11 +666,11 @@ impl SelectiveMemory {
         write: RecallWrite,
         bias: RecallBias,
         marked: &[String],
-        inline_interpretation: bool,
+        delivery: RecallDelivery<'_>,
     ) -> (Vec<RecalledMemory>, RetrievalDump) {
         let _clock = self.enter_clock();
         let scorer = self.scorer.take();
-        let out = crate::recall::retrieve::recall_with_interpretation(
+        let out = crate::recall::retrieve::recall_with_delivery(
             &mut self.store,
             &self.profile,
             self.narrator.as_ref(),
@@ -672,7 +682,7 @@ impl SelectiveMemory {
             bias,
             marked,
             scorer.as_deref().unwrap_or(&crate::recall::NullScorer),
-            inline_interpretation,
+            delivery,
         );
         self.scorer = scorer;
         if write == RecallWrite::Live {
@@ -777,8 +787,15 @@ impl SelectiveMemory {
     }
 
     pub fn speak(&mut self, user: &str) -> String {
-        self.speak_inner(user, true, RecallBias::Observed, &[], false)
-            .0
+        self.speak_inner(
+            user,
+            true,
+            RecallBias::Observed,
+            &[],
+            false,
+            Some(RecallIntent::from_query(user)),
+        )
+        .0
     }
 
     /// Probe path. Does not read or write the live thread, and does not write the book.
@@ -792,7 +809,7 @@ impl SelectiveMemory {
         bias: RecallBias,
         marked: &[String],
     ) -> (String, RetrievalDump) {
-        self.speak_inner(user, false, bias, marked, false)
+        self.speak_inner(user, false, bias, marked, false, None)
     }
 
     /// Isolated probe whose mouth sees living axioms only — no retrieved gists.
@@ -802,7 +819,7 @@ impl SelectiveMemory {
         bias: RecallBias,
         marked: &[String],
     ) -> (String, RetrievalDump) {
-        self.speak_inner(user, false, bias, marked, true)
+        self.speak_inner(user, false, bias, marked, true, None)
     }
 
     pub fn clear_talk(&mut self) {
@@ -949,7 +966,24 @@ impl SelectiveMemory {
         context: &str,
         facets: &[crate::ContextFacet],
     ) -> Result<MouthDraft, String> {
-        self.open_mouth_context_inner(user, context, facets, false)
+        self.open_mouth_in_context_with_intent(
+            user,
+            context,
+            facets,
+            RecallIntent::from_query(user),
+        )
+    }
+
+    /// Set reply intent for a caller-attested context. In creative modes an
+    /// optional `goal` facet names the desired effect of a source analogue.
+    pub fn open_mouth_in_context_with_intent(
+        &mut self,
+        user: &str,
+        context: &str,
+        facets: &[crate::ContextFacet],
+        intent: RecallIntent,
+    ) -> Result<MouthDraft, String> {
+        self.open_mouth_context_inner(user, context, facets, false, intent)
     }
     /// Opt-in top-down retrieval: native applicable self-view gists cue episodes.
     /// This is a distinct retrieval route, not the original lexical baseline.
@@ -959,7 +993,7 @@ impl SelectiveMemory {
         context: &str,
         facets: &[crate::ContextFacet],
     ) -> Result<MouthDraft, String> {
-        self.open_mouth_context_inner(user, context, facets, true)
+        self.open_mouth_context_inner(user, context, facets, true, RecallIntent::from_query(user))
     }
     fn open_mouth_context_inner(
         &mut self,
@@ -967,6 +1001,7 @@ impl SelectiveMemory {
         context: &str,
         facets: &[crate::ContextFacet],
         cued: bool,
+        intent: RecallIntent,
     ) -> Result<MouthDraft, String> {
         crate::core::self_model::validate_context_facets(facets)?;
         if context.trim().is_empty() || context.len() > 128 || context.chars().any(char::is_control)
@@ -976,26 +1011,60 @@ impl SelectiveMemory {
         self.query_context = Some(context.trim().to_string());
         self.query_self_cues = cued;
         self.query_scope = facets.to_vec();
-        Ok(self.open_mouth(user))
+        Ok(self.open_mouth_with_intent(user, intent))
     }
     pub fn open_mouth(&mut self, user: &str) -> MouthDraft {
-        self.open_mouth_inner(user, true, RecallBias::Observed, &[], false)
+        self.open_mouth_with_intent(user, RecallIntent::from_query(user))
+    }
+
+    pub fn open_mouth_with_intent(&mut self, user: &str, intent: RecallIntent) -> MouthDraft {
+        self.open_mouth_inner(user, true, RecallBias::Observed, &[], false, Some(intent))
     }
 
     /// Prepare a reply for an ordinary query without rehearsing recalled
     /// episodes or reading the live conversation. Cancel the draft after use.
     pub fn open_mouth_readonly(&mut self, user: &str) -> MouthDraft {
-        self.open_mouth_inner(user, false, RecallBias::Observed, &[], false)
+        self.open_mouth_inner(
+            user,
+            false,
+            RecallBias::Observed,
+            &[],
+            false,
+            Some(RecallIntent::from_query(user)),
+        )
     }
 
     pub fn close_mouth(&mut self, draft: &MouthDraft, reply: &str) {
         let _clock = self.enter_clock();
-        if draft.epoch != self.mouth_epoch {
+        if draft.epoch != self.mouth_epoch || !self.mouth_held {
             return;
         }
         self.mouth_held = false;
         if draft.hold {
             self.talk.record(&draft.user, reply);
+            if !reply.trim().is_empty() {
+                let context = draft.memory_reply().filtered_context();
+                let spoken = if draft.memory_context_options.format
+                    == crate::MemoryContextFormat::Legacy
+                    && !context.intent.is_some_and(RecallIntent::evidence_only)
+                {
+                    draft
+                        .dump
+                        .selected
+                        .first()
+                        .filter(|_| !draft.memories.is_empty())
+                        .map(String::as_str)
+                } else {
+                    context
+                        .episodes
+                        .first()
+                        .filter(|e| !e.truncated)
+                        .map(|e| e.trace_id.as_str())
+                };
+                if let Some(id) = spoken {
+                    self.note_delivered(id);
+                }
+            }
         }
     }
 
@@ -1014,8 +1083,9 @@ impl SelectiveMemory {
         bias: RecallBias,
         marked: &[String],
         axioms_only: bool,
+        intent: Option<RecallIntent>,
     ) -> (String, RetrievalDump) {
-        let draft = self.open_mouth_inner(user, hold, bias, marked, axioms_only);
+        let draft = self.open_mouth_inner(user, hold, bias, marked, axioms_only, intent);
         let failures_before = self.narrator.failure_log().failures;
         let reply = draft.reply(self.narrator.as_ref());
         if self.narrator.failure_log().failures > failures_before
@@ -1067,6 +1137,43 @@ impl SelectiveMemory {
 
     pub fn audit(&self, trace_id: &str) -> Option<&str> {
         self.store.archive_verbatim(trace_id)
+    }
+
+    fn note_delivered(&mut self, id: &str) {
+        use crate::core::model::{now_secs, EvidenceOrigin, MemoryOperation};
+        let now = now_secs();
+        let Some(trace) = self.store.traces.get_mut(id) else {
+            return;
+        };
+        if trace.suppressed || trace.status == crate::TraceStatus::Latent {
+            return;
+        }
+        let recent = trace
+            .operations
+            .iter()
+            .rev()
+            .find(|op| op.kind == "spaced-rehearsal")
+            .is_some_and(|op| now.saturating_sub(op.at) < 86_400);
+        if recent {
+            return;
+        }
+        trace.last_recalled_at = Some(now);
+        trace.operations.retain(|op| op.kind != "spaced-rehearsal");
+        trace.record_operation(MemoryOperation {
+            kind: "spaced-rehearsal".into(),
+            at: now,
+            source_trace_ids: Vec::new(),
+            source_axiom_ids: Vec::new(),
+            source_center: None,
+            before: String::new(),
+            after: String::new(),
+            confidence: trace.confidence,
+            origin: EvidenceOrigin::Reconstruction,
+        });
+        self.note_spoken(id);
+        if let Some(trace) = self.store.traces.get_mut(id) {
+            crate::encode::scoring::refresh_access(trace, &self.profile);
+        }
     }
 
     /// Spoken utility stamp. Live `speak` calls this on the selected hour.

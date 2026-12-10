@@ -1,7 +1,7 @@
 use selmem::{Channel, EncodeInput, EntityProfile, SelectiveMemory};
 
 #[test]
-fn old_world_fact_is_queryable_without_self_relevance_and_unrelated_facts_are_excluded() {
+fn retained_world_fact_is_queryable_without_self_relevance() {
     let mut memory = SelectiveMemory::new(EntityProfile::tender("facts")).detach_clock();
     for event in [
         "The appointment is Tuesday in room B.",
@@ -10,7 +10,7 @@ fn old_world_fact_is_queryable_without_self_relevance_and_unrelated_facts_are_ex
         let mut input = EncodeInput::new(event);
         input.channel = Channel::World;
         input.self_relevance = 0.0;
-        input.permanence = 0.0;
+        input.permanence = 0.9;
         assert!(memory.live_with(input).kept);
     }
     memory.advance_hours(24.0 * 400.0);

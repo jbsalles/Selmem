@@ -61,13 +61,19 @@ pub trait Narrator: Send + Sync {
                 && r.options.dispositions
                 && r.options.associations
                 && r.options.affect)
-                || !r.context.self_model.is_empty())
+                || !r.context.self_model.is_empty()
+                || r.options.separate_interpretation
+                || r.context
+                    .intent
+                    .is_some_and(super::RecallIntent::evidence_only))
         {
             let c = r.filtered_context();
             let memories: Vec<String> = c.episodes.iter().map(|e| e.narrative.clone()).collect();
             let axioms: Vec<String> = c.dispositions.iter().map(|a| a.statement.clone())
                 .chain(c.contextual_statements.iter().map(|s| s.statement.clone()))
-                .chain(c.self_model.iter().map(|s|format!("Tentative {} in {} (certainty {:.2}; foundations missing {}; counterexamples {}): {}",s.role,s.context,s.certainty,s.foundations_missing,s.counterexamples,s.statement))).collect();
+                .chain(c.self_model.iter().map(|s|format!("Tentative {} in {} (certainty {:.2}; foundations missing {}; counterexamples {}): {}",s.role,s.context,s.certainty,s.foundations_missing,s.counterexamples,s.statement)))
+                .chain(c.interpretation.iter().map(|i| format!("Tentative interpretation of {}: {}", i.trace_id, i.statement)))
+                .collect();
             return self.reply_disposed(
                 r.user,
                 &memories,

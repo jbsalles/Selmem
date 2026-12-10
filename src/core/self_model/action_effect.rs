@@ -1,6 +1,7 @@
 //! A co-recalled pair can propose an outcome expectation. Only attested,
 //! distinct action trials in the same scope count as evidence.
 use super::*;
+use crate::core::profile::EntityProfile;
 
 type Scope<'a> = (&'a str, &'a [ContextFacet], &'a str);
 
@@ -10,25 +11,132 @@ fn scope(trace: &MemoryTrace) -> Option<Scope<'_>> {
     Some((&personal.context, &personal.scope_facets, &effect.action))
 }
 
-fn observed_trial(trace: &MemoryTrace) -> bool {
-    trace.personal.action_effect.is_some() && trace.has_observed_excerpt() && observed_action(trace)
+pub(crate) fn observed_effect(trace: &MemoryTrace) -> Option<&ActionEffect> {
+    (trace.has_observed_excerpt() && observed_action(trace))
+        .then_some(trace.personal.action_effect.as_ref())
+        .flatten()
 }
 
-pub(super) fn present_foundations(store: &MemoryStore, personal: &SelfMemory) -> bool {
-    personal.support_ids.len() >= 2
-        && personal
-            .support_ids
-            .iter()
-            .all(|id| store.traces.get(id).is_some_and(observed_trial))
+fn still_accessible(trace: &MemoryTrace, profile: Option<&EntityProfile>) -> bool {
+    profile.map_or(true, |p| {
+        crate::encode::scoring::access_value(trace, p) > 0.05
+    })
+}
+
+#[derive(Default)]
+struct Foundations {
+    supports: usize,
+    counters: usize,
+    importance: f32,
+}
+
+impl Foundations {
+    fn sufficient(&self) -> bool {
+        self.supports >= 2 && self.supports > self.counters
+    }
+
+    fn certainty(&self) -> f32 {
+        if self.supports < 2 {
+            return 0.0;
+        }
+        (0.35 + 0.15 * (self.supports as f32 - 2.0 - self.counters as f32)).clamp(0.0, 0.95)
+    }
+}
+
+fn foundations(
+    store: &MemoryStore,
+    belief: &MemoryTrace,
+    profile: Option<&EntityProfile>,
+) -> Foundations {
+    let mut result = Foundations::default();
+    let Some(expected) = &belief.personal.action_effect else {
+        return result;
+    };
+    let mut used = BTreeSet::new();
+    for id in belief
+        .personal
+        .support_ids
+        .iter()
+        .chain(&belief.personal.counter_ids)
+    {
+        let Some(trial) = store.traces.get(id) else {
+            continue;
+        };
+        let Some(observed) = observed_effect(trial) else {
+            continue;
+        };
+        if scope(trial) != scope(belief)
+            || !still_accessible(trial, profile)
+            || !used.insert(root(trial))
+        {
+            continue;
+        }
+        if observed.outcome == expected.outcome {
+            result.supports += 1;
+            result.importance = result.importance.max(trial.self_relevance);
+        } else {
+            result.counters += 1;
+        }
+    }
+    result
+}
+
+pub(super) fn readout(
+    store: &MemoryStore,
+    belief: &MemoryTrace,
+    profile: Option<&EntityProfile>,
+) -> Option<BeliefReadout> {
+    if !still_accessible(belief, profile) {
+        return None;
+    }
+    let evidence = foundations(store, belief, profile);
+    evidence.sufficient().then_some(BeliefReadout {
+        certainty: evidence.certainty(),
+        importance: evidence.importance,
+        foundations_missing: evidence.supports < 2,
+        counterexamples: evidence.counters,
+    })
+}
+
+pub(crate) fn contradicts_effect(
+    store: &MemoryStore,
+    observation: &SelfMemory,
+    profile: &EntityProfile,
+) -> bool {
+    let Some(effect) = &observation.action_effect else {
+        return false;
+    };
+    let key = (
+        observation.context.as_str(),
+        observation.scope_facets.as_slice(),
+        effect.action.as_str(),
+    );
+    store.traces.values().any(|belief| {
+        belief.personal.role == SelfRole::Belief
+            && !belief.personal.retired
+            && available(belief)
+            && scope(belief) == Some(key)
+            && belief
+                .personal
+                .action_effect
+                .as_ref()
+                .is_some_and(|prior| prior.outcome != effect.outcome)
+            && readout(store, belief, Some(profile)).is_some()
+    })
 }
 
 pub(super) fn consolidate(
     store: &mut MemoryStore,
     episodes: &[MemoryTrace],
     embedder: &dyn Embedder,
+    profile: Option<&EntityProfile>,
 ) {
     let mut scopes: BTreeMap<Scope<'_>, BTreeMap<String, &MemoryTrace>> = BTreeMap::new();
-    for trace in episodes.iter().filter(|trace| observed_trial(trace)) {
+    let mut new_counters = BTreeSet::new();
+    for trace in episodes
+        .iter()
+        .filter(|trace| observed_effect(trace).is_some() && still_accessible(trace, profile))
+    {
         let key = scope(trace).expect("observed trial has an action effect");
         scopes
             .entry(key)
@@ -50,8 +158,17 @@ pub(super) fn consolidate(
             if !active.suppressed {
                 let id = active.id.clone();
                 let trace = store.traces.get_mut(&id).unwrap();
-                revise(&mut trace.personal, &id, &trials);
-                trace.confidence = trace.personal.certainty;
+                let (changed, contradicted) = revise(&mut trace.personal, &id, &trials);
+                if contradicted {
+                    new_counters.insert(id);
+                }
+                if changed {
+                    trace.last_recalled_at = Some(now_secs());
+                    trace.access = 1.0;
+                    if trace.status == TraceStatus::Latent {
+                        trace.status = TraceStatus::Cold;
+                    }
+                }
             }
             continue;
         }
@@ -127,13 +244,42 @@ pub(super) fn consolidate(
             support[0], statement, personal, embedder,
         ));
     }
+    let evaluations: Vec<_> = store
+        .traces
+        .values()
+        .filter(|t| {
+            t.personal.role == SelfRole::Belief
+                && t.personal.action_effect.is_some()
+                && !t.personal.retired
+                && !t.suppressed
+        })
+        .map(|t| (t.id.clone(), foundations(store, t, profile)))
+        .collect();
+    for (id, evidence) in evaluations {
+        let trace = store.traces.get_mut(&id).unwrap();
+        trace.personal.certainty = evidence.certainty();
+        trace.personal.importance = evidence.importance;
+        trace.personal.foundations_missing = evidence.supports < 2;
+        trace.confidence = trace.personal.certainty;
+        if new_counters.contains(&id)
+            && evidence.counters >= 2
+            && evidence.counters >= evidence.supports
+        {
+            trace.personal.retired = true;
+        }
+    }
 }
 
-fn revise(personal: &mut SelfMemory, belief_id: &str, trials: &BTreeMap<String, &MemoryTrace>) {
+fn revise(
+    personal: &mut SelfMemory,
+    belief_id: &str,
+    trials: &BTreeMap<String, &MemoryTrace>,
+) -> (bool, bool) {
     let Some(expected) = &personal.action_effect else {
-        return;
+        return (false, false);
     };
-    let mut delta: f32 = 0.0;
+    let mut changed = false;
+    let mut contradicted = false;
     for (key, trial) in trials {
         if !after_trace(trial, belief_id) || personal.consumed.contains(key) {
             continue;
@@ -142,16 +288,13 @@ fn revise(personal: &mut SelfMemory, belief_id: &str, trials: &BTreeMap<String, 
             continue;
         };
         personal.consumed.push(key.clone());
+        changed = true;
         if observed.outcome == expected.outcome {
             personal.support_ids.push(trial.id.clone());
-            delta += 0.15;
         } else {
             personal.counter_ids.push(trial.id.clone());
-            delta -= 0.15;
+            contradicted = true;
         }
     }
-    personal.certainty = (personal.certainty + delta.clamp(-0.15, 0.15)).clamp(0.0, 0.95);
-    if personal.certainty <= 0.05 && !personal.counter_ids.is_empty() {
-        personal.retired = true;
-    }
+    (changed, contradicted)
 }

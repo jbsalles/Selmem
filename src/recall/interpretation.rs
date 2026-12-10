@@ -284,10 +284,14 @@ pub fn factual_relation_matches(query: &str, core: &str) -> bool {
 /// Explicitly named observed subjects exclude other subjects. An unnamed
 /// design task may use an explicitly attributed analogy from either person.
 pub fn subject_matches(store: &MemoryStore, trace: &MemoryTrace, query: &str) -> bool {
-    subject_matcher(store, query)(trace)
+    subject_matcher(store, query, false)(trace)
 }
 
-pub(super) fn subject_matcher(store: &MemoryStore, query: &str) -> impl Fn(&MemoryTrace) -> bool {
+pub(super) fn subject_matcher(
+    store: &MemoryStore,
+    query: &str,
+    factual: bool,
+) -> impl Fn(&MemoryTrace) -> bool {
     let q = words(query);
     let contains = move |subject: &str| {
         let name = words(subject);
@@ -296,10 +300,21 @@ pub(super) fn subject_matcher(store: &MemoryStore, query: &str) -> impl Fn(&Memo
     let named = store
         .traces
         .values()
-        .filter_map(|t| crate::encode::core::reported_speech(&t.core))
+        .filter(|t| !t.suppressed && t.status != crate::TraceStatus::Latent)
+        .filter_map(|t| subject_claim(t, factual).and_then(crate::encode::core::reported_speech))
         .any(|(subject, _)| contains(subject));
     move |trace| {
         !named
-            || crate::encode::core::reported_speech(&trace.core).is_some_and(|(s, _)| contains(s))
+            || subject_claim(trace, factual)
+                .and_then(crate::encode::core::reported_speech)
+                .is_some_and(|(s, _)| contains(s))
+    }
+}
+
+fn subject_claim(trace: &MemoryTrace, factual: bool) -> Option<&str> {
+    if factual {
+        super::intent::evidence(trace)
+    } else {
+        Some(&trace.core)
     }
 }

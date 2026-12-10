@@ -194,11 +194,15 @@ by the existing observed-excerpt intake.
 A learned co-recall between two distinct results with the same scope, action
 and outcome can qualify a tentative expectation during sleep. The outcome
 must have a majority among fresh observations for that scope and action.
-Later, distinct outcome observations revise the expectation. Rehearsals can
-change its availability and the association weights. They supply no new
-evidence. The structured self view delivers the expected action and outcome
-only in an applicable scope with live foundations. Both persistence backends
-use the shared versioned self-memory codec.
+Later, distinct outcome observations revise the expectation. An attested
+counterexample to a visible expectation in the same scope can pass the
+admission gate at low salience. The self view recomputes certainty and
+counterexample counts from usable trials in that scope and requires at least
+two independent supports and a supporting majority. Trials below the current
+accessibility threshold lose their contribution even between nights. Latent,
+released and suppressed trials are also excluded. New trials can restore
+adequate foundations. Rehearsal affects accessibility and association weights.
+Both persistence backends use the shared versioned self-memory codec.
 
 The offline action-effect tests exercise the mechanism with simulated
 observations and a deterministic reader of the delivered packet.
