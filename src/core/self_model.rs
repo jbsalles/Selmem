@@ -392,7 +392,9 @@ pub fn available(t: &MemoryTrace) -> bool {
     !t.suppressed && t.status != TraceStatus::Latent && t.access > 0.05
 }
 
-pub(crate) use action_effect::{contradicts_effect, observed_effect};
+pub(crate) use action_effect::{
+    contradicts_effect, observed_effect, transfer_evidence, TransferEvidence,
+};
 
 pub(crate) struct BeliefReadout {
     pub certainty: f32,

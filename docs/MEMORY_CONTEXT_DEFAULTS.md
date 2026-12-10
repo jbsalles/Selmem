@@ -54,13 +54,28 @@ caller direct control when a request is ambiguous.
 | --- | --- |
 | `Factual` | Retained evidence with source, attribution, evidence kind and storage time. Complete passages are selected for the budget. Caller-attested facets exclude episodes with a known incompatible value. |
 | `Decision` | Lived accounts and the applicable self view, including expectations grounded in available observations. |
-| `Creative` | Source episodes and a relevant, tentative interpretation or analogy. |
+| `Creative` | Source episodes and a tentative analogy, with an optional second practice to compare or combine. |
 | `FactualCreative` | Factual evidence first. Recognizable requests have separate retrieval queries for the facts and proposal. A source analogue uses spare space and is marked `use: analogy`. |
 
 For creative use, the typed `goal` facet can match the outcome of an attested
 `ActionEffect` across settings. For example `recognition_at_multiple_distances`
 matches `recognition at multiple distances`. The source supplies its own
-constraints, action and observed effect. The proposed application is tentative.
+constraints, action and observed effect. SelMem ranks these analogies by the
+available observed outcomes for the same action and original scope. Repeated
+matching outcomes raise the score and other outcomes lower it. An expectation
+acquired through co-recall adds a small bonus while its foundations are
+available. Setting `memory_context_dispositions=false` removes that bonus for
+the comparison arm. For repeated cases the analogy reports the number of
+matching outcomes among the distinct available observation keys. The count
+describes the source scope and the proposed application stays tentative.
+
+Creative use keeps one source per attested action, outcome and scope, giving a
+different practice a chance to enter the same budget. A comparison links two
+complete sources through `trace_id` and `related_trace_id`. Both must remain
+available in the final packet for the comparison to be delivered. Mixed
+requests reserve their budget for facts first and can add one analogy with the
+remaining space.
+
 Creative use enables the separate interpretation field in structured delivery.
 Setting `memory_context_separate_interpretation=true` also enables it for
 decision requests. A complete, relevant interpretation must fit alongside the

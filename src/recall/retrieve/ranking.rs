@@ -225,7 +225,13 @@ pub(super) fn rank_candidates(
                     });
                 anchor = relevant.max(effect);
                 score = if anchor > 0.0 {
-                    (0.75 * relevant + 0.25 * base_score.clamp(0.0, 1.0)).max(0.9 * effect) * access
+                    let topical = 0.75 * relevant + 0.25 * base_score.clamp(0.0, 1.0);
+                    let weight = delivery
+                        .transfer_evidence
+                        .filter(|_| effect > 0.0)
+                        .and_then(|e| e.get(&trace_id))
+                        .map_or(1.0, |e| e.weight());
+                    topical.max(0.9 * effect) * weight * access
                 } else {
                     0.0
                 };

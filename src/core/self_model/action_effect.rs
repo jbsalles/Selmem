@@ -98,6 +98,78 @@ pub(super) fn readout(
     })
 }
 
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct TransferEvidence {
+    pub matching: usize,
+    pub trials: usize,
+    pub acquired: bool,
+}
+
+impl TransferEvidence {
+    pub(crate) fn weight(self) -> f32 {
+        let agreement = self.matching as f32 / self.trials as f32;
+        let repetition = 0.04 * self.matching.saturating_sub(1).min(3) as f32;
+        let learning = if self.acquired { 0.10 } else { 0.0 };
+        0.55 + 0.45 * agreement + repetition + learning
+    }
+}
+
+/// Compare independent results for each action in its original conditions.
+/// The acquired bonus requires a current belief grounded in lived trials.
+pub(crate) fn transfer_evidence(
+    store: &MemoryStore,
+    profile: &EntityProfile,
+    use_beliefs: bool,
+) -> BTreeMap<String, TransferEvidence> {
+    let mut groups: BTreeMap<Scope<'_>, Vec<&MemoryTrace>> = BTreeMap::new();
+    let mut acquired = BTreeSet::new();
+    for trace in store.traces.values() {
+        let Some(key) = scope(trace) else { continue };
+        if observed_effect(trace).is_some() && still_accessible(trace, Some(profile)) {
+            groups.entry(key).or_default().push(trace);
+        } else if use_beliefs
+            && trace.personal.role == SelfRole::Belief
+            && !trace.personal.retired
+            && available(trace)
+            && !matches!(
+                trace.personal.scope_status,
+                ScopeStatus::Candidate | ScopeStatus::Conflicted | ScopeStatus::Superseded
+            )
+            && readout(store, trace, Some(profile)).is_some()
+        {
+            let effect = trace.personal.action_effect.as_ref().unwrap();
+            acquired.insert((key, effect.outcome.as_str()));
+        }
+    }
+
+    let mut evidence = BTreeMap::new();
+    for (key, mut traces) in groups {
+        traces.sort_unstable_by(|a, b| a.id.cmp(&b.id));
+        let mut roots = BTreeSet::new();
+        let mut counts = BTreeMap::new();
+        for trace in &traces {
+            if roots.insert(root(trace)) {
+                let effect = trace.personal.action_effect.as_ref().unwrap();
+                *counts.entry(effect.outcome.as_str()).or_insert(0) += 1;
+            }
+        }
+        for trace in traces {
+            let effect = trace.personal.action_effect.as_ref().unwrap();
+            if let Some(&matching) = counts.get(effect.outcome.as_str()) {
+                evidence.insert(
+                    trace.id.clone(),
+                    TransferEvidence {
+                        matching,
+                        trials: roots.len(),
+                        acquired: acquired.contains(&(key, effect.outcome.as_str())),
+                    },
+                );
+            }
+        }
+    }
+    evidence
+}
+
 pub(crate) fn contradicts_effect(
     store: &MemoryStore,
     observation: &SelfMemory,

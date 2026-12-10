@@ -222,6 +222,7 @@ pub struct ContextStatement {
 #[derive(Clone, Debug)]
 pub struct MemoryInterpretation {
     pub trace_id: String,
+    pub related_trace_id: Option<String>,
     pub statement: String,
     pub confidence: f32,
 }
@@ -229,6 +230,13 @@ pub struct MemoryInterpretation {
 impl MemoryInterpretation {
     fn words(&self) -> usize {
         self.statement.split_whitespace().count()
+    }
+
+    pub(crate) fn sources(&self) -> String {
+        self.related_trace_id.as_ref().map_or_else(
+            || self.trace_id.clone(),
+            |related| format!("{} and {related}", self.trace_id),
+        )
     }
 }
 
@@ -615,10 +623,9 @@ impl MemoryContext {
             || c.interpretation.as_ref().is_some_and(|i| {
                 i.words() == 0
                     || i.words() > remaining.min(60)
-                    || !c
-                        .episodes
-                        .iter()
-                        .any(|e| e.trace_id == i.trace_id && !e.truncated)
+                    || std::iter::once(&i.trace_id)
+                        .chain(i.related_trace_id.iter())
+                        .any(|id| !c.episodes.iter().any(|e| &e.trace_id == id && !e.truncated))
             })
         {
             c.interpretation = None;
@@ -710,7 +717,8 @@ impl MemoryContext {
     }
     pub fn to_json(&self) -> String {
         let interpretation = self.interpretation.as_ref().map_or_else(String::new, |i| {
-            format!(",\"interpretation\":{{\"trace_id\":{},\"statement\":{},\"confidence\":{},\"status\":\"tentative\"}}",
+            let related = i.related_trace_id.as_deref().map_or_else(String::new, |id| format!(",\"related_trace_id\":{}", q(id)));
+            format!(",\"interpretation\":{{\"trace_id\":{},\"statement\":{},\"confidence\":{},\"status\":\"tentative\"{related}}}",
                 q(&i.trace_id), q(&i.statement), number(i.confidence))
         });
         let normative = self
@@ -759,11 +767,20 @@ pub(crate) fn select_interpretation<'a>(
     delivery: RecallDelivery<'_>,
     budget: usize,
 ) -> Option<MemoryInterpretation> {
+    struct Example<'a> {
+        trace_id: &'a str,
+        action: &'a str,
+        sentence: String,
+        confidence: f32,
+        relevance: f32,
+    }
+
     let query = delivery
         .mixed_queries
         .map_or(query, |(_, proposal)| proposal);
     let mut best = None;
     let mut best_score = 0.0;
+    let mut examples = Vec::new();
     for id in ids {
         let Some(t) = store.traces.get(id) else {
             continue;
@@ -776,8 +793,21 @@ pub(crate) fn select_interpretation<'a>(
         let candidate = if let Some(effect) =
             crate::core::self_model::observed_effect(t).filter(|_| fit > 0.0)
         {
-            (format!("In {}, {} was followed by {}. Explore whether that relationship can transfer under the new constraints.",
-                t.personal.context, effect.action, effect.outcome), t.semantic.confidence, 1.0 + fit)
+            let evidence = delivery.transfer_evidence.and_then(|e| e.get(id)).copied();
+            let sentence = transfer_example(t, effect, evidence);
+            let relevance = 1.0 + fit * evidence.map_or(1.0, |e| e.weight());
+            let confidence = t.semantic.confidence;
+            let statement = format!("{sentence} Explore whether that relationship can transfer under the new constraints.");
+            if delivery.intent == Some(RecallIntent::Creative) {
+                examples.push(Example {
+                    trace_id: id,
+                    action: &effect.action,
+                    sentence,
+                    confidence,
+                    relevance,
+                });
+            }
+            (statement, confidence, relevance)
         } else if let Some(stamp) = t.revised_interpretation() {
             let relevant = if query.is_empty() {
                 1.0
@@ -794,12 +824,68 @@ pub(crate) fn select_interpretation<'a>(
             best_score = relevance;
             best = Some(MemoryInterpretation {
                 trace_id: id.into(),
+                related_trace_id: None,
                 statement,
                 confidence,
             });
         }
     }
+    if let Some(selected) = best.as_mut() {
+        if let Some(primary) = examples
+            .iter()
+            .find(|source| source.trace_id == selected.trace_id)
+        {
+            let partner = examples
+                .iter()
+                .filter(|source| source.action != primary.action)
+                .filter_map(|source| {
+                    let statement = format!(
+                        "{} {} Consider combining compatible aspects under the new constraints.",
+                        primary.sentence, source.sentence
+                    );
+                    (statement.split_whitespace().count() <= budget).then_some((source, statement))
+                })
+                .max_by(|(a, _), (b, _)| {
+                    a.relevance
+                        .total_cmp(&b.relevance)
+                        .then_with(|| b.trace_id.cmp(a.trace_id))
+                });
+            if let Some((source, statement)) = partner {
+                selected.related_trace_id = Some(source.trace_id.into());
+                selected.statement = statement;
+                selected.confidence = primary.confidence.min(source.confidence);
+            }
+        }
+    }
     best
+}
+
+fn transfer_example(
+    trace: &crate::MemoryTrace,
+    effect: &crate::ActionEffect,
+    evidence: Option<crate::core::self_model::TransferEvidence>,
+) -> String {
+    let scope = trace
+        .personal
+        .scope_facets
+        .iter()
+        .map(|facet| format!("{}={}", facet.dimension, facet.value))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let conditions = if scope.is_empty() {
+        String::new()
+    } else {
+        format!(" ({scope})")
+    };
+    let trials = evidence
+        .filter(|e| e.trials > 1)
+        .map_or_else(String::new, |e| {
+            format!(" in {} of {} retained trials", e.matching, e.trials)
+        });
+    format!(
+        "In {}{conditions}, {} was followed by {}{trials}.",
+        trace.personal.context, effect.action, effect.outcome
+    )
 }
 
 pub struct MemoryReply<'a> {
@@ -900,7 +986,13 @@ impl MemoryReply<'_> {
             .map(|n| format!(",\"normative\":{}", n.to_json()))
             .unwrap_or_default();
         let interpretation = c.interpretation.as_ref().map_or_else(String::new, |i| {
-            format!(",\"interpretation_trace_id\":{}", q(&i.trace_id))
+            let related = i
+                .related_trace_id
+                .as_deref()
+                .map_or_else(String::new, |id| {
+                    format!(",\"interpretation_related_trace_id\":{}", q(id))
+                });
+            format!(",\"interpretation_trace_id\":{}{related}", q(&i.trace_id))
         });
         format!("{{\"version\":{},\"requested\":{},\"backend_supports_context\":{},\"structured_delivery_supported\":{},\"experience_contract_supported\":{},\"trace_ids\":{},\"axiom_ids\":{},\"association_count\":{},\"content_words\":{}{normative}{interpretation}}}",q(MEMORY_CONTEXT_VERSION),self.options.to_json(),supports,supports&&self.options.format==MemoryContextFormat::Structured,supports&&self.options.usage==MemoryUse::Experience,strings(&c.episodes.iter().map(|e|e.trace_id.clone()).collect::<Vec<_>>()),strings(&c.dispositions.iter().map(|a|a.axiom_id.clone()).collect::<Vec<_>>()),c.associations.len(),c.content_words)
     }

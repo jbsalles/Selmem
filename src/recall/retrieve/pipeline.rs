@@ -9,6 +9,8 @@ pub(crate) struct RecallDelivery<'a> {
     pub transfer_goal: Option<&'a str>,
     pub mixed_queries: Option<(&'a str, &'a str)>,
     pub observed_facets: &'a [crate::ContextFacet],
+    pub transfer_evidence:
+        Option<&'a std::collections::BTreeMap<String, crate::core::self_model::TransferEvidence>>,
 }
 
 pub fn recall_with(
@@ -68,7 +70,15 @@ pub(crate) fn recall_with_delivery(
     let mut ranked = rank_candidates(
         store, profile, embedder, main_query, mood, cut, bias, delivery,
     );
-    let mut chosen_ids = choose_trace_ids(&ranked, store, profile, main_query, bias, marked);
+    let mut chosen_ids = choose_trace_ids(
+        &ranked,
+        store,
+        profile,
+        main_query,
+        bias,
+        marked,
+        delivery.transfer_evidence.is_some(),
+    );
     let mut analogy_source = None;
     if delivery.intent == Some(RecallIntent::FactualCreative)
         && chosen_ids.len() < profile.max_recall
@@ -83,7 +93,12 @@ pub(crate) fn recall_with_delivery(
             RecallBias::Transfer,
             delivery,
         );
-        let transfer = select_transfer(&analogies, store, profile.max_recall);
+        let transfer = select_transfer(
+            &analogies,
+            store,
+            profile.max_recall,
+            delivery.transfer_evidence.is_some(),
+        );
         if let Some(id) = transfer.into_iter().find(|id| {
             !chosen_ids.contains(id)
                 && crate::recall::intent::effect_fit(

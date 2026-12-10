@@ -226,7 +226,12 @@ fn transfer_terms(text: &str) -> String {
 }
 
 /// Marginal relevance penalizes redundant content only among eligible traces.
-fn select_transfer(ranked: &[ScoredTrace], store: &MemoryStore, cap: usize) -> Vec<String> {
+fn select_transfer(
+    ranked: &[ScoredTrace],
+    store: &MemoryStore,
+    cap: usize,
+    diversify_effects: bool,
+) -> Vec<String> {
     use crate::encode::scoring::{event_content, lexical_similarity};
     let mut remaining: Vec<_> = ranked
         .iter()
@@ -256,12 +261,29 @@ fn select_transfer(ranked: &[ScoredTrace], store: &MemoryStore, cap: usize) -> V
         let (next, text, _) = remaining.swap_remove(index);
         chosen.push(next.trace_id.clone());
         if chosen.len() < cap {
+            if diversify_effects {
+                let source = &store.traces[&next.trace_id];
+                remaining.retain(|(candidate, _, _)| {
+                    !same_attested_mechanism(source, &store.traces[&candidate.trace_id])
+                });
+            }
             for (_, other, redundancy) in &mut remaining {
                 *redundancy = redundancy.max(lexical_similarity(other, text));
             }
         }
     }
     chosen
+}
+
+fn same_attested_mechanism(a: &crate::MemoryTrace, b: &crate::MemoryTrace) -> bool {
+    use crate::core::self_model::observed_effect;
+    observed_effect(a)
+        .zip(observed_effect(b))
+        .is_some_and(|(first, second)| {
+            first == second
+                && a.personal.context == b.personal.context
+                && a.personal.scope_facets == b.personal.scope_facets
+        })
 }
 
 /// Penalize repeated content from the same source without deleting evidence.

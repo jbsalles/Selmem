@@ -31,6 +31,14 @@ impl SelectiveMemory {
             .iter()
             .find(|f| f.dimension == "goal")
             .map(|f| f.value.as_str());
+        let _clock = self.enter_clock();
+        let transfer_evidence = (creative && options.episodes).then(|| {
+            crate::core::self_model::transfer_evidence(
+                &self.store,
+                &self.profile,
+                options.dispositions && self.cut.self_cues,
+            )
+        });
         let delivery = RecallDelivery {
             intent,
             inline_interpretation: !options.separate_interpretation,
@@ -41,8 +49,8 @@ impl SelectiveMemory {
                 None
             },
             observed_facets: &query_scope,
+            transfer_evidence: transfer_evidence.as_ref(),
         };
-        let _clock = self.enter_clock();
         self.mouth_held = true;
         if hold {
             self.talk.hear(user, None);
@@ -286,7 +294,7 @@ impl SelectiveMemory {
                 ) {
                     axioms.insert(
                         0,
-                        format!("Tentative transfer from {}: {}", i.trace_id, i.statement),
+                        format!("Tentative transfer from {}: {}", i.sources(), i.statement),
                     );
                 }
             }

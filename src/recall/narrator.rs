@@ -72,7 +72,7 @@ pub trait Narrator: Send + Sync {
             let axioms: Vec<String> = c.dispositions.iter().map(|a| a.statement.clone())
                 .chain(c.contextual_statements.iter().map(|s| s.statement.clone()))
                 .chain(c.self_model.iter().map(|s|format!("Tentative {} in {} (certainty {:.2}; foundations missing {}; counterexamples {}): {}",s.role,s.context,s.certainty,s.foundations_missing,s.counterexamples,s.statement)))
-                .chain(c.interpretation.iter().map(|i| format!("Tentative interpretation of {}: {}", i.trace_id, i.statement)))
+                .chain(c.interpretation.iter().map(|i| format!("Tentative interpretation of {}: {}", i.sources(), i.statement)))
                 .collect();
             return self.reply_disposed(
                 r.user,

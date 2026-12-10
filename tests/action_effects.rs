@@ -1,7 +1,8 @@
 use selmem::core::model::{Bearer, StakeKind};
 use selmem::{
-    ActionEffect, Attribution, ContextFacet, EncodeInput, EntityProfile, LexicalInterpreter,
-    SelectiveMemory, SelfMemory, SelfRole, SemanticInterpreter,
+    ActionEffect, Attribution, Channel, ContextFacet, EncodeInput, EntityProfile,
+    LexicalInterpreter, MemoryContext, MemoryContextOptions, RecallIntent, SelectiveMemory,
+    SelfMemory, SelfRole, SemanticInterpreter,
 };
 
 const STUDIO: &str = "workshop displays";
@@ -194,6 +195,173 @@ fn expired_trials_stop_supporting_a_belief_before_the_next_sleep() {
             .unwrap()
             .kept
     );
+}
+
+const APPROACHES: [(&str, &str, &str); 2] = [
+    ("screen workshop", "layering silhouettes", "low"),
+    ("sign workshop", "framing simple shapes", "day"),
+];
+const RECOGNITION: &str = "recognition at multiple distances";
+const POSTER_DATE: &str = "Nora installed the cobalt poster on 2026-03-21.";
+
+fn creative_trial(
+    book: &mut SelectiveMemory,
+    serial: usize,
+    approach: usize,
+    success: bool,
+) -> String {
+    let (context, action, light) = APPROACHES[approach];
+    let (reported, outcome) = if success {
+        (
+            "observers identified the figure from near and far",
+            RECOGNITION,
+        )
+    } else {
+        (
+            "observers identified the figure only from close up",
+            "recognition only at close range",
+        )
+    };
+    let text = format!("I tried {action} on specimen {serial} and {reported}.");
+    let observation = format!("specimen-{serial}");
+    let mut input = EncodeInput::observed(&text, &observation);
+    input.source = "visitor-study";
+    input.permanence = 0.95;
+    input.personal.scope_facets = vec![ContextFacet::new("lighting", light)];
+    book.record_action_outcome(input, context, ActionEffect::new(action, outcome), &text)
+        .unwrap()
+        .trace_id
+        .unwrap()
+}
+
+fn creative_history(rehearsed: usize) -> SelectiveMemory {
+    let mut profile = EntityProfile::new("Ada");
+    profile.encode_threshold = 0.0;
+    let mut book = SelectiveMemory::new(profile).detach_clock();
+    book.set_memory_context_options(MemoryContextOptions {
+        max_episodes: 2,
+        words: 180,
+        ..Default::default()
+    })
+    .unwrap();
+    let mut fact = EncodeInput::observed(POSTER_DATE, "poster-register");
+    fact.source = "gallery-bulletin";
+    fact.channel = Channel::World;
+    fact.permanence = 0.95;
+    assert!(book.live_with(fact).kept);
+    let cases: Vec<_> = (0..6)
+        .map(|id| creative_trial(&mut book, id, id / 3, true))
+        .collect();
+    paired_rehearsal(&mut book, &cases[rehearsed * 3], &cases[rehearsed * 3 + 1]);
+    book.sleep();
+    book
+}
+
+fn creative_context(book: &mut SelectiveMemory) -> MemoryContext {
+    book.clear_talk();
+    let draft = book
+        .open_mouth_in_context_with_intent(
+            "Propose an audible landmark for a bus station.",
+            "wayfinding",
+            &[ContextFacet::new(
+                "goal",
+                "recognition_at_multiple_distances",
+            )],
+            RecallIntent::Creative,
+        )
+        .unwrap();
+    let context = draft.memory_reply().filtered_context();
+    book.cancel_mouth(&draft);
+    context
+}
+
+fn first_approach(book: &SelectiveMemory, context: &MemoryContext) -> String {
+    let id = &context.interpretation.as_ref().unwrap().trace_id;
+    book.store.traces[id]
+        .personal
+        .action_effect
+        .as_ref()
+        .unwrap()
+        .action
+        .clone()
+}
+
+#[test]
+fn acquired_practices_change_which_analogy_leads_at_thirty_and_ninety_days() {
+    let mut books = [creative_history(0), creative_history(1)];
+    for (days, day) in [(30.0, 30), (60.0, 90)] {
+        for (index, book) in books.iter_mut().enumerate() {
+            book.advance_hours(24.0 * days);
+            book.sleep();
+            let packet = creative_context(book);
+            assert_eq!(
+                first_approach(book, &packet),
+                APPROACHES[index].1,
+                "day {day}"
+            );
+            assert_eq!(packet.episodes.len(), 2);
+            let reading = packet.interpretation.as_ref().unwrap();
+            let partner = reading.related_trace_id.as_ref().unwrap();
+            assert!(packet.episodes.iter().any(|e| &e.trace_id == partner));
+            assert!(reading.statement.contains("3 of 3 retained trials"));
+            assert!(reading.statement.contains(APPROACHES[1 - index].1));
+            assert!(packet
+                .filtered(&MemoryContextOptions {
+                    max_episodes: 1,
+                    separate_interpretation: true,
+                    ..Default::default()
+                })
+                .interpretation
+                .is_none());
+
+            let draft = book.open_mouth("When did Nora install the cobalt poster?");
+            let facts = draft.memory_reply().filtered_context();
+            assert_eq!(facts.intent, Some(RecallIntent::Factual));
+            assert!(facts.interpretation.is_none());
+            assert_eq!(facts.episodes[0].narrative, POSTER_DATE);
+            book.cancel_mouth(&draft);
+        }
+    }
+    for book in &mut books {
+        book.set_memory_context_options(MemoryContextOptions {
+            dispositions: false,
+            max_episodes: 2,
+            ..Default::default()
+        })
+        .unwrap();
+    }
+    let left = creative_context(&mut books[0]);
+    let right = creative_context(&mut books[1]);
+    assert_eq!(
+        first_approach(&books[0], &left),
+        first_approach(&books[1], &right)
+    );
+}
+
+#[test]
+fn counterexamples_reorder_creative_transfer_and_qualify_the_old_result() {
+    let mut book = creative_history(0);
+    let initial = creative_context(&mut book);
+    assert_eq!(first_approach(&book, &initial), APPROACHES[0].1);
+    let counters: Vec<_> = (6..9)
+        .map(|id| creative_trial(&mut book, id, 0, false))
+        .collect();
+    book.sleep();
+    let revised = creative_context(&mut book);
+    assert_eq!(first_approach(&book, &revised), APPROACHES[1].1);
+    assert!(revised
+        .interpretation
+        .unwrap()
+        .statement
+        .contains("3 of 6 retained trials"));
+
+    assert!(book.suppress(&counters[0]));
+    let visible = creative_context(&mut book);
+    assert!(visible
+        .interpretation
+        .unwrap()
+        .statement
+        .contains("3 of 5 retained trials"));
 }
 
 fn executed(

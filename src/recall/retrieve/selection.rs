@@ -8,6 +8,7 @@ pub(super) fn choose_trace_ids(
     query: &str,
     bias: RecallBias,
     marked: &[String],
+    diversify_effects: bool,
 ) -> Vec<String> {
     let eligible: Vec<String> = ranked
         .iter()
@@ -16,7 +17,7 @@ pub(super) fn choose_trace_ids(
         .collect();
 
     let chosen_ids = if bias == RecallBias::Transfer {
-        select_transfer(ranked, store, profile.max_recall)
+        select_transfer(ranked, store, profile.max_recall, diversify_effects)
     } else if bias != RecallBias::ForceMarked {
         let allowed = apply_bias(&eligible, store, bias, marked, eligible.len());
         select_diverse_for_query(ranked, &allowed, store, profile.max_recall, query)
