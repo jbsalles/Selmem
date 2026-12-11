@@ -53,8 +53,8 @@ caller direct control when a request is ambiguous.
 | `RecallIntent` | Delivered memory |
 | --- | --- |
 | `Factual` | Retained evidence with source, attribution, evidence kind and storage time. Complete passages are selected for the budget. Caller-attested facets exclude episodes with a known incompatible value. |
-| `Decision` | Lived accounts and the applicable self view, including expectations grounded in available observations. |
-| `Creative` | Source episodes and a tentative analogy, with an optional second practice to compare or combine. |
+| `Decision` | Lived accounts and the applicable self view, including revisable preferences grounded in observed choices. |
+| `Creative` | Source episodes and a tentative analogy. A second source can show a limit or a complementary practice. |
 | `FactualCreative` | Factual evidence first. Recognizable requests have separate retrieval queries for the facts and proposal. A source analogue uses spare space and is marked `use: analogy`. |
 
 For creative use, the typed `goal` facet can match the outcome of an attested
@@ -69,12 +69,34 @@ the comparison arm. For repeated cases the analogy reports the number of
 matching outcomes among the distinct available observation keys. The count
 describes the source scope and the proposed application stays tentative.
 
+During sleep, a grounded action expectation can acquire a contrasting trial.
+The linked trial must attest the same action and application, differ in one
+recorded condition, and report a different outcome. During creative recall,
+the host can pass a shared functional `need` facet such as
+`recognition_at_multiple_scales` to find a learned practice across domains.
+Record the same facet on the trials. The request can describe a new domain
+without naming the original action or outcome. An explicit `goal` still filters
+by effect. When a matching contrast is retained, SelMem favors it as the second
+source and suggests comparing a different approach under a known limiting
+condition. The paired observation supports a hypothesis about transfer.
+
+Use `record_action_choice` for an executed decision with a viable alternative.
+It stores the observed action and outcome plus the trade-off's `benefit`,
+`cost`, `alternative`, and whether the result justified the cost (`accepted`).
+Sleep learns a preference when at least two independent accepted choices in
+the same application and scope outnumber rejected choices in that direction
+and accepted choices in the opposite direction. A decision context can show
+the preference and supporting trace IDs. Creative recall can favor supporting
+examples in a matching scope. Recall rechecks the available trials, and sleep
+can revise the preference as new results arrive. `memory_context_dispositions=false`
+omits learned preferences and structural transfer cues for a comparison arm.
+
 Creative use keeps one source per attested action, outcome and scope, giving a
 different practice a chance to enter the same budget. A comparison links two
 complete sources through `trace_id` and `related_trace_id`. Both must remain
 available in the final packet for the comparison to be delivered. Mixed
-requests reserve their budget for facts first and can add one analogy with the
-remaining space.
+requests reserve their budget for facts first and can add an analogue and its
+contrast within the remaining space.
 
 Creative use enables the separate interpretation field in structured delivery.
 Setting `memory_context_separate_interpretation=true` also enables it for

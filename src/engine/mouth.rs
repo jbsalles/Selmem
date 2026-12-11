@@ -39,17 +39,33 @@ impl SelectiveMemory {
                 options.dispositions && self.cut.self_cues,
             )
         });
+        let mixed_queries = if intent == Some(RecallIntent::FactualCreative) {
+            crate::recall::intent::mixed_queries(user)
+        } else {
+            None
+        };
+        let practice = transfer_evidence
+            .as_ref()
+            .filter(|_| options.dispositions && self.cut.self_cues)
+            .map(|evidence| {
+                crate::core::self_model::practice::recall(
+                    &self.store,
+                    &self.profile,
+                    mixed_queries.map_or(user, |(_, proposal)| proposal),
+                    query_context.as_deref(),
+                    &query_scope,
+                    transfer_goal,
+                    evidence,
+                )
+            });
         let delivery = RecallDelivery {
             intent,
             inline_interpretation: !options.separate_interpretation,
             transfer_goal,
-            mixed_queries: if intent == Some(RecallIntent::FactualCreative) {
-                crate::recall::intent::mixed_queries(user)
-            } else {
-                None
-            },
+            mixed_queries,
             observed_facets: &query_scope,
             transfer_evidence: transfer_evidence.as_ref(),
+            practice: practice.as_ref(),
         };
         self.mouth_held = true;
         if hold {
@@ -246,7 +262,10 @@ impl SelectiveMemory {
                     self.clock.now(),
                     user,
                     delivery,
-                    dump.analogy_source.as_deref(),
+                    [
+                        dump.analogy_source.as_deref(),
+                        dump.analogy_boundary.as_deref(),
+                    ],
                 )
             } else {
                 crate::MemoryContext {
@@ -287,7 +306,11 @@ impl SelectiveMemory {
                 let remaining = options.words.saturating_sub(context.content_words);
                 if let Some(i) = crate::recall::memory_context::select_interpretation(
                     &self.store,
-                    context.episodes.iter().map(|e| e.trace_id.as_str()),
+                    context
+                        .episodes
+                        .iter()
+                        .filter(|e| !e.truncated)
+                        .map(|e| e.trace_id.as_str()),
                     user,
                     delivery,
                     remaining.min(60),

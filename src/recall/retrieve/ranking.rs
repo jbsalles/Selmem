@@ -81,10 +81,16 @@ pub(super) fn rank_candidates(
                 return None;
             }
             if factual
-                && crate::core::self_model::facets_conflict(
-                    &trace.personal.scope_facets,
-                    delivery.observed_facets,
-                )
+                && delivery
+                    .observed_facets
+                    .iter()
+                    .filter(|facet| facet.dimension != "need")
+                    .any(|facet| {
+                        crate::core::self_model::facets_conflict(
+                            &trace.personal.scope_facets,
+                            std::slice::from_ref(facet),
+                        )
+                    })
             {
                 return None;
             }
@@ -220,17 +226,15 @@ pub(super) fn rank_candidates(
                 let effect = delivery
                     .intent
                     .filter(|intent| intent.creative())
-                    .map_or(0.0, |_| {
-                        crate::recall::intent::effect_fit(trace, query, delivery.transfer_goal)
-                    });
+                    .map_or(0.0, |_| delivery.transfer_fit(trace, query));
                 anchor = relevant.max(effect);
                 score = if anchor > 0.0 {
                     let topical = 0.75 * relevant + 0.25 * base_score.clamp(0.0, 1.0);
-                    let weight = delivery
-                        .transfer_evidence
-                        .filter(|_| effect > 0.0)
-                        .and_then(|e| e.get(&trace_id))
-                        .map_or(1.0, |e| e.weight());
+                    let weight = if effect > 0.0 {
+                        delivery.transfer_weight(&trace_id)
+                    } else {
+                        1.0
+                    };
                     topical.max(0.9 * effect) * weight * access
                 } else {
                     0.0

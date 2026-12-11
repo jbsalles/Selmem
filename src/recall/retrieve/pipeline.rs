@@ -11,6 +11,41 @@ pub(crate) struct RecallDelivery<'a> {
     pub observed_facets: &'a [crate::ContextFacet],
     pub transfer_evidence:
         Option<&'a std::collections::BTreeMap<String, crate::core::self_model::TransferEvidence>>,
+    pub practice: Option<&'a crate::core::self_model::practice::PracticeRecall>,
+}
+
+impl<'a> RecallDelivery<'a> {
+    pub fn boundary(self, id: &str) -> Option<&'a str> {
+        self.practice?.boundaries.get(id).map(String::as_str)
+    }
+
+    pub fn transfer_fit(self, trace: &crate::MemoryTrace, query: &str) -> f32 {
+        if self.boundary(&trace.id).is_some() {
+            1.0
+        } else {
+            let fit = crate::recall::intent::effect_fit(trace, query, self.transfer_goal);
+            if self
+                .practice
+                .is_some_and(|p| p.functional_matches.contains(&trace.id))
+            {
+                fit.max(0.75)
+            } else {
+                fit
+            }
+        }
+    }
+
+    pub fn transfer_weight(self, id: &str) -> f32 {
+        let evidence = self
+            .transfer_evidence
+            .and_then(|e| e.get(id))
+            .map_or(1.0, |e| e.weight());
+        if self.practice.is_some_and(|p| p.preferences.contains(id)) {
+            evidence * 1.15
+        } else {
+            evidence
+        }
+    }
 }
 
 pub fn recall_with(
@@ -80,6 +115,21 @@ pub(crate) fn recall_with_delivery(
         delivery.transfer_evidence.is_some(),
     );
     let mut analogy_source = None;
+    let mut analogy_boundary = None;
+    if delivery.intent == Some(RecallIntent::Creative) && profile.max_recall >= 2 {
+        if let Some((index, boundary)) = chosen_ids.iter().enumerate().find_map(|(i, id)| {
+            let boundary = delivery.boundary(id)?;
+            (i + 1 < profile.max_recall).then_some((i, boundary))
+        }) {
+            let index = chosen_ids[..index]
+                .iter()
+                .filter(|id| id.as_str() != boundary)
+                .count();
+            chosen_ids.retain(|id| id != boundary);
+            chosen_ids.insert(index + 1, boundary.into());
+            chosen_ids.truncate(profile.max_recall);
+        }
+    }
     if delivery.intent == Some(RecallIntent::FactualCreative)
         && chosen_ids.len() < profile.max_recall
     {
@@ -101,20 +151,21 @@ pub(crate) fn recall_with_delivery(
         );
         if let Some(id) = transfer.into_iter().find(|id| {
             !chosen_ids.contains(id)
-                && crate::recall::intent::effect_fit(
-                    &store.traces[id],
-                    proposal_query,
-                    delivery.transfer_goal,
-                ) > 0.0
+                && delivery.transfer_fit(&store.traces[id], proposal_query) > 0.0
         }) {
-            ranked.retain(|candidate| candidate.trace_id != id);
-            ranked.extend(
-                analogies
-                    .into_iter()
-                    .filter(|candidate| candidate.trace_id == id),
-            );
+            let boundary = delivery.boundary(&id).filter(|boundary| {
+                chosen_ids.len() + 1 < profile.max_recall
+                    && !chosen_ids.iter().any(|id| id == boundary)
+            });
+            let analogue = |candidate: &ScoredTrace| {
+                candidate.trace_id == id || boundary == Some(candidate.trace_id.as_str())
+            };
+            ranked.retain(|candidate| !analogue(candidate));
+            ranked.extend(analogies.into_iter().filter(analogue));
             analogy_source = Some(id.clone());
+            analogy_boundary = boundary.map(str::to_owned);
             chosen_ids.push(id);
+            chosen_ids.extend(analogy_boundary.iter().cloned());
         }
     }
 
@@ -387,6 +438,7 @@ pub(crate) fn recall_with_delivery(
             candidates: ranked,
             selected: chosen_ids,
             analogy_source,
+            analogy_boundary,
             pulled: pulled_n,
             reconsolidated: recon_n,
             scorer: scorer.name().to_string(),

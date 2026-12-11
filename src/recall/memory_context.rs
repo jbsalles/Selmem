@@ -212,6 +212,7 @@ pub struct SelfPerspective {
     pub scope_parent: Option<String>,
     pub scope_facets: Vec<crate::ContextFacet>,
     pub action_effect: Option<crate::ActionEffect>,
+    pub support_trace_ids: Vec<String>,
     pub truncated: bool,
 }
 #[derive(Clone, Debug)]
@@ -274,7 +275,7 @@ impl MemoryContext {
             now,
             "",
             RecallDelivery::default(),
-            None,
+            [None; 2],
         )
     }
 
@@ -288,7 +289,7 @@ impl MemoryContext {
         now: u64,
         query: &str,
         delivery: RecallDelivery<'_>,
-        analogy_source: Option<&str>,
+        analogy_sources: [Option<&str>; 2],
     ) -> Self {
         let mut c = Self {
             intent: delivery.intent,
@@ -366,7 +367,7 @@ impl MemoryContext {
                         recorded_at: t.created_at,
                         kind: t.personal.evidence,
                         analogy: delivery.intent == Some(RecallIntent::Creative)
-                            || analogy_source == Some(id.as_str()),
+                            || analogy_sources.contains(&Some(id.as_str())),
                     }),
                 });
             }
@@ -524,6 +525,7 @@ impl MemoryContext {
                     scope_parent: t.personal.scope_parent.clone(),
                     scope_facets: t.personal.scope_facets.clone(),
                     action_effect: t.personal.action_effect.clone(),
+                    support_trace_ids: evidence.support_trace_ids,
                     truncated: false,
                 })
                 .collect();
@@ -545,7 +547,7 @@ impl MemoryContext {
         }
         c.self_model.truncate(4);
         for s in &mut c.self_model {
-            if s.action_effect.is_some()
+            if (s.action_effect.is_some() || !s.support_trace_ids.is_empty())
                 && s.context.split_whitespace().count() + s.statement.split_whitespace().count()
                     > remaining
             {
@@ -731,7 +733,11 @@ impl MemoryContext {
                 format!(",\"action_effect\":{{\"action\":{},\"expected_outcome\":{}}}",
                     q(&effect.action), q(&effect.outcome))
             });
-            format!("{{\"trace_id\":{},\"role\":{},\"context\":{},\"statement\":{},\"certainty\":{},\"importance\":{},\"foundations_missing\":{},\"counterexamples\":{},\"scope_status\":{},\"scope_parent\":{},\"scope_facets\":{},\"truncated\":{}{effect}}}",q(&s.trace_id),q(&s.role),q(&s.context),q(&s.statement),number(s.certainty),number(s.importance),s.foundations_missing,s.counterexamples,q(&s.scope_status),s.scope_parent.as_ref().map(|x|q(x)).unwrap_or_else(||"null".into()),strings(&s.scope_facets.iter().map(|f|format!("{}={}",f.dimension,f.value)).collect::<Vec<_>>()),s.truncated)
+            let support = if s.support_trace_ids.is_empty() { String::new() } else {
+                format!(",\"support_trace_ids\":{},\"support_trace_count\":{}",
+                    strings(&s.support_trace_ids[..s.support_trace_ids.len().min(8)]), s.support_trace_ids.len())
+            };
+            format!("{{\"trace_id\":{},\"role\":{},\"context\":{},\"statement\":{},\"certainty\":{},\"importance\":{},\"foundations_missing\":{},\"counterexamples\":{},\"scope_status\":{},\"scope_parent\":{},\"scope_facets\":{},\"truncated\":{}{effect}{support}}}",q(&s.trace_id),q(&s.role),q(&s.context),q(&s.statement),number(s.certainty),number(s.importance),s.foundations_missing,s.counterexamples,q(&s.scope_status),s.scope_parent.as_ref().map(|x|q(x)).unwrap_or_else(||"null".into()),strings(&s.scope_facets.iter().map(|f|format!("{}={}",f.dimension,f.value)).collect::<Vec<_>>()),s.truncated)
         }).collect::<Vec<_>>().join(",");
         let episodes = self.episodes.iter().map(|e| {
             let evidence = e.evidence.as_ref().map_or_else(String::new, |p| {
@@ -781,33 +787,67 @@ pub(crate) fn select_interpretation<'a>(
     let mut best = None;
     let mut best_score = 0.0;
     let mut examples = Vec::new();
-    for id in ids {
+    let ids: Vec<_> = ids.collect();
+    for &id in &ids {
         let Some(t) = store.traces.get(id) else {
             continue;
         };
         let fit = if delivery.intent.is_some_and(RecallIntent::creative) {
-            super::intent::effect_fit(t, query, delivery.transfer_goal)
+            delivery.transfer_fit(t, query)
         } else {
             0.0
         };
+        let mut related_trace_id = None;
         let candidate = if let Some(effect) =
             crate::core::self_model::observed_effect(t).filter(|_| fit > 0.0)
         {
             let evidence = delivery.transfer_evidence.and_then(|e| e.get(id)).copied();
             let sentence = transfer_example(t, effect, evidence);
-            let relevance = 1.0 + fit * evidence.map_or(1.0, |e| e.weight());
+            let relevance = 1.0 + fit * delivery.transfer_weight(id);
             let confidence = t.semantic.confidence;
-            let statement = format!("{sentence} Explore whether that relationship can transfer under the new constraints.");
-            if delivery.intent == Some(RecallIntent::Creative) {
-                examples.push(Example {
-                    trace_id: id,
-                    action: &effect.action,
-                    sentence,
-                    confidence,
+            if let Some(boundary_id) = delivery.boundary(id) {
+                if !ids.contains(&boundary_id) {
+                    continue;
+                }
+                let witness = &store.traces[boundary_id];
+                let Some(other_effect) = crate::core::self_model::observed_effect(witness) else {
+                    continue;
+                };
+                let Some(condition) = witness
+                    .personal
+                    .scope_facets
+                    .iter()
+                    .find(|facet| !t.personal.scope_facets.contains(facet))
+                else {
+                    continue;
+                };
+                let suggestion = if delivery.observed_facets.contains(condition) {
+                    "Compare a different approach under this condition."
+                } else {
+                    "Test this relationship under the new constraints."
+                };
+                related_trace_id = Some(boundary_id.into());
+                (
+                    format!(
+                        "{sentence} In one trial with {}={}, the observed result was {}. {suggestion}",
+                        condition.dimension, condition.value, other_effect.outcome
+                    ),
+                    confidence.min(witness.semantic.confidence),
                     relevance,
-                });
+                )
+            } else {
+                let statement = format!("{sentence} Explore whether that relationship can transfer under the new constraints.");
+                if delivery.intent == Some(RecallIntent::Creative) {
+                    examples.push(Example {
+                        trace_id: id,
+                        action: &effect.action,
+                        sentence,
+                        confidence,
+                        relevance,
+                    });
+                }
+                (statement, confidence, relevance)
             }
-            (statement, confidence, relevance)
         } else if let Some(stamp) = t.revised_interpretation() {
             let relevant = if query.is_empty() {
                 1.0
@@ -824,13 +864,16 @@ pub(crate) fn select_interpretation<'a>(
             best_score = relevance;
             best = Some(MemoryInterpretation {
                 trace_id: id.into(),
-                related_trace_id: None,
+                related_trace_id,
                 statement,
                 confidence,
             });
         }
     }
-    if let Some(selected) = best.as_mut() {
+    if let Some(selected) = best
+        .as_mut()
+        .filter(|selected| selected.related_trace_id.is_none())
+    {
         if let Some(primary) = examples
             .iter()
             .find(|source| source.trace_id == selected.trace_id)

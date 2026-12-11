@@ -1,8 +1,8 @@
 use selmem::core::model::{Bearer, StakeKind};
 use selmem::{
-    ActionEffect, Attribution, Channel, ContextFacet, EncodeInput, EntityProfile,
-    LexicalInterpreter, MemoryContext, MemoryContextOptions, RecallIntent, SelectiveMemory,
-    SelfMemory, SelfRole, SemanticInterpreter,
+    ActionChoice, ActionEffect, ActionLearning, Attribution, Channel, ContextFacet, EncodeInput,
+    EntityProfile, LexicalInterpreter, MemoryContext, MemoryContextOptions, RecallIntent,
+    SelectiveMemory, SelfMemory, SelfRole, SemanticInterpreter,
 };
 
 const STUDIO: &str = "workshop displays";
@@ -455,6 +455,381 @@ fn observed_feedback_drives_a_deterministic_actor_through_a_shared_tail() {
                 assert_eq!(picked.as_deref(), Some(expected));
             }
         }
+    }
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+const NEED: &str = "recognition_at_multiple_scales";
+const NOVEL_BRIEF: &str = "Propose an audible landmark for a bus station.";
+
+fn practice_scope(light: &str) -> Vec<ContextFacet> {
+    vec![
+        ContextFacet::new("lighting", light),
+        ContextFacet::new("need", NEED),
+    ]
+}
+
+fn read_practice(
+    book: &mut SelectiveMemory,
+    query: &str,
+    context: &str,
+    facets: &[ContextFacet],
+    intent: RecallIntent,
+) -> MemoryContext {
+    book.clear_talk();
+    let draft = book
+        .open_mouth_in_context_with_intent(query, context, facets, intent)
+        .unwrap();
+    let packet = draft.memory_reply().filtered_context();
+    book.cancel_mouth(&draft);
+    packet
+}
+
+fn principle_trial(
+    book: &mut SelectiveMemory,
+    serial: usize,
+    action: &str,
+    light: &str,
+    outcome: &str,
+) -> String {
+    let text = format!("On panel {serial} I tried {action} and witnessed {outcome}.");
+    let id = format!("panel-{serial}");
+    let mut input = EncodeInput::observed(&text, &id);
+    input.source = "panel-visitor-study";
+    input.permanence = 0.95;
+    input.personal.scope_facets = practice_scope(light);
+    book.record_action_outcome(input, STUDIO, ActionEffect::new(action, outcome), &text)
+        .unwrap()
+        .trace_id
+        .unwrap()
+}
+
+#[test]
+fn sleep_links_a_contrast_that_transfers_without_matching_the_outcome_label() {
+    let mut profile = EntityProfile::new("Ada");
+    profile.encode_threshold = 0.0;
+    let mut book = SelectiveMemory::new(profile).detach_clock();
+    let action = "layering silhouettes";
+    let a = principle_trial(&mut book, 1, action, "day", RECOGNITION);
+    let b = principle_trial(&mut book, 2, action, "day", RECOGNITION);
+    let limit = principle_trial(
+        &mut book,
+        3,
+        action,
+        "night",
+        "confusion between the two figures",
+    );
+    let complementary_action = "repeating a simple outline";
+    let c = principle_trial(
+        &mut book,
+        4,
+        complementary_action,
+        "day",
+        "reliable shape recognition",
+    );
+    let d = principle_trial(
+        &mut book,
+        5,
+        complementary_action,
+        "day",
+        "reliable shape recognition",
+    );
+    let mut fact = EncodeInput::observed(POSTER_DATE, "poster-register");
+    fact.source = "gallery-bulletin";
+    fact.channel = Channel::World;
+    fact.permanence = 0.95;
+    fact.personal.scope_facets = vec![ContextFacet::new("need", "poster_inventory")];
+    assert!(book.live_with(fact).kept);
+    let need = [ContextFacet::new("need", NEED)];
+    let creative = |book: &mut SelectiveMemory| {
+        read_practice(
+            book,
+            NOVEL_BRIEF,
+            "wayfinding",
+            &need,
+            RecallIntent::Creative,
+        )
+    };
+    assert!(creative(&mut book).interpretation.is_none());
+    paired_rehearsal(&mut book, &a, &b);
+    paired_rehearsal(&mut book, &c, &d);
+    book.sleep();
+    assert!(book
+        .store
+        .traces
+        .values()
+        .any(|t| matches!(&t.personal.action_learning,
+        ActionLearning::Boundaries(ids) if ids == &[limit.clone()])));
+
+    let options = MemoryContextOptions {
+        words: 128,
+        max_episodes: 2,
+        ..Default::default()
+    };
+    for (elapsed, day) in [(30.0, 30), (60.0, 90)] {
+        book.advance_hours(24.0 * elapsed);
+        book.sleep();
+        book.set_memory_context_options(options.clone()).unwrap();
+        let packet = creative(&mut book);
+        let principle = packet
+            .interpretation
+            .as_ref()
+            .unwrap_or_else(|| panic!("day {day}"));
+        assert!(principle.trace_id == a || principle.trace_id == b);
+        assert_eq!(principle.related_trace_id.as_deref(), Some(limit.as_str()));
+        assert!(principle.statement.contains(RECOGNITION));
+        assert!(principle.statement.contains("lighting=night"));
+        assert!(principle
+            .statement
+            .contains("confusion between the two figures"));
+        assert!(principle.statement.contains("Test this relationship"));
+        assert_eq!(packet.episodes.len(), 2);
+        assert!(packet.content_words <= options.words);
+        assert!(packet
+            .filtered(&MemoryContextOptions {
+                max_episodes: 1,
+                separate_interpretation: true,
+                ..options.clone()
+            })
+            .interpretation
+            .is_none());
+
+        book.set_memory_context_options(MemoryContextOptions {
+            dispositions: false,
+            ..options.clone()
+        })
+        .unwrap();
+        assert!(creative(&mut book).interpretation.is_none());
+        book.set_memory_context_options(options.clone()).unwrap();
+        let facts = read_practice(
+            &mut book,
+            "When did Nora install the cobalt poster?",
+            "wayfinding",
+            &need,
+            RecallIntent::Factual,
+        );
+        assert_eq!(facts.episodes[0].narrative, POSTER_DATE);
+        assert!(facts.interpretation.is_none() && facts.self_model.is_empty());
+    }
+
+    let at_limit = read_practice(
+        &mut book,
+        NOVEL_BRIEF,
+        "wayfinding",
+        &practice_scope("night"),
+        RecallIntent::Creative,
+    );
+    assert!(at_limit
+        .interpretation
+        .unwrap()
+        .statement
+        .contains("Compare a different approach"));
+    let incompatible_goal = [need[0].clone(), ContextFacet::new("goal", "reduced_glare")];
+    assert!(read_practice(
+        &mut book,
+        NOVEL_BRIEF,
+        "wayfinding",
+        &incompatible_goal,
+        RecallIntent::Creative
+    )
+    .interpretation
+    .is_none());
+
+    let mixed =
+        "When did Nora install the cobalt poster? Propose an audible landmark for a bus station.";
+    let limited = read_practice(
+        &mut book,
+        mixed,
+        "wayfinding",
+        &need,
+        RecallIntent::FactualCreative,
+    );
+    assert_eq!(limited.episodes[0].narrative, POSTER_DATE);
+    assert!(limited.interpretation.is_none());
+    book.set_memory_context_options(MemoryContextOptions {
+        max_episodes: 3,
+        ..options
+    })
+    .unwrap();
+    let full = read_practice(
+        &mut book,
+        mixed,
+        "wayfinding",
+        &need,
+        RecallIntent::FactualCreative,
+    );
+    assert_eq!(full.episodes[0].narrative, POSTER_DATE);
+    assert!(!full.episodes[0].evidence.as_ref().unwrap().analogy);
+    assert!(full.episodes[1..]
+        .iter()
+        .all(|e| e.evidence.as_ref().unwrap().analogy));
+    assert_eq!(
+        full.interpretation.unwrap().related_trace_id.as_deref(),
+        Some(limit.as_str())
+    );
+
+    assert!(book.suppress(&limit));
+    let remaining = creative(&mut book).interpretation.unwrap();
+    assert_ne!(remaining.related_trace_id.as_deref(), Some(limit.as_str()));
+    assert!(remaining.related_trace_id.is_some());
+    assert!(remaining.statement.contains(complementary_action));
+    assert!(!remaining.statement.contains("lighting=night"));
+}
+
+fn choose(
+    book: &mut SelectiveMemory,
+    serial: usize,
+    clarity_first: bool,
+    accepted: bool,
+) -> String {
+    let (benefit, cost, action, alternative, outcome) = if clarity_first {
+        (
+            "clarity",
+            "detail",
+            "outlining the emblem",
+            "engraving its textures",
+            "clear contours",
+        )
+    } else {
+        (
+            "detail",
+            "clarity",
+            "engraving its textures",
+            "outlining the emblem",
+            "richer surfaces",
+        )
+    };
+    let text =
+        format!("On plate {serial} I chose {action} over {alternative} and observed {outcome}.");
+    let id = format!("chosen-plate-{serial}");
+    let mut input = EncodeInput::observed(&text, &id);
+    input.source = "plate-experiment";
+    input.permanence = 0.95;
+    input.personal.scope_facets = practice_scope("day");
+    book.record_action_choice(
+        input,
+        STUDIO,
+        ActionEffect::new(action, outcome),
+        ActionChoice {
+            benefit: benefit.into(),
+            cost: cost.into(),
+            alternative: alternative.into(),
+            accepted,
+        },
+        &text,
+    )
+    .unwrap()
+    .trace_id
+    .unwrap()
+}
+
+#[test]
+fn accepted_tradeoffs_drive_scoped_choices_and_revision_in_both_vault_formats() {
+    let directory =
+        std::env::temp_dir().join(format!("selmem-action-preference-{}", std::process::id()));
+    let mut profile = EntityProfile::new("Ada");
+    profile.encode_threshold = 0.0;
+    std::fs::create_dir(&directory).unwrap();
+    let decision = |book: &mut SelectiveMemory, light| {
+        read_practice(
+            book,
+            "Choose a technique for the next plate.",
+            STUDIO,
+            &practice_scope(light),
+            RecallIntent::Decision,
+        )
+        .self_model
+        .into_iter()
+        .find(|belief| !belief.support_trace_ids.is_empty())
+    };
+    let creative = |book: &mut SelectiveMemory| {
+        read_practice(
+            book,
+            NOVEL_BRIEF,
+            "wayfinding",
+            &practice_scope("day"),
+            RecallIntent::Creative,
+        )
+    };
+    for (index, extension) in ["vault", "sqlite"].into_iter().enumerate() {
+        let path = directory.join(format!("choices.{extension}"));
+        let mut book = SelectiveMemory::open(&path, profile.clone())
+            .unwrap()
+            .detach_clock();
+        let start = index == 0;
+        let a = choose(&mut book, 1, start, true);
+        book.sleep();
+        assert!(decision(&mut book, "day").is_none());
+        let b = choose(&mut book, 2, start, true);
+        assert!(decision(&mut book, "day").is_none());
+        book.sleep();
+        book.save().unwrap();
+        drop(book);
+        let mut book = SelectiveMemory::open(&path, profile.clone())
+            .unwrap()
+            .detach_clock();
+        let preference = decision(&mut book, "day").unwrap();
+        assert_eq!(preference.support_trace_ids.len(), 2);
+        assert!(
+            preference.support_trace_ids.contains(&a) && preference.support_trace_ids.contains(&b)
+        );
+        assert!(preference.statement.contains(if start {
+            "clarity some priority over detail"
+        } else {
+            "detail some priority over clarity"
+        }));
+        assert!(decision(&mut book, "night").is_none());
+        let analogies = creative(&mut book);
+        assert_eq!(
+            first_approach(&book, &analogies),
+            if start {
+                "outlining the emblem"
+            } else {
+                "engraving its textures"
+            }
+        );
+        assert!(
+            matches!(&book.store.traces[&a].personal.action_learning, ActionLearning::Choice(choice)
+            if choice.accepted && choice.alternative == if start { "engraving its textures" } else { "outlining the emblem" })
+        );
+
+        for days in [30.0, 60.0] {
+            book.advance_hours(24.0 * days);
+            book.sleep();
+            assert_eq!(
+                decision(&mut book, "day").unwrap().statement,
+                preference.statement
+            );
+        }
+
+        choose(&mut book, 3, start, false);
+        choose(&mut book, 4, start, false);
+        assert!(decision(&mut book, "day").is_none());
+        for serial in 5..=7 {
+            choose(&mut book, serial, !start, true);
+        }
+        assert!(decision(&mut book, "day").is_none());
+        book.sleep();
+        let revised = decision(&mut book, "day").unwrap();
+        assert_eq!(preference.trace_id, revised.trace_id);
+        assert!(revised.statement.contains(if start {
+            "detail some priority over clarity"
+        } else {
+            "clarity some priority over detail"
+        }));
+        assert_eq!(revised.counterexamples, 2);
+        assert_eq!(revised.support_trace_ids.len(), 3);
+        let analogies = creative(&mut book);
+        assert_eq!(
+            first_approach(&book, &analogies),
+            if start {
+                "engraving its textures"
+            } else {
+                "outlining the emblem"
+            }
+        );
+        assert!(book.suppress(&revised.support_trace_ids[0]));
+        assert!(decision(&mut book, "day").is_none());
     }
     std::fs::remove_dir_all(directory).unwrap();
 }

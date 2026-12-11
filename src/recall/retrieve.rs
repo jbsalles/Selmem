@@ -70,6 +70,7 @@ pub struct RetrievalDump {
     pub selected: Vec<String>,
     /// Supplemental source for the creative part of a mixed request.
     pub analogy_source: Option<String>,
+    pub analogy_boundary: Option<String>,
     pub pulled: u32,
     pub reconsolidated: u32,
     /// Name from the scorer. `null` when none is attached.

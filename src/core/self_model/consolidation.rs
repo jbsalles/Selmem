@@ -52,7 +52,7 @@ pub(crate) fn consolidate_at(
         t.personal.role != SelfRole::Episode && (scope_enabled || t.personal.scope_parent.is_none())
     }) {
         let p = &mut t.personal;
-        if p.action_effect.is_some() {
+        if p.action_effect.is_some() || p.action_learning != ActionLearning::None {
             continue;
         }
         let missing = p.support_ids.iter().any(|id| !live.contains(id));
@@ -99,6 +99,7 @@ pub(crate) fn consolidate_at(
         t.confidence = p.certainty;
     }
     action_effect::consolidate(store, &episodes, embedder, profile);
+    practice::consolidate(store, &episodes, embedder, profile);
     differentiate(store, &episodes, embedder, scorer);
     let mut groups: BTreeMap<String, Vec<&MemoryTrace>> = BTreeMap::new();
     for e in &episodes {
@@ -131,6 +132,7 @@ pub(crate) fn consolidate_at(
                 !t.personal.retired
                     && t.personal.role != SelfRole::Episode
                     && t.personal.action_effect.is_none()
+                    && t.personal.action_learning == ActionLearning::None
                     && t.personal.context == context
             })
         {

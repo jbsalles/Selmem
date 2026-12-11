@@ -17,7 +17,7 @@ pub(crate) fn observed_effect(trace: &MemoryTrace) -> Option<&ActionEffect> {
         .flatten()
 }
 
-fn still_accessible(trace: &MemoryTrace, profile: Option<&EntityProfile>) -> bool {
+pub(super) fn still_accessible(trace: &MemoryTrace, profile: Option<&EntityProfile>) -> bool {
     profile.map_or(true, |p| {
         crate::encode::scoring::access_value(trace, p) > 0.05
     })
@@ -95,6 +95,7 @@ pub(super) fn readout(
         importance: evidence.importance,
         foundations_missing: evidence.supports < 2,
         counterexamples: evidence.counters,
+        support_trace_ids: Vec::new(),
     })
 }
 

@@ -572,6 +572,24 @@ impl SelectiveMemory {
         self.record_observed_excerpt(input, excerpt, false)
     }
 
+    /// Record an executed trade-off with a viable alternative and the observed
+    /// result. Benefit and cost are stable priority labels, such as `clarity`
+    /// and `detail`. `accepted` records whether the result justified that cost.
+    pub fn record_action_choice(
+        &mut self,
+        mut input: EncodeInput<'_>,
+        context: &str,
+        effect: crate::ActionEffect,
+        mut choice: crate::ActionChoice,
+        excerpt: &str,
+    ) -> Result<EncodeDecision, String> {
+        choice.benefit.make_ascii_lowercase();
+        choice.cost.make_ascii_lowercase();
+        choice.alternative = choice.alternative.trim().into();
+        input.personal.action_learning = crate::ActionLearning::Choice(choice);
+        self.record_action_outcome(input, context, effect, excerpt)
+    }
+
     fn record_observed_excerpt(
         &mut self,
         input: EncodeInput<'_>,
@@ -975,7 +993,8 @@ impl SelectiveMemory {
     }
 
     /// Set reply intent for a caller-attested context. In creative modes an
-    /// optional `goal` facet names the desired effect of a source analogue.
+    /// optional `goal` facet names a desired effect. A `need` facet can match
+    /// a functional constraint in a learned principle from another domain.
     pub fn open_mouth_in_context_with_intent(
         &mut self,
         user: &str,

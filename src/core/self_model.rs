@@ -125,13 +125,51 @@ impl ActionEffect {
     }
 
     fn valid(&self) -> bool {
-        [&self.action, &self.outcome].into_iter().all(|text| {
-            !text.trim().is_empty()
-                && text.len() <= 160
-                && text.split_whitespace().count() <= 12
-                && !text.chars().any(char::is_control)
-        })
+        Self::valid_text(&self.action) && Self::valid_text(&self.outcome)
     }
+
+    fn valid_text(text: &str) -> bool {
+        !text.trim().is_empty()
+            && text.len() <= 160
+            && text.split_whitespace().count() <= 12
+            && !text.chars().any(char::is_control)
+    }
+}
+
+/// A choice that was executed, its opportunity cost, and the host's
+/// assessment of whether the result justified that cost.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ActionChoice {
+    pub benefit: String,
+    pub cost: String,
+    pub alternative: String,
+    pub accepted: bool,
+}
+
+impl ActionChoice {
+    fn valid(&self, effect: &ActionEffect) -> bool {
+        valid_priorities(&self.benefit, &self.cost)
+            && ActionEffect::valid_text(&self.alternative)
+            && !self.alternative.trim().eq_ignore_ascii_case(&effect.action)
+    }
+}
+
+fn valid_priorities(benefit: &str, cost: &str) -> bool {
+    ContextFacet::new(benefit, cost).valid() && !benefit.eq_ignore_ascii_case(cost)
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum ActionLearning {
+    #[default]
+    None,
+    Choice(ActionChoice),
+    /// Direct contrasting trials linked during sleep, in different conditions.
+    Boundaries(Vec<String>),
+    /// A disposition revised from actual accepted and rejected choices.
+    Preference {
+        benefit: String,
+        cost: String,
+    },
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -159,6 +197,7 @@ pub struct SelfMemory {
     /// Stable trace-id checkpoint for recovery and future specialization.
     pub scope_epoch: Option<String>,
     pub action_effect: Option<ActionEffect>,
+    pub action_learning: ActionLearning,
 }
 impl SelfMemory {
     pub fn validate(&self) -> Result<(), String> {
@@ -223,12 +262,39 @@ impl SelfMemory {
                 return Err("invalid scoped action effect".into());
             }
         }
+        let valid_learning = match &self.action_learning {
+            ActionLearning::None => true,
+            ActionLearning::Choice(choice) => {
+                self.role == SelfRole::Episode
+                    && self
+                        .action_effect
+                        .as_ref()
+                        .is_some_and(|effect| choice.valid(effect))
+            }
+            ActionLearning::Boundaries(ids) => {
+                self.role == SelfRole::Belief
+                    && self.action_effect.is_some()
+                    && !ids.is_empty()
+                    && ids.iter().all(|id| !id.is_empty() && id.len() <= 128)
+            }
+            ActionLearning::Preference { benefit, cost } => {
+                self.role == SelfRole::Belief
+                    && self.evidence == SelfEvidence::Interpretation
+                    && self.action_effect.is_none()
+                    && valid_priorities(benefit, cost)
+            }
+        };
+        if !valid_learning {
+            return Err("invalid action learning record".into());
+        }
         Ok(())
     }
     /// Shared, versioned length-prefixed codec for file and SQLite containers.
     pub fn pack(&self) -> String {
         let mut fields = vec![
-            if self.action_effect.is_some() {
+            if self.action_learning != ActionLearning::None {
+                "5"
+            } else if self.action_effect.is_some() {
                 "4"
             } else {
                 "3"
@@ -267,9 +333,29 @@ impl SelfMemory {
             fields.push(f.dimension.clone());
             fields.push(f.value.clone());
         }
+        if self.action_learning != ActionLearning::None {
+            fields.push(self.action_effect.is_some().to_string());
+        }
         if let Some(effect) = &self.action_effect {
             fields.push(effect.action.clone());
             fields.push(effect.outcome.clone());
+        }
+        match &self.action_learning {
+            ActionLearning::None => {}
+            ActionLearning::Choice(choice) => fields.extend([
+                "choice".into(),
+                choice.benefit.clone(),
+                choice.cost.clone(),
+                choice.alternative.clone(),
+                choice.accepted.to_string(),
+            ]),
+            ActionLearning::Boundaries(ids) => {
+                fields.extend(["boundaries".into(), ids.len().to_string()]);
+                fields.extend(ids.iter().cloned());
+            }
+            ActionLearning::Preference { benefit, cost } => {
+                fields.extend(["preference".into(), benefit.clone(), cost.clone()]);
+            }
         }
         fields.iter().map(|s| format!("{}:{s}", s.len())).collect()
     }
@@ -292,7 +378,7 @@ impl SelfMemory {
             };
         }
         let version = field(&mut s)?;
-        if !matches!(version.as_str(), "1" | "2" | "3" | "4") {
+        if !matches!(version.as_str(), "1" | "2" | "3" | "4" | "5") {
             return Err("unsupported self-memory version".into());
         }
         let role = match field(&mut s)?.as_str() {
@@ -375,11 +461,36 @@ impl SelfMemory {
                     .push(ContextFacet::new(field(&mut s)?, field(&mut s)?));
             }
         }
-        if version == "4" {
+        if version == "4" || (version == "5" && value!()) {
             m.action_effect = Some(ActionEffect {
                 action: field(&mut s)?,
                 outcome: field(&mut s)?,
             });
+        }
+        if version == "5" {
+            m.action_learning = match field(&mut s)?.as_str() {
+                "choice" => ActionLearning::Choice(ActionChoice {
+                    benefit: field(&mut s)?,
+                    cost: field(&mut s)?,
+                    alternative: field(&mut s)?,
+                    accepted: value!(),
+                }),
+                "boundaries" => {
+                    let count: usize = value!();
+                    if count > 100_000 {
+                        return Err("oversized action boundary list".into());
+                    }
+                    let ids = (0..count)
+                        .map(|_| field(&mut s))
+                        .collect::<Result<_, _>>()?;
+                    ActionLearning::Boundaries(ids)
+                }
+                "preference" => ActionLearning::Preference {
+                    benefit: field(&mut s)?,
+                    cost: field(&mut s)?,
+                },
+                _ => return Err("invalid action learning kind".into()),
+            };
         }
         if !s.is_empty() {
             return Err("trailing self-memory data".into());
@@ -395,12 +506,14 @@ pub fn available(t: &MemoryTrace) -> bool {
 pub(crate) use action_effect::{
     contradicts_effect, observed_effect, transfer_evidence, TransferEvidence,
 };
+pub(crate) mod practice;
 
 pub(crate) struct BeliefReadout {
     pub certainty: f32,
     pub importance: f32,
     pub foundations_missing: bool,
     pub counterexamples: usize,
+    pub support_trace_ids: Vec<String>,
 }
 
 fn belief_readout(
@@ -412,11 +525,15 @@ fn belief_readout(
     if p.action_effect.is_some() {
         return action_effect::readout(store, trace, profile);
     }
+    if matches!(p.action_learning, ActionLearning::Preference { .. }) {
+        return practice::preference_readout(store, trace, profile);
+    }
     Some(BeliefReadout {
         certainty: p.certainty,
         importance: p.importance,
         foundations_missing: p.foundations_missing,
         counterexamples: p.counter_ids.len(),
+        support_trace_ids: Vec::new(),
     })
 }
 /// A supplied context is authoritative: prose overlap cannot override a mismatch.
@@ -575,7 +692,9 @@ pub fn appraise_scoped(
     };
     for t in view_scoped(store, event, context, facets)
         .into_iter()
-        .filter(|t| t.personal.action_effect.is_none())
+        .filter(|t| {
+            t.personal.action_effect.is_none() && t.personal.action_learning == ActionLearning::None
+        })
     {
         a.prior_ids.push(t.id.clone());
         a.continuity = a.continuity.max(t.personal.importance);
