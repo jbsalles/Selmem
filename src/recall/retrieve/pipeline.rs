@@ -12,6 +12,7 @@ pub(crate) struct RecallDelivery<'a> {
     pub transfer_evidence:
         Option<&'a std::collections::BTreeMap<String, crate::core::self_model::TransferEvidence>>,
     pub practice: Option<&'a crate::core::self_model::practice::PracticeRecall>,
+    pub creative_options: Option<&'a crate::MemoryContextOptions>,
 }
 
 impl<'a> RecallDelivery<'a> {
@@ -116,6 +117,7 @@ pub(crate) fn recall_with_delivery(
     );
     let mut analogy_source = None;
     let mut analogy_boundary = None;
+    let mut contrast = None;
     if delivery.intent == Some(RecallIntent::Creative) && profile.max_recall >= 2 {
         if let Some((index, boundary)) = chosen_ids.iter().enumerate().find_map(|(i, id)| {
             let boundary = delivery.boundary(id)?;
@@ -128,6 +130,7 @@ pub(crate) fn recall_with_delivery(
             chosen_ids.retain(|id| id != boundary);
             chosen_ids.insert(index + 1, boundary.into());
             chosen_ids.truncate(profile.max_recall);
+            contrast = Some(boundary);
         }
     }
     if delivery.intent == Some(RecallIntent::FactualCreative)
@@ -168,6 +171,25 @@ pub(crate) fn recall_with_delivery(
             chosen_ids.extend(analogy_boundary.iter().cloned());
         }
     }
+    let creative_pair = delivery.creative_options.and_then(|options| {
+        let protected = chosen_ids
+            .iter()
+            .rposition(|id| {
+                contrast == Some(id.as_str())
+                    || delivery.transfer_fit(&store.traces[id], main_query) > 0.0
+            })
+            .map_or(0, |i| i + 1);
+        super::selection::select_creative_pair(
+            store,
+            profile,
+            main_query,
+            narrator,
+            &ranked,
+            &mut chosen_ids,
+            protected,
+            options,
+        )
+    });
 
     // Freeze all cue content and weights before the first trace can write back.
     let before: Vec<_> = chosen_ids
@@ -439,6 +461,7 @@ pub(crate) fn recall_with_delivery(
             selected: chosen_ids,
             analogy_source,
             analogy_boundary,
+            creative_pair,
             pulled: pulled_n,
             reconsolidated: recon_n,
             scorer: scorer.name().to_string(),

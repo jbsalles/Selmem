@@ -25,6 +25,7 @@ The Van Gogh preparation pipeline and the reconstructed-memory audit add histori
 | Van Gogh at two viewing distances | Generate poster geometry, revise with image feedback and compare two Rust renderers in a recognition task | [Runner and results](vangogh-two-distances/README.md) |
 | Delacroix attribution replay | Hold a note fixed while changing its credited painter across four commissions | [Results and runner](VANGOGH_RECONSTRUCTED_RESULTS.md#matched-attribution-replay) |
 | Van Gogh memory transposition | Change rehearsal links in otherwise shared histories and track revised interpretations through 30 nights. The creative phase stopped at the acceptance gate. | [Audit and results](VANGOGH_TRANSPOSITION_RESULTS.md) |
+| Creative pairs | Swap one lived observation in matched histories with a relevance control, using three briefs at days 30 and 90. | [Replay and scoring protocol](CREATIVE_PAIRS.md) |
 | Brussels shipment state | Compare calendar preservation, source passage coverage and grounded decisions before and after the Wheatfield receipt | [100k layout pilot](vangogh-realistic/BRUSSELS-100K-V2.md), [4k and 100k shipment pilot](vangogh-realistic/BRUSSELS-100K-V3.md) |
 | LoCoMo strategy | Conversation-derived strategy, design and factual probes | [Strategy protocol](../docs/LOCOMO_STRATEGY.md) |
 

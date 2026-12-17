@@ -69,8 +69,8 @@ pub mod util;
 
 mod engine;
 pub use core::self_model::{
-    ActionChoice, ActionEffect, ActionLearning, Appraisal, ContextFacet, ScopeStatus, SelfEvidence, SelfMemory, SelfPolicy,
-    SelfRole,
+    ActionChoice, ActionEffect, ActionLearning, Appraisal, ContextFacet, ScopeStatus, SelfEvidence,
+    SelfMemory, SelfPolicy, SelfRole,
 };
 
 pub use config::Config;
@@ -103,9 +103,9 @@ pub use engine::SelectiveMemory;
 pub use net::api;
 pub use recall::stance::{charged_mood, is_charged, isolated_stance, query_hits_episode};
 pub use recall::{
-    FailurePolicy, HttpNarrator, HttpScorer, LlmCallLog, Narrator, NullScorer, PropositionLabel,
-    PropositionScorer, RecallBias, RecallIntent, RecallWrite, RetrievalDump, RuleNarrator,
-    SpeakOnlyHttp,
+    CreativePairDecision, FailurePolicy, HttpNarrator, HttpScorer, LlmCallLog, Narrator,
+    NullScorer, PropositionLabel, PropositionScorer, RecallBias, RecallIntent, RecallWrite,
+    RetrievalDump, RuleNarrator, SpeakOnlyHttp,
 };
 pub use HttpNarrator as LLMNarrator;
 

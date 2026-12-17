@@ -36,6 +36,8 @@ pub struct MemoryContextOptions {
     pub affect: bool,
     /// Deliver one complete revised interpretation separately from episode prose.
     pub separate_interpretation: bool,
+    /// Explore a lived episode alongside a relevant episode during creative recall.
+    pub creative_pairs: bool,
     pub words: usize,
 }
 impl Default for MemoryContextOptions {
@@ -52,6 +54,7 @@ impl Default for MemoryContextOptions {
             associations: true,
             affect: true,
             separate_interpretation: false,
+            creative_pairs: true,
             words: 600,
         }
     }
@@ -133,6 +136,7 @@ impl MemoryContextOptions {
             associations: flag(c, "memory_context_associations", "true")?,
             affect: flag(c, "memory_context_affect", "true")?,
             separate_interpretation: flag(c, "memory_context_separate_interpretation", "false")?,
+            creative_pairs: flag(c, "memory_context_creative_pairs", "true")?,
             words: c
                 .resolve_or(None, "memory_context_words", "600")
                 .parse()
@@ -147,7 +151,7 @@ impl MemoryContextOptions {
         } else {
             ""
         };
-        format!("{{\"format\":{},\"usage\":{},\"episodes\":{},\"dispositions\":{},\"associations\":{},\"affect\":{},\"word_budget\":{},\"token_budget\":{},\"max_episodes\":{},\"episode_words\":{}{interpretation}}}",q(match self.format{MemoryContextFormat::Legacy=>"legacy",MemoryContextFormat::Structured=>"structured"}),q(match self.usage{MemoryUse::Legacy=>"legacy",MemoryUse::Neutral=>"neutral",MemoryUse::Experience=>"experience"}),self.episodes,self.dispositions,self.associations,self.affect,self.words,self.token_budget.map(|n|n.to_string()).unwrap_or_else(||"null".into()),self.max_episodes,self.episode_words)
+        format!("{{\"format\":{},\"usage\":{},\"episodes\":{},\"dispositions\":{},\"associations\":{},\"affect\":{},\"creative_pairs\":{},\"word_budget\":{},\"token_budget\":{},\"max_episodes\":{},\"episode_words\":{}{interpretation}}}",q(match self.format{MemoryContextFormat::Legacy=>"legacy",MemoryContextFormat::Structured=>"structured"}),q(match self.usage{MemoryUse::Legacy=>"legacy",MemoryUse::Neutral=>"neutral",MemoryUse::Experience=>"experience"}),self.episodes,self.dispositions,self.associations,self.affect,self.creative_pairs,self.words,self.token_budget.map(|n|n.to_string()).unwrap_or_else(||"null".into()),self.max_episodes,self.episode_words)
     }
 }
 #[derive(Clone, Debug)]
@@ -249,6 +253,7 @@ pub struct MemoryContext {
     pub agent_name: Option<String>,
     pub episodes: Vec<MemoryEpisode>,
     pub interpretation: Option<MemoryInterpretation>,
+    pub creative_pair: Option<[String; 2]>,
     pub dispositions: Vec<AcquiredDisposition>,
     pub contextual_statements: Vec<ContextStatement>,
     pub associations: Vec<ActiveAssociation>,
@@ -276,6 +281,7 @@ impl MemoryContext {
             "",
             RecallDelivery::default(),
             [None; 2],
+            None,
         )
     }
 
@@ -290,9 +296,11 @@ impl MemoryContext {
         query: &str,
         delivery: RecallDelivery<'_>,
         analogy_sources: [Option<&str>; 2],
+        creative_pair: Option<&[String; 2]>,
     ) -> Self {
         let mut c = Self {
             intent: delivery.intent,
+            creative_pair: creative_pair.cloned(),
             ..Self::default()
         };
         let evidence_only = delivery.intent.is_some_and(RecallIntent::evidence_only);
@@ -470,6 +478,7 @@ impl MemoryContext {
                 .map_or(0, MemoryInterpretation::words);
         }
         c.content_words = o.words.min(64000) - remaining;
+        c.retain_creative_pair(o);
         c.enforce_tokens(o);
         c
     }
@@ -640,8 +649,26 @@ impl MemoryContext {
             c.affect = None;
         }
         c.content_words = o.words.min(64000) - remaining;
+        c.retain_creative_pair(o);
         c.enforce_tokens(o);
         c
+    }
+    fn retain_creative_pair(&mut self, o: &MemoryContextOptions) {
+        if !o.creative_pairs
+            || o.format != MemoryContextFormat::Structured
+            || self.intent != Some(RecallIntent::Creative)
+            || self.creative_pair.as_ref().is_some_and(|ids| {
+                ids[0] == ids[1]
+                    || ids.iter().any(|id| {
+                        !self
+                            .episodes
+                            .iter()
+                            .any(|e| &e.trace_id == id && !e.truncated && e.evidence.is_some())
+                    })
+            })
+        {
+            self.creative_pair = None;
+        }
     }
     fn enforce_tokens(&mut self, o: &MemoryContextOptions) {
         let Some(budget) = o.token_budget else {
@@ -664,6 +691,7 @@ impl MemoryContext {
                 continue;
             }
             if self.episodes.pop().is_some() {
+                self.retain_creative_pair(o);
                 self.recount();
                 continue;
             }
@@ -762,7 +790,10 @@ impl MemoryContext {
             })
             .collect::<Vec<_>>()
             .join(",");
-        format!("{{\"self_model\":[{self_model}],\"version\":{},\"episodes\":[{}],\"dispositions\":[{}],\"contextual_statements\":[{}],\"associations\":[{}],\"affect\":{},\"content_words\":{}{normative}{interpretation}}}",q(MEMORY_CONTEXT_VERSION),episodes,dispositions,statements,associations,mood_json(self.affect.as_ref()),self.content_words)
+        let pair = self.creative_pair.as_ref().map_or_else(String::new, |ids| {
+            format!(",\"creative_pair\":{}", strings(ids))
+        });
+        format!("{{\"self_model\":[{self_model}],\"version\":{},\"episodes\":[{}],\"dispositions\":[{}],\"contextual_statements\":[{}],\"associations\":[{}],\"affect\":{},\"content_words\":{}{normative}{interpretation}{pair}}}",q(MEMORY_CONTEXT_VERSION),episodes,dispositions,statements,associations,mood_json(self.affect.as_ref()),self.content_words)
     }
 }
 
@@ -985,7 +1016,7 @@ impl MemoryReply<'_> {
         };
         let intent = match self.context.intent {
             Some(RecallIntent::Factual) => "\nAnswer from retained evidence. Preserve wording where exactness matters, source, dates, attribution, and uncertainty. A recorded report is a report. A record timestamp is when it was stored. Say what the evidence leaves unresolved.",
-            Some(RecallIntent::Creative) => "\nUse the retained episodes as sources of inspiration. Transfer a useful relationship between a constraint, an action and an effect. Label the proposed application as a new idea and preserve attribution to the source experience.",
+            Some(RecallIntent::Creative) => "\nUse the retained episodes as sources of inspiration. Transfer a useful relationship between a constraint, an action and an effect. When creative_pair names two episodes, try to build a single feasible action whose design uses a specific detail from each. Use the combination if it helps solve the brief. Label the proposed application as a new idea and preserve attribution to each source experience.",
             Some(RecallIntent::FactualCreative) => "\nGive the supported facts with their source, date and attribution, then give the creative proposal as a hypothesis. Sources marked analogy are for the proposal. A record timestamp is when the evidence was stored.",
             _ => "",
         };
@@ -1037,7 +1068,10 @@ impl MemoryReply<'_> {
                 });
             format!(",\"interpretation_trace_id\":{}{related}", q(&i.trace_id))
         });
-        format!("{{\"version\":{},\"requested\":{},\"backend_supports_context\":{},\"structured_delivery_supported\":{},\"experience_contract_supported\":{},\"trace_ids\":{},\"axiom_ids\":{},\"association_count\":{},\"content_words\":{}{normative}{interpretation}}}",q(MEMORY_CONTEXT_VERSION),self.options.to_json(),supports,supports&&self.options.format==MemoryContextFormat::Structured,supports&&self.options.usage==MemoryUse::Experience,strings(&c.episodes.iter().map(|e|e.trace_id.clone()).collect::<Vec<_>>()),strings(&c.dispositions.iter().map(|a|a.axiom_id.clone()).collect::<Vec<_>>()),c.associations.len(),c.content_words)
+        let pair = c.creative_pair.as_ref().map_or_else(String::new, |ids| {
+            format!(",\"creative_pair\":{}", strings(ids))
+        });
+        format!("{{\"version\":{},\"requested\":{},\"backend_supports_context\":{},\"structured_delivery_supported\":{},\"experience_contract_supported\":{},\"trace_ids\":{},\"axiom_ids\":{},\"association_count\":{},\"content_words\":{}{normative}{interpretation}{pair}}}",q(MEMORY_CONTEXT_VERSION),self.options.to_json(),supports,supports&&self.options.format==MemoryContextFormat::Structured,supports&&self.options.usage==MemoryUse::Experience,strings(&c.episodes.iter().map(|e|e.trace_id.clone()).collect::<Vec<_>>()),strings(&c.dispositions.iter().map(|a|a.axiom_id.clone()).collect::<Vec<_>>()),c.associations.len(),c.content_words)
     }
 }
 fn q(s: &str) -> String {

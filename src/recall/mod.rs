@@ -22,7 +22,9 @@ pub use retrieve::{
     ScoredTrace,
 };
 pub use score::{HttpScorer, NullScorer, PropositionLabel, PropositionScorer};
+pub(crate) mod creative;
 mod dependency;
 pub(crate) mod intent;
+pub use creative::CreativePairDecision;
 pub use intent::RecallIntent;
 pub mod interpretation;

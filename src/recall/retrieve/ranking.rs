@@ -219,10 +219,19 @@ pub(super) fn rank_candidates(
             }
             if bias == RecallBias::Transfer {
                 let content = crate::encode::scoring::event_content;
-                let relevant =
+                let mut relevant =
                     topic_relevance(&transfer_query, &transfer_terms(content(&trace.core))).max(
                         topic_relevance(&transfer_query, &transfer_terms(content(&trace.gist))),
                     );
+                if delivery.intent.is_some_and(crate::RecallIntent::creative) {
+                    if let Some(interpretation) = trace.revised_interpretation() {
+                        let match_score = topic_relevance(
+                            &transfer_query,
+                            &transfer_terms(&interpretation.statement),
+                        );
+                        relevant = relevant.max(match_score * interpretation.confidence);
+                    }
+                }
                 let effect = delivery
                     .intent
                     .filter(|intent| intent.creative())

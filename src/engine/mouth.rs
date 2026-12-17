@@ -66,6 +66,11 @@ impl SelectiveMemory {
             observed_facets: &query_scope,
             transfer_evidence: transfer_evidence.as_ref(),
             practice: practice.as_ref(),
+            creative_options: (intent == Some(RecallIntent::Creative)
+                && options.format == crate::MemoryContextFormat::Structured
+                && options.episodes
+                && options.creative_pairs)
+                .then_some(&options),
         };
         self.mouth_held = true;
         if hold {
@@ -266,6 +271,7 @@ impl SelectiveMemory {
                         dump.analogy_source.as_deref(),
                         dump.analogy_boundary.as_deref(),
                     ],
+                    dump.creative_pair.as_ref(),
                 )
             } else {
                 crate::MemoryContext {

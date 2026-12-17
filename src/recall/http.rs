@@ -214,6 +214,28 @@ impl Narrator for HttpNarrator {
     fn supports_memory_context(&self) -> bool {
         true
     }
+    fn review_creative_pairs(
+        &self,
+        brief: &str,
+        primary: &str,
+        candidates: &[&str],
+    ) -> Option<crate::CreativePairDecision> {
+        use super::creative::{parse_review, review_memory, REVIEW_PROMPT};
+        use crate::util::json::{obj, text};
+        let user = obj([
+            ("brief", text(brief)),
+            ("memory", review_memory(primary, candidates)),
+        ])
+        .encode();
+        let result = self
+            .chat_capped(REVIEW_PROMPT, &user, 448, true)
+            .and_then(|reply| parse_review(&reply))
+            .and_then(|review| review.index(primary, candidates).map(|_| review));
+        match result {
+            Ok(review) => Some(review),
+            Err(error) => (!self.note_fail(&error)).then_some(crate::CreativePairDecision::Decline),
+        }
+    }
     fn reply_with_context(&self, r: &crate::MemoryReply<'_>) -> String {
         *self.choice_audit.lock().unwrap_or_else(|e| e.into_inner()) = None;
         if r.options.format == crate::MemoryContextFormat::Legacy
@@ -593,8 +615,8 @@ fn api_error(raw: &str) -> Option<String> {
         .or_else(|| Some(raw.chars().take(200).collect()))
 }
 
-/// LLM only writes the spoken answer. Reconstruction stays on the rules
-/// so a bifurcation run does not spend a call per trace.
+/// The LLM writes replies and can compare a bounded creative shortlist.
+/// Reconstruction stays on the rules and uses no call per trace.
 pub struct SpeakOnlyHttp {
     pub http: HttpNarrator,
     rules: RuleNarrator,
@@ -632,6 +654,14 @@ impl Narrator for SpeakOnlyHttp {
     }
     fn supports_memory_context(&self) -> bool {
         true
+    }
+    fn review_creative_pairs(
+        &self,
+        brief: &str,
+        primary: &str,
+        candidates: &[&str],
+    ) -> Option<crate::CreativePairDecision> {
+        self.http.review_creative_pairs(brief, primary, candidates)
     }
     fn reply_with_context(&self, r: &crate::MemoryReply<'_>) -> String {
         self.http.reply_with_context(r)

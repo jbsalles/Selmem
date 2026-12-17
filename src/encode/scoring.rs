@@ -28,7 +28,7 @@ pub fn lexical_similarity(a: &str, b: &str) -> f32 {
     token_similarity(&token_set(a), &token_set(b))
 }
 
-fn token_similarity(sa: &[String], sb: &[String]) -> f32 {
+pub(crate) fn token_similarity(sa: &[String], sb: &[String]) -> f32 {
     if sa.is_empty() || sb.is_empty() {
         return 0.0;
     }

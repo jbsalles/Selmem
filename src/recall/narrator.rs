@@ -55,6 +55,16 @@ pub trait Narrator: Send + Sync {
     fn supports_memory_context(&self) -> bool {
         false
     }
+    /// Compare complete candidate episodes against the same primary episode.
+    /// A backend without a reviewer lets recall use its local ranking.
+    fn review_creative_pairs(
+        &self,
+        _brief: &str,
+        _primary: &str,
+        _candidates: &[&str],
+    ) -> Option<crate::CreativePairDecision> {
+        None
+    }
     fn reply_with_context(&self, r: &crate::MemoryReply<'_>) -> String {
         if r.options.format == crate::MemoryContextFormat::Structured
             && (!(r.options.episodes

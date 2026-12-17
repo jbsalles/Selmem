@@ -54,7 +54,7 @@ caller direct control when a request is ambiguous.
 | --- | --- |
 | `Factual` | Retained evidence with source, attribution, evidence kind and storage time. Complete passages are selected for the budget. Caller-attested facets exclude episodes with a known incompatible value. |
 | `Decision` | Lived accounts and the applicable self view, including revisable preferences grounded in observed choices. |
-| `Creative` | Source episodes and a tentative analogy. A second source can show a limit or a complementary practice. |
+| `Creative` | Source episodes and a tentative analogy. A second source can show a limit, a complementary practice, or a distant lived detail that can shape a new idea. |
 | `FactualCreative` | Factual evidence first. Recognizable requests have separate retrieval queries for the facts and proposal. A source analogue uses spare space and is marked `use: analogy`. |
 
 For creative use, the typed `goal` facet can match the outcome of an attested
@@ -102,6 +102,24 @@ Creative use enables the separate interpretation field in structured delivery.
 Setting `memory_context_separate_interpretation=true` also enables it for
 decision requests. A complete, relevant interpretation must fit alongside the
 source episode. The serialized token cap can drop the interpretation first.
+
+A stored revision can help its source enter creative recall even when the
+episode's original wording shares little with the request. Structured creative
+recall can also include a `creative_pair` of complete source IDs. The second
+source comes from a shortlist of up to four accessible observations with
+distinct provenance. Salience and lexical distance give unusual episodes a
+chance to enter. The local selector favors an attested action and effect or an
+explicit method in the retained passage. When multiple candidates fit the
+memory caps, a compatible HTTP narrator can compare them in one added call.
+The review can decline all candidates. An accepted choice includes a real
+phrase from each episode and two proposed actions that differ depending on
+the second detail. Only the selected sources enter the reply context.
+When the request supplies few retrieval cues, two lived
+observations can provide material for exploration. The response can use a
+specific detail from each to propose one feasible application. Each episode's
+evidence and the new application retain separate attribution. The pair takes
+space within the existing episode and word budget. Set
+`memory_context_creative_pairs=false` for an episode-relevance control.
 
 Options are supplied at runtime. Both normal speak and the daemon use the same
 packet frozen by `open_mouth`. The low-level `remember_with` API still exposes
