@@ -123,7 +123,7 @@ fn main() {
         eprintln!("auth: Authorization: Bearer requis (sauf /health et /)");
     }
     eprintln!("UI  http://{bind}/");
-    eprintln!("POST /turn /live /remember /sleep /speak /talk/clear   GET /who /lineage /mood /talk /health");
+    eprintln!("POST /turn /live /experience /remember /sleep /speak /talk/clear   GET /who /lineage /mood /talk /health");
 
     for stream in listener.incoming() {
         match stream {
@@ -309,10 +309,6 @@ fn dispatch_unlocked(
         body: "{\"error\":\"memory busy\"}".into(),
     };
     if api::is_mouth(method, path) {
-        let text = match api::mouth_user(path, body) {
-            Ok(t) => t,
-            Err(res) => return Ok(res),
-        };
         let (draft, narrator, failures_before) = {
             let mut slot = mem
                 .lock()
@@ -338,7 +334,10 @@ fn dispatch_unlocked(
             }
             let narrator = g.narrator_arc();
             let failures_before = narrator.failure_log().failures;
-            let draft = g.open_mouth(&text);
+            let draft = match api::open_mouth_request(g, path, body, public_demo) {
+                Ok(draft) => draft,
+                Err(response) => return Ok(response),
+            };
             (draft, narrator, failures_before)
         };
         let reply = draft.reply(narrator.as_ref());
@@ -444,6 +443,7 @@ fn write_http_extra(
         204 => "No Content",
         400 => "Bad Request",
         401 => "Unauthorized",
+        409 => "Conflict",
         404 => "Not Found",
         _ => "Error",
     };

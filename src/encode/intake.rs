@@ -2,6 +2,12 @@
 
 use crate::core::model::{Attribution, Channel};
 
+#[derive(Clone, Copy)]
+pub(crate) struct ObservedExcerpt<'a> {
+    pub text: &'a str,
+    pub host_action: bool,
+}
+
 /// One hour offered to the gate. Defaults are a neutral Selfhood event.
 pub struct EncodeInput<'a> {
     pub personal: crate::SelfMemory,

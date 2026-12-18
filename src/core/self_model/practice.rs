@@ -91,6 +91,69 @@ fn observed_choice<'a>(
     (still_accessible(trace, profile) && choice.valid(effect)).then_some(choice)
 }
 
+/// Evaluate an independently observed trade-off against the earlier preference
+/// in the same scope. Contested preferences can still flag contrary evidence
+/// for retention while absent from response generation.
+pub(crate) fn appraise_choice(
+    store: &MemoryStore,
+    profile: &EntityProfile,
+    observation: &SelfMemory,
+    appraisal: &mut Appraisal,
+) {
+    let ActionLearning::Choice(choice) = &observation.action_learning else {
+        return;
+    };
+    if !store.self_policy.selection
+        || observation.evidence != SelfEvidence::Observation
+        || observation.role != SelfRole::Episode
+    {
+        return;
+    }
+    let mut priors: Vec<_> = store
+        .traces
+        .values()
+        .filter(|trace| {
+            trace.source == "self-consolidation"
+                && trace.personal.role == SelfRole::Belief
+                && !trace.personal.retired
+                && available(trace)
+                && still_accessible(trace, Some(profile))
+                && trace.personal.context == observation.context
+                && trace.personal.scope_facets == observation.scope_facets
+        })
+        .collect();
+    priors.sort_unstable_by(|a, b| a.id.cmp(&b.id));
+    for prior in priors {
+        let ActionLearning::Preference { benefit, cost } = &prior.personal.action_learning else {
+            continue;
+        };
+        let follows = choice.benefit == *benefit && choice.cost == *cost;
+        let opposes = choice.benefit == *cost && choice.cost == *benefit;
+        if !(follows || (opposes && choice.accepted)) {
+            continue;
+        }
+        let live_roots: BTreeSet<_> = prior
+            .personal
+            .support_ids
+            .iter()
+            .filter_map(|id| store.traces.get(id))
+            .filter(|t| observed_choice(t, Some(profile)).is_some())
+            .map(root)
+            .collect();
+        if live_roots.len() < 2 {
+            continue;
+        }
+        appraisal.prior_ids.push(prior.id.clone());
+        if follows && choice.accepted {
+            appraisal.supports.push(prior.id.clone());
+            appraisal.continuity = appraisal.continuity.max(prior.personal.importance);
+        } else {
+            appraisal.contradicts.push(prior.id.clone());
+            appraisal.revision = appraisal.revision.max(0.8);
+        }
+    }
+}
+
 pub(super) fn consolidate(
     store: &mut MemoryStore,
     episodes: &[MemoryTrace],
@@ -212,11 +275,22 @@ pub(super) fn consolidate(
             trace.personal = personal;
             trace.confidence = trace.personal.certainty;
             if trace.gist != statement {
-                trace.gist = statement;
+                let before = std::mem::replace(&mut trace.gist, statement);
                 trace.core = trace.gist.clone();
                 trace.embedding = embedder.embed(&trace.gist);
                 trace.semantic.claim = trace.gist.clone();
                 trace.interpretation.statement = trace.gist.clone();
+                trace.record_operation(MemoryOperation {
+                    kind: "revise-preference".into(),
+                    at: now_secs(),
+                    source_trace_ids: trace.personal.support_ids.clone(),
+                    source_axiom_ids: Vec::new(),
+                    source_center: None,
+                    before,
+                    after: trace.gist.clone(),
+                    confidence: trace.confidence,
+                    origin: EvidenceOrigin::Reconstruction,
+                });
             }
             trace.semantic.confidence = trace.confidence;
             trace.interpretation.confidence = trace.confidence;

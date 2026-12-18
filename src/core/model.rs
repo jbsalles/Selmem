@@ -565,6 +565,7 @@ pub struct MemoryTrace {
 }
 
 pub(crate) const OBSERVED_EXCERPT_OPERATION: &str = "observed-excerpt";
+pub(crate) const HOST_ACTION_OPERATION: &str = "host-action-outcome";
 pub(crate) const DATED_CORE_OPERATION: &str = "dated-core";
 
 impl MemoryTrace {
@@ -585,6 +586,14 @@ impl MemoryTrace {
         self.operations
             .iter()
             .any(|op| op.kind == OBSERVED_EXCERPT_OPERATION)
+    }
+
+    pub(crate) fn has_host_action_outcome(&self) -> bool {
+        self.operations.iter().any(|op| {
+            op.kind == HOST_ACTION_OPERATION
+                && op.origin == EvidenceOrigin::Event
+                && op.source_trace_ids == [self.id.as_str()]
+        })
     }
 
     pub fn record_operation(&mut self, op: MemoryOperation) {

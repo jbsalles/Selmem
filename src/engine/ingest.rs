@@ -9,7 +9,7 @@ impl SelectiveMemory {
         &mut self,
         mut input: EncodeInput<'_>,
         hold: bool,
-        observed_excerpt: Option<&str>,
+        observed_excerpt: Option<encode::intake::ObservedExcerpt<'_>>,
     ) -> EncodeDecision {
         if let Err(reason) = input.personal.validate() {
             return EncodeDecision {
@@ -87,7 +87,11 @@ impl SelectiveMemory {
             encode::interpret(&mut input, &self.mood, &axioms, self.narrator.as_ref());
         }
         let event_owned = input.event.to_string();
-        let proposed = encode::propose_split(&event_owned, self.narrator.as_ref());
+        let proposed = if observed_excerpt.is_none() {
+            encode::propose_split(&event_owned, self.narrator.as_ref())
+        } else {
+            None
+        };
         let parts = encode::split_event(&event_owned, proposed.as_deref());
         if parts.len() > 1 && input.semantics.is_some() && input.part_semantics.is_none() {
             if let Some(interpreter) = &self.semantic_interpreter {
@@ -214,16 +218,33 @@ impl SelectiveMemory {
                 ObservationUpdate::None => (),
             }
         }
+        let interpretation_cue = observed_excerpt.and_then(|_| {
+            crate::recall::interpretation::consolidated::cue_for_observation(
+                &self.store,
+                &self.profile,
+                &input,
+            )
+            .map(|trace| trace.id.clone())
+        });
         if input.channel == crate::Channel::Selfhood
             && input.personal.role == crate::SelfRole::Episode
         {
-            input.personal.appraisal = crate::core::self_model::appraise_scoped(
+            let mut appraisal = crate::core::self_model::appraise_scoped(
                 &self.store,
                 input.event,
                 input.schema.as_deref(),
                 &input.personal.scope_facets,
                 self.scorer.as_deref().unwrap_or(&crate::recall::NullScorer),
             );
+            if observed_excerpt.is_some_and(|passage| passage.host_action) {
+                crate::core::self_model::practice::appraise_choice(
+                    &self.store,
+                    &self.profile,
+                    &input.personal,
+                    &mut appraisal,
+                );
+            }
+            input.personal.appraisal = appraisal;
         }
         // Scope used for reactivation comes from the incoming experience.
         let cue_schema = input.schema.clone();
@@ -240,6 +261,9 @@ impl SelectiveMemory {
                 .clamp(0.0, 1.0);
             input.permanence = (0.16 + 0.80 * shock).clamp(0.08, 0.97);
             input.self_relevance = input.self_relevance.max(0.32 + 0.65 * shock);
+        }
+        if interpretation_cue.is_some() {
+            input.self_relevance = (input.self_relevance + 0.10).min(1.0);
         }
         if hold {
             self.talk.hear(input.event, input.schema.as_deref());
@@ -261,6 +285,25 @@ impl SelectiveMemory {
             self.semantic_interpreter.as_deref(),
             observed_excerpt,
         );
+        if let (Some(source), Some(kept)) = (
+            interpretation_cue,
+            decision
+                .trace_id
+                .as_ref()
+                .and_then(|id| self.store.traces.get_mut(id)),
+        ) {
+            kept.record_operation(crate::core::model::MemoryOperation {
+                kind: "interpretation-cue".into(),
+                at: crate::now_secs(),
+                source_trace_ids: vec![source],
+                source_axiom_ids: Vec::new(),
+                source_center: None,
+                before: String::new(),
+                after: String::new(),
+                confidence: kept.confidence,
+                origin: crate::core::model::EvidenceOrigin::Reconstruction,
+            });
+        }
         if !annotated_core {
             encode::maybe_set_core(
                 &mut self.store,

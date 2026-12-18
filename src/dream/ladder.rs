@@ -14,6 +14,7 @@ struct Context {
     loss_kind: String,
     attribution: String,
     subject: String,
+    facets: Vec<crate::ContextFacet>,
 }
 type Family = (Context, String);
 fn context(t: &MemoryTrace) -> Context {
@@ -32,6 +33,7 @@ fn context(t: &MemoryTrace) -> Context {
         loss_kind: t.loss_kind.token().into(),
         attribution: t.attribution.token().into(),
         subject,
+        facets: t.personal.scope_facets.clone(),
     }
 }
 fn family(t: &MemoryTrace) -> Family {
@@ -241,36 +243,103 @@ fn extract_axioms(store: &mut MemoryStore) -> Vec<IdentityAxiom> {
     }
     created
 }
-fn promote_traits(store: &mut MemoryStore) -> Vec<IdentityAxiom> {
-    let mut groups: BTreeMap<(Context, i8), Vec<IdentityAxiom>> = BTreeMap::new();
-    for ax in store.living_axioms() {
-        if ax.layer != AxiomLayer::Belief || ax.strength < 0.45 {
-            continue;
-        }
-        let traces: Vec<_> = ax
+fn live_belief_context(store: &MemoryStore, belief: &IdentityAxiom) -> Option<Context> {
+    if belief.layer != AxiomLayer::Belief
+        || belief.strength < 0.45
+        || !store.axiom_available(belief)
+    {
+        return None;
+    }
+    let ctx = context(store.traces.get(belief.support_trace_ids.first()?)?);
+    (belief.support_trace_ids.len() >= 3
+        && belief.support_trace_ids.iter().all(|id| {
+            store
+                .traces
+                .get(id)
+                .is_some_and(|t| t.status != TraceStatus::Latent && context(t) == ctx)
+        }))
+    .then_some(ctx)
+}
+
+fn trait_context(store: &MemoryStore, axiom: &IdentityAxiom) -> Option<Context> {
+    let source = store.traces.get(axiom.support_trace_ids.first()?)?;
+    let ctx = context(source);
+    (axiom.schema.as_deref()?.strip_prefix("contextual:") == Some(ctx.schema.as_str())
+        && axiom
             .support_trace_ids
             .iter()
-            .filter_map(|id| store.traces.get(id))
-            .collect();
-        let Some(t) = traces.first() else { continue };
-        let ctx = context(t);
-        if traces.iter().any(|t| context(t) != ctx) {
-            continue;
+            .all(|id| store.traces.get(id).is_some_and(|t| context(t) == ctx)))
+    .then_some(ctx)
+}
+
+pub(crate) fn is_contextual_trait(axiom: &IdentityAxiom) -> bool {
+    axiom.layer == AxiomLayer::Trait
+        && axiom
+            .schema
+            .as_deref()
+            .is_some_and(|s| s.starts_with("contextual:"))
+}
+
+fn sign(valence: f32) -> i8 {
+    if valence > 0.2 {
+        1
+    } else if valence < -0.2 {
+        -1
+    } else {
+        0
+    }
+}
+
+// Check the derivation against current belief versions. Suppression and
+// forgetting can make a trait unavailable before another deep night.
+pub(crate) fn contextual_trait_available(store: &MemoryStore, axiom: &IdentityAxiom) -> bool {
+    let Some(ctx) = trait_context(store, axiom) else {
+        return false;
+    };
+    let parents = store
+        .axioms
+        .values()
+        .filter(|belief| live_belief_context(store, belief).as_ref() == Some(&ctx))
+        .collect::<Vec<_>>();
+    if parents
+        .iter()
+        .any(|parent| sign(parent.valence) != sign(axiom.valence))
+    {
+        return false;
+    }
+    let supporting_parents = parents.iter().filter(|parent| {
+        parent
+            .support_trace_ids
+            .iter()
+            .any(|id| axiom.support_trace_ids.contains(id))
+    });
+    let parent_marks: BTreeSet<_> = supporting_parents.map(|p| &p.stake_mark).collect();
+    parent_marks.len() >= 2
+        && axiom
+            .support_trace_ids
+            .iter()
+            .all(|id| parents.iter().any(|p| p.support_trace_ids.contains(id)))
+}
+
+fn promote_traits(store: &mut MemoryStore) -> Vec<IdentityAxiom> {
+    let mut groups: BTreeMap<Context, Vec<IdentityAxiom>> = BTreeMap::new();
+    for axiom in store.axioms.values() {
+        if let Some(ctx) = live_belief_context(store, axiom) {
+            groups.entry(ctx).or_default().push(axiom.clone());
         }
-        let sign = if ax.valence > 0.2 {
-            1
-        } else if ax.valence < -0.2 {
-            -1
-        } else {
-            0
-        };
-        groups.entry((ctx, sign)).or_default().push(ax.clone());
     }
     let mut out = Vec::new();
-    for ((ctx, _), mut beliefs) in groups {
+    for (ctx, mut beliefs) in groups {
+        if beliefs.len() < 2
+            || beliefs
+                .iter()
+                .any(|b| sign(b.valence) != sign(beliefs[0].valence))
+        {
+            continue;
+        }
         beliefs.sort_by(|a, b| a.stake_mark.cmp(&b.stake_mark).then(a.id.cmp(&b.id)));
         let mut seen = BTreeSet::new();
-        let mut distinct = Vec::new();
+        let mut marks = BTreeSet::new();
         let mut support = Vec::new();
         for ax in beliefs {
             let ids = independent(store, &ax.support_trace_ids);
@@ -278,34 +347,39 @@ fn promote_traits(store: &mut MemoryStore) -> Vec<IdentityAxiom> {
                 .iter()
                 .map(|id| observation(&store.traces[id]).to_string())
                 .collect();
-            if origins.is_empty() || origins.iter().any(|id| seen.contains(id)) {
+            if marks.contains(&ax.stake_mark)
+                || origins.is_empty()
+                || origins.iter().any(|id| seen.contains(id))
+            {
                 continue;
             }
             seen.extend(origins);
             support.extend(ids);
-            distinct.push(ax);
+            marks.insert(ax.stake_mark);
         }
-        if distinct.len() < 2 {
+        if marks.len() < 2 {
             continue;
         }
-        // Contextual regularity, not positive→trust or negative→withdrawal.
+        support.sort_unstable();
+        let v = weighted_valence(store, &support);
         let schema = format!("contextual:{}", ctx.schema);
-        let first = &store.traces[&support[0]];
-        if store.living_axioms().iter().any(|a| {
-            a.layer == AxiomLayer::Trait
-                && a.schema.as_deref() == Some(&schema)
-                && a.stake_kind == first.stake_kind
-                && a.bearer == first.bearer
-                && a.loss_kind == first.loss_kind
-                && a.support_trace_ids
-                    .iter()
-                    .filter_map(|id| store.traces.get(id))
-                    .all(|t| context(t) == ctx)
+        let previous = store
+            .axioms
+            .values()
+            .filter(|a| {
+                is_contextual_trait(a)
+                    && a.superseded_by.is_none()
+                    && trait_context(store, a).as_ref() == Some(&ctx)
+            })
+            .map(|a| a.id.clone())
+            .collect::<Vec<_>>();
+        if previous.iter().any(|id| {
+            let a = &store.axioms[id];
+            sign(a.valence) == sign(v) && a.support_trace_ids == support
         }) {
             continue;
         }
-        support.sort();
-        let v = weighted_valence(store, &support);
+        let first = &store.traces[&support[0]];
         let ax = IdentityAxiom {
             id: new_id("ax"),
             statement: stake_axiom(store, &schema, "", &support, v),
@@ -321,6 +395,9 @@ fn promote_traits(store: &mut MemoryStore) -> Vec<IdentityAxiom> {
             loss_kind: first.loss_kind,
             stake_mark: String::new(),
         };
+        for id in previous {
+            store.axioms.get_mut(&id).unwrap().superseded_by = Some(ax.id.clone());
+        }
         store.add_axiom(ax.clone());
         out.push(ax);
     }

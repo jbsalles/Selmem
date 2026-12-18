@@ -483,12 +483,15 @@ pub fn assess(
     let payload = quality_input(input, c, options.max_words)?;
     let raw = call("quality", QUALITY, &payload.encode(), 1600)?;
     let (quality, mapping) = checked_quality(&raw, c, options)?;
-    let memory = input.get("memory")?;
-    let has_sources = !memory.get("episodes")?.array()?.is_empty()
-        || !memory.get("dispositions")?.array()?.is_empty();
+    let has_sources = !sources(input)?.0.is_empty();
     let (judgment, grounding_audit) = if has_sources {
         let p = grounding_input(input, c);
-        let raw = call("grounding", GROUNDING, &p.encode(), 3000)?;
+        let instructions = if preference_sources(input)?.is_empty() {
+            GROUNDING.to_string()
+        } else {
+            format!("{GROUNDING}\nA scoped preference describes a revisable priority. Review a proposed trade-off against its exact statement and recorded scope. Award alignment only for a feasible enactment of that priority under matching conditions. Check historical claims against delivered episode evidence separately.")
+        };
+        let raw = call("grounding", &instructions, &p.encode(), 3000)?;
         (
             grounding_judgment(&raw, c, &quality, &p)?,
             json::parse(&raw)?,

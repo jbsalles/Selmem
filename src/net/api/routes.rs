@@ -15,6 +15,26 @@ pub(super) fn dispatch_for(
         };
     }
     match (method, path) {
+        ("POST", "/experience") if visitor => err(403, "host observation endpoint"),
+        ("POST", "/experience") => experience::record(mem, body),
+        ("POST", "/turn" | "/speak") => {
+            let draft = match open_mouth_request(mem, path, body, visitor) {
+                Ok(draft) => draft,
+                Err(response) => return response,
+            };
+            let narrator = mem.narrator_arc();
+            let failures = narrator.failure_log().failures;
+            let reply = draft.reply(narrator.as_ref());
+            if narrator.failure_log().failures > failures || reply.starts_with("[llm-error]") {
+                mem.cancel_mouth(&draft);
+            } else {
+                mem.close_mouth(&draft, &reply);
+            }
+            if let Err(e) = mem.save() {
+                return err(500, &format!("memory persistence failed: {e}"));
+            }
+            mouth_body(path, &reply, mem)
+        }
         ("GET", "/health") | ("GET", "/stats") => ok(format!(
             "{{\"ok\":true,\"name\":\"{}\",\"traces\":{},\"archives\":{},\"axioms\":{},\"scorer\":\"{}\"}}",
             json_esc(&mem.profile.name),
@@ -185,25 +205,6 @@ pub(super) fn dispatch_for(
         }
         ("GET", "/book") => ok(book_json(mem)),
         ("GET", "/events") => ok(events_json(mem)),
-        ("POST", "/turn") => {
-            let text = json_str(body, "text")
-                .or_else(|| json_str(body, "event"))
-                .unwrap_or_default();
-            if text.trim().is_empty() {
-                return err(400, "text requis");
-            }
-            // Chat stays in the sitting. The gate runs at sleep (or pin).
-            let reply = mem.speak(&text);
-            if let Err(e) = mem.save() { return err(500, &format!("memory persistence failed: {e}")); }
-            ok(format!(
-                "{{\"reply\":\"{}\",\"topic\":\"{}\",\"mood\":{{\"valence\":{:.3},\"arousal\":{:.3},\"disgust\":{:.3}}}}}",
-                json_esc(&reply),
-                json_esc(mem.talk.topic.as_deref().unwrap_or("")),
-                mem.mood.valence,
-                mem.mood.arousal,
-                mem.mood.disgust
-            ))
-        }
         ("POST", "/pin") => {
             let from_body = json_str(body, "text").or_else(|| json_str(body, "event"));
             let from_talk = sitting_pin_text(&mem.talk);
@@ -350,7 +351,7 @@ pub(super) fn dispatch_for(
             mem.talk.topic = topic;
             if let Err(e) = mem.save() { return err(500, &format!("memory persistence failed: {e}")); }
             ok(format!(
-                "{{\"faded\":{},\"cold\":{},\"myth\":{},\"merged\":{},\"extinguished\":{},\"weathered\":{},\"rewritten\":{},\"released\":{},\"sculpted\":{},\"axioms\":{},\"sitting\":{},\"kind\":\"{}\",\"new_hours\":{},\"charge\":{:.3},\"hours_advanced\":{},\"time_scale\":{},\"now\":{}}}",
+                "{{\"faded\":{},\"cold\":{},\"myth\":{},\"merged\":{},\"extinguished\":{},\"weathered\":{},\"rewritten\":{},\"interpretations\":{},\"released\":{},\"sculpted\":{},\"axioms\":{},\"sitting\":{},\"kind\":\"{}\",\"new_hours\":{},\"charge\":{:.3},\"hours_advanced\":{},\"time_scale\":{},\"now\":{}}}",
                 report.faded,
                 report.cold,
                 report.myth,
@@ -358,6 +359,7 @@ pub(super) fn dispatch_for(
                 report.extinguished,
                 report.weathered,
                 report.rewritten,
+                report.rewrite_diagnostics.interpretations,
                 report.released,
                 report.sculpted.len(),
                 report.axioms.len(),
@@ -368,21 +370,6 @@ pub(super) fn dispatch_for(
                 hours,
                 memory_time_scale(mem),
                 mem.clock.now()
-            ))
-        }
-        ("POST", "/speak") => {
-            let user = json_str(body, "text")
-                .or_else(|| json_str(body, "query"))
-                .unwrap_or_default();
-            if user.trim().is_empty() {
-                return err(400, "text requis");
-            }
-            let reply = mem.speak(&user);
-            if let Err(e) = mem.save() { return err(500, &format!("memory persistence failed: {e}")); }
-            ok(format!(
-                "{{\"reply\":\"{}\",\"topic\":\"{}\"}}",
-                json_esc(&reply),
-                json_esc(mem.talk.topic.as_deref().unwrap_or(""))
             ))
         }
         ("GET", "/talk") => {

@@ -203,6 +203,12 @@ pub struct ActiveAssociation {
     pub weight: f32,
 }
 #[derive(Clone, Debug)]
+pub struct ScopedPreference {
+    pub benefit: String,
+    pub cost: String,
+}
+
+#[derive(Clone, Debug)]
 pub struct SelfPerspective {
     pub trace_id: String,
     pub role: String,
@@ -216,6 +222,7 @@ pub struct SelfPerspective {
     pub scope_parent: Option<String>,
     pub scope_facets: Vec<crate::ContextFacet>,
     pub action_effect: Option<crate::ActionEffect>,
+    pub preference: Option<ScopedPreference>,
     pub support_trace_ids: Vec<String>,
     pub truncated: bool,
 }
@@ -242,6 +249,10 @@ impl MemoryInterpretation {
             || self.trace_id.clone(),
             |related| format!("{} and {related}", self.trace_id),
         )
+    }
+
+    fn cites(&self, id: &str) -> bool {
+        self.trace_id == id || self.related_trace_id.as_deref() == Some(id)
     }
 }
 
@@ -380,6 +391,25 @@ impl MemoryContext {
                 });
             }
         }
+        if o.separate_interpretation && c.intent == Some(RecallIntent::Creative) {
+            c.interpretation = select_interpretation(
+                store,
+                c.episodes
+                    .iter()
+                    .filter(|e| !e.truncated)
+                    .map(|e| e.trace_id.as_str()),
+                query,
+                delivery,
+                60,
+            );
+            let budget = o.words.min(64000);
+            let reserved = c.reserve_creative_interpretation(o, budget);
+            if reserved == 0 {
+                c.interpretation = None;
+            } else {
+                remaining = budget - c.episode_words() - reserved;
+            }
+        }
         let mut seen = BTreeSet::new();
         if o.dispositions {
             for line in axioms.iter().take(4) {
@@ -461,7 +491,7 @@ impl MemoryContext {
             }
         }
         c.affect = o.affect.then(|| mood.clone());
-        if o.separate_interpretation {
+        if o.separate_interpretation && c.interpretation.is_none() {
             c.interpretation = select_interpretation(
                 store,
                 c.episodes
@@ -534,6 +564,15 @@ impl MemoryContext {
                     scope_parent: t.personal.scope_parent.clone(),
                     scope_facets: t.personal.scope_facets.clone(),
                     action_effect: t.personal.action_effect.clone(),
+                    preference: match &t.personal.action_learning {
+                        crate::ActionLearning::Preference { benefit, cost } => {
+                            Some(ScopedPreference {
+                                benefit: benefit.clone(),
+                                cost: cost.clone(),
+                            })
+                        }
+                        _ => None,
+                    },
                     support_trace_ids: evidence.support_trace_ids,
                     truncated: false,
                 })
@@ -554,27 +593,35 @@ impl MemoryContext {
         if !o.dispositions || c.intent.is_some_and(RecallIntent::facts_first) {
             c.self_model.clear();
         }
+        let reading_floor = c
+            .creative_interpretation_floor(o)
+            .filter(|n| *n <= remaining);
+        let mut self_words = remaining - reading_floor.unwrap_or(0);
+        let self_start = self_words;
         c.self_model.truncate(4);
         for s in &mut c.self_model {
             if (s.action_effect.is_some() || !s.support_trace_ids.is_empty())
                 && s.context.split_whitespace().count() + s.statement.split_whitespace().count()
-                    > remaining
+                    > self_words
             {
                 s.statement.clear();
                 continue;
             }
-            let (t, x) = clip(&s.context, &mut remaining, 20);
+            let (t, x) = clip(&s.context, &mut self_words, 20);
             s.context = t;
             s.truncated |= x;
-            let (t, x) = clip(&s.statement, &mut remaining, 60);
+            let (t, x) = clip(&s.statement, &mut self_words, 60);
             s.statement = t;
             s.truncated |= x;
         }
         c.self_model.retain(|s| !s.statement.is_empty());
+        remaining -= self_start - self_words;
         if !o.episodes {
             c.episodes.clear();
         }
         c.episodes.truncate(o.max_episodes);
+        let reading_words = c.reserve_creative_interpretation(o, remaining);
+        remaining -= reading_words;
         let mut delivered_records = Vec::new();
         for e in &mut c.episodes {
             if e.narrative.split_whitespace().count() > remaining.min(o.episode_words)
@@ -633,7 +680,7 @@ impl MemoryContext {
         if !o.separate_interpretation
             || c.interpretation.as_ref().is_some_and(|i| {
                 i.words() == 0
-                    || i.words() > remaining.min(60)
+                    || i.words() > (remaining + reading_words).min(60)
                     || std::iter::once(&i.trace_id)
                         .chain(i.related_trace_id.iter())
                         .any(|id| !c.episodes.iter().any(|e| &e.trace_id == id && !e.truncated))
@@ -641,6 +688,7 @@ impl MemoryContext {
         {
             c.interpretation = None;
         }
+        remaining += reading_words;
         remaining -= c
             .interpretation
             .as_ref()
@@ -653,6 +701,71 @@ impl MemoryContext {
         c.enforce_tokens(o);
         c
     }
+    fn episode_words(&self) -> usize {
+        self.episodes
+            .iter()
+            .map(|e| e.narrative.split_whitespace().count())
+            .sum()
+    }
+
+    // Keep the leading observation and every complete source of the reading.
+    fn creative_interpretation_floor(&self, o: &MemoryContextOptions) -> Option<usize> {
+        let reading = self.interpretation.as_ref()?;
+        if self.intent != Some(RecallIntent::Creative)
+            || !o.separate_interpretation
+            || !o.episodes
+            || !(1..=60).contains(&reading.words())
+        {
+            return None;
+        }
+        let sources = self.episodes.iter().take(o.max_episodes);
+        for id in std::iter::once(&reading.trace_id).chain(reading.related_trace_id.iter()) {
+            if !sources.clone().any(|e| &e.trace_id == id && !e.truncated) {
+                return None;
+            }
+        }
+        let mut words = reading.words();
+        for (_, e) in sources
+            .enumerate()
+            .filter(|(i, e)| *i == 0 || reading.cites(&e.trace_id))
+        {
+            let count = e.narrative.split_whitespace().count();
+            if count > o.episode_words || e.truncated {
+                return None;
+            }
+            words += count;
+        }
+        Some(words)
+    }
+
+    fn reserve_creative_interpretation(
+        &mut self,
+        o: &MemoryContextOptions,
+        available: usize,
+    ) -> usize {
+        let Some(floor) = self
+            .creative_interpretation_floor(o)
+            .filter(|n| *n <= available)
+        else {
+            return 0;
+        };
+        let reading = self.interpretation.as_ref().unwrap();
+        let mut optional = available - floor;
+        let mut primary = true;
+        self.episodes.retain(|e| {
+            if std::mem::take(&mut primary) || reading.cites(&e.trace_id) {
+                return true;
+            }
+            let words = e.narrative.split_whitespace().count();
+            if words > optional {
+                return false;
+            }
+            optional -= words;
+            true
+        });
+        reading.words()
+    }
+
     fn retain_creative_pair(&mut self, o: &MemoryContextOptions) {
         if !o.creative_pairs
             || o.format != MemoryContextFormat::Structured
@@ -674,8 +787,23 @@ impl MemoryContext {
         let Some(budget) = o.token_budget else {
             return;
         };
+        if (o.token_counter)(&self.to_json()) <= budget {
+            return;
+        }
+        let preserve_reading = self.creative_interpretation_floor(o).is_some_and(|floor| {
+            let mut required = self.clone();
+            required.reserve_creative_interpretation(o, floor);
+            required.self_model.clear();
+            required.associations.clear();
+            required.dispositions.clear();
+            required.contextual_statements.clear();
+            required.affect = None;
+            required.retain_creative_pair(o);
+            required.recount();
+            (o.token_counter)(&required.to_json()) <= budget
+        });
         while (o.token_counter)(&self.to_json()) > budget {
-            if self.interpretation.take().is_some() {
+            if !preserve_reading && self.interpretation.take().is_some() {
                 self.recount();
                 continue;
             }
@@ -690,7 +818,24 @@ impl MemoryContext {
                 self.recount();
                 continue;
             }
-            if self.episodes.pop().is_some() {
+            let removable_episode = if preserve_reading {
+                let reading = self.interpretation.as_ref().unwrap();
+                self.episodes
+                    .iter()
+                    .enumerate()
+                    .rposition(|(i, e)| i > 0 && !reading.cites(&e.trace_id))
+            } else {
+                self.episodes.len().checked_sub(1)
+            };
+            if let Some(index) = removable_episode {
+                self.episodes.remove(index);
+                if self.interpretation.as_ref().is_some_and(|reading| {
+                    std::iter::once(&reading.trace_id)
+                        .chain(reading.related_trace_id.iter())
+                        .any(|id| !self.episodes.iter().any(|episode| &episode.trace_id == id))
+                }) {
+                    self.interpretation = None;
+                }
                 self.retain_creative_pair(o);
                 self.recount();
                 continue;
@@ -765,7 +910,10 @@ impl MemoryContext {
                 format!(",\"support_trace_ids\":{},\"support_trace_count\":{}",
                     strings(&s.support_trace_ids[..s.support_trace_ids.len().min(8)]), s.support_trace_ids.len())
             };
-            format!("{{\"trace_id\":{},\"role\":{},\"context\":{},\"statement\":{},\"certainty\":{},\"importance\":{},\"foundations_missing\":{},\"counterexamples\":{},\"scope_status\":{},\"scope_parent\":{},\"scope_facets\":{},\"truncated\":{}{effect}{support}}}",q(&s.trace_id),q(&s.role),q(&s.context),q(&s.statement),number(s.certainty),number(s.importance),s.foundations_missing,s.counterexamples,q(&s.scope_status),s.scope_parent.as_ref().map(|x|q(x)).unwrap_or_else(||"null".into()),strings(&s.scope_facets.iter().map(|f|format!("{}={}",f.dimension,f.value)).collect::<Vec<_>>()),s.truncated)
+            let preference = s.preference.as_ref().map_or_else(String::new, |p| {
+                format!(",\"preference\":{{\"benefit\":{},\"cost\":{}}}", q(&p.benefit), q(&p.cost))
+            });
+            format!("{{\"trace_id\":{},\"role\":{},\"context\":{},\"statement\":{},\"certainty\":{},\"importance\":{},\"foundations_missing\":{},\"counterexamples\":{},\"scope_status\":{},\"scope_parent\":{},\"scope_facets\":{},\"truncated\":{}{effect}{support}{preference}}}",q(&s.trace_id),q(&s.role),q(&s.context),q(&s.statement),number(s.certainty),number(s.importance),s.foundations_missing,s.counterexamples,q(&s.scope_status),s.scope_parent.as_ref().map(|x|q(x)).unwrap_or_else(||"null".into()),strings(&s.scope_facets.iter().map(|f|format!("{}={}",f.dimension,f.value)).collect::<Vec<_>>()),s.truncated)
         }).collect::<Vec<_>>().join(",");
         let episodes = self.episodes.iter().map(|e| {
             let evidence = e.evidence.as_ref().map_or_else(String::new, |p| {
@@ -886,6 +1034,21 @@ pub(crate) fn select_interpretation<'a>(
                 super::retrieve::topic_relevance(query, &stamp.statement)
             };
             (stamp.statement.clone(), stamp.confidence, relevant)
+        } else if delivery.intent.is_some_and(RecallIntent::creative)
+            && super::interpretation::consolidated::applies(t, delivery.observed_facets)
+        {
+            let Some(stamp) = super::interpretation::consolidated::reading(t) else {
+                continue;
+            };
+            let relevance = super::retrieve::topic_relevance(query, &stamp.statement);
+            (
+                format!(
+                    "Test whether this remembered detail is useful here. {}",
+                    stamp.statement
+                ),
+                stamp.confidence,
+                relevance,
+            )
         } else {
             continue;
         };
@@ -1020,7 +1183,17 @@ impl MemoryReply<'_> {
             Some(RecallIntent::FactualCreative) => "\nGive the supported facts with their source, date and attribution, then give the creative proposal as a hypothesis. Sources marked analogy are for the proposal. A record timestamp is when the evidence was stored.",
             _ => "",
         };
-        format!("{base}{guide}{contract}{identity}{normative}{interpretation}{intent}")
+        let preference = if self
+            .context
+            .self_model
+            .iter()
+            .any(|entry| entry.preference.is_some())
+        {
+            "\nUse each scoped preference as a revisable priority when weighing feasible alternatives. Check its recorded context and conditions. Preserve current task constraints and acknowledge any opposing evidence."
+        } else {
+            ""
+        };
+        format!("{base}{guide}{contract}{identity}{normative}{interpretation}{intent}{preference}")
     }
     pub fn user_prompt(&self) -> String {
         if self.options.format == MemoryContextFormat::Structured {

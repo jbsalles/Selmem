@@ -64,8 +64,18 @@ pub fn dispatch_public(
     dispatch_for(mem, method, path, query, body, true)
 }
 
+mod experience;
 mod routes;
 use routes::dispatch_for;
+
+pub fn open_mouth_request(
+    mem: &mut SelectiveMemory,
+    path: &str,
+    body: &str,
+    visitor: bool,
+) -> Result<crate::engine::MouthDraft, HttpResponse> {
+    experience::open_mouth(mem, path, body, visitor)
+}
 
 fn ok(body: String) -> HttpResponse {
     HttpResponse { status: 200, body }

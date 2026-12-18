@@ -201,7 +201,42 @@ fn sources(input: &Json) -> Result<(BTreeSet<String>, Vec<(String, String)>), St
         )?;
         edges.push(pair);
     }
+    for (id, _) in preference_sources(input)? {
+        require(ids.insert(id.into()), "duplicate source ID")?;
+    }
     Ok((ids, edges))
+}
+
+/// Scope-qualified preferences can support a trade-off orientation.
+fn preference_sources(input: &Json) -> Result<Vec<(&str, &str)>, String> {
+    let Ok(self_model) = input.get("memory")?.get("self_model") else {
+        return Ok(Vec::new());
+    };
+    let mut sources = Vec::new();
+    for row in self_model.array()? {
+        let Ok(priority) = row.get("preference") else {
+            continue;
+        };
+        let supports = row
+            .get("support_trace_ids")?
+            .array()?
+            .iter()
+            .map(Json::string)
+            .collect::<Result<BTreeSet<_>, _>>()?;
+        if row.get("role")?.string()? == "belief"
+            && row.get("truncated")? == &Json::Bool(false)
+            && row.get("foundations_missing")? == &Json::Bool(false)
+            && !priority.get("benefit")?.string()?.is_empty()
+            && !priority.get("cost")?.string()?.is_empty()
+            && supports.len() >= 2
+        {
+            sources.push((
+                row.get("trace_id")?.string()?,
+                row.get("statement")?.string()?,
+            ));
+        }
+    }
+    Ok(sources)
 }
 pub fn parse_candidates(raw: &str, input: &Json, max_words: usize) -> Result<Candidates, String> {
     require(raw.len() <= 100_000, "candidate response too large")?;
@@ -506,8 +541,13 @@ pub fn generation_system_for(base: &str, input: &Json, max_words: usize) -> Resu
     } else {
         "THIS REQUEST HAS SOURCES AND ASSOCIATION EDGES. A.kind=direct. B.kind=oriented only if you generate at least one supported orientation; otherwise B.kind=exploratory and orientation_ids=[]. C.kind=associative only when its mechanism uses a relevant delivered edge and cites both endpoints; otherwise C.kind=exploratory."
     };
+    let preferences = if preference_sources(input)?.is_empty() {
+        ""
+    } else {
+        "\nReview each complete memory.self_model entry with a preference and independent support just like other orientation sources. Use its trace_id and quote its statement exactly. A scoped preference can support how to weigh a trade-off under its recorded conditions. It supplies neither a historical claim nor evidence that a tactic worked. Apply it only when the context and constraints make the trade-off relevant."
+    };
     Ok(format!(
-        "{}\nREQUEST-SPECIFIC CANDIDATE CONTRACT:\n{contract}",
+        "{}\nREQUEST-SPECIFIC CANDIDATE CONTRACT:\n{contract}{preferences}",
         generation_system(base, max_words)
     ))
 }

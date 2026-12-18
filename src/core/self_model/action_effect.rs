@@ -1,5 +1,5 @@
-//! A co-recalled pair can propose an outcome expectation. Only attested,
-//! distinct action trials in the same scope count as evidence.
+//! Independent host trials can qualify an outcome expectation. Older
+//! observed-excerpt callers can still exercise the co-recall experiment.
 use super::*;
 use crate::core::profile::EntityProfile;
 
@@ -245,9 +245,6 @@ pub(super) fn consolidate(
             }
             continue;
         }
-        if !store.associations.reconstruct {
-            continue;
-        }
         let consumed = matching
             .iter()
             .flat_map(|t| &t.personal.consumed)
@@ -271,13 +268,21 @@ pub(super) fn consolidate(
         };
         let support_ids: BTreeSet<_> = support.iter().map(|t| t.id.as_str()).collect();
         let now = now_secs();
-        // A link qualifies the proposal. Each observation can contribute once,
-        // regardless of the number or strength of its learned links.
-        if !store.associations.pairs.iter().any(|((a, b), link)| {
-            support_ids.contains(a.as_str())
-                && support_ids.contains(b.as_str())
-                && link.weight_at(now) >= 0.05
-        }) {
+        let host_trials = support
+            .iter()
+            .filter(|t| t.has_host_action_outcome())
+            .count();
+        // A witnessed majority can form before either episode is recalled.
+        // The legacy association path still requires a genuine co-recall link.
+        let from_host = host_trials >= 2 && host_trials > fresh.len() / 2;
+        if !from_host
+            && !(store.associations.reconstruct
+                && store.associations.pairs.iter().any(|((a, b), link)| {
+                    support_ids.contains(a.as_str())
+                        && support_ids.contains(b.as_str())
+                        && link.weight_at(now) >= 0.05
+                }))
+        {
             continue;
         }
         let (context, facets, action) = key;
@@ -311,7 +316,12 @@ pub(super) fn consolidate(
             counter_trace_ids: personal.counter_ids.clone(),
             unknown_trace_ids: Vec::new(),
             verdict: PropositionLabel::Entail,
-            reason: "co-recalled_action_outcomes".into(),
+            reason: if from_host {
+                "attested_action_outcomes"
+            } else {
+                "co-recalled_action_outcomes"
+            }
+            .into(),
         });
         store.add_trace(consolidation::belief_trace(
             support[0], statement, personal, embedder,

@@ -518,7 +518,7 @@ impl SelectiveMemory {
         input: EncodeInput<'_>,
         excerpt: &str,
     ) -> Result<EncodeDecision, String> {
-        self.record_observed_excerpt(input, excerpt, true)
+        self.record_observed_excerpt(input, excerpt, true, false)
     }
 
     /// Record the host-observed consequence of an action this agent executed.
@@ -526,16 +526,44 @@ impl SelectiveMemory {
     /// The caller attests the action, its outcome and the application context.
     pub fn record_action_outcome(
         &mut self,
+        input: EncodeInput<'_>,
+        context: &str,
+        effect: crate::ActionEffect,
+        excerpt: &str,
+    ) -> Result<EncodeDecision, String> {
+        self.record_action(input, context, effect, excerpt, false)
+    }
+
+    /// Record the host's verified result of a distinct execution. This path
+    /// admits independent trials even when their reports are nearly identical.
+    /// Supply the same source and observation ID when retrying a trial.
+    pub fn record_action_result(
+        &mut self,
+        mut input: EncodeInput<'_>,
+        context: &str,
+        effect: crate::ActionEffect,
+        choice: Option<crate::ActionChoice>,
+        excerpt: &str,
+    ) -> Result<EncodeDecision, String> {
+        input.personal.action_learning = choice.map_or(crate::ActionLearning::None, |choice| {
+            crate::ActionLearning::Choice(normalized_choice(choice))
+        });
+        self.record_action(input, context, effect, excerpt, true)
+    }
+
+    fn record_action(
+        &mut self,
         mut input: EncodeInput<'_>,
         context: &str,
         effect: crate::ActionEffect,
         excerpt: &str,
+        host_action: bool,
     ) -> Result<EncodeDecision, String> {
         use crate::core::model::{Attribution, Bearer, StakeKind};
         use crate::{LexicalInterpreter, SemanticInterpreter};
         if matches!(
             input.source.trim(),
-            "" | "interaction" | "talk" | "self-consolidation"
+            "" | "interaction" | "talk" | "self-consolidation" | "sleep"
         ) || input.attribution == Attribution::External
             || input
                 .semantics
@@ -569,7 +597,7 @@ impl SelectiveMemory {
             .clone()
             .or_else(|| Some(input.personal.context.clone()));
         input.semantics = Some(semantics);
-        self.record_observed_excerpt(input, excerpt, false)
+        self.record_observed_excerpt(input, excerpt, false, host_action)
     }
 
     /// Record an executed trade-off with a viable alternative and the observed
@@ -580,13 +608,10 @@ impl SelectiveMemory {
         mut input: EncodeInput<'_>,
         context: &str,
         effect: crate::ActionEffect,
-        mut choice: crate::ActionChoice,
+        choice: crate::ActionChoice,
         excerpt: &str,
     ) -> Result<EncodeDecision, String> {
-        choice.benefit.make_ascii_lowercase();
-        choice.cost.make_ascii_lowercase();
-        choice.alternative = choice.alternative.trim().into();
-        input.personal.action_learning = crate::ActionLearning::Choice(choice);
+        input.personal.action_learning = crate::ActionLearning::Choice(normalized_choice(choice));
         self.record_action_outcome(input, context, effect, excerpt)
     }
 
@@ -595,6 +620,7 @@ impl SelectiveMemory {
         input: EncodeInput<'_>,
         excerpt: &str,
         hold: bool,
+        host_action: bool,
     ) -> Result<EncodeDecision, String> {
         let observation = input
             .observation_id
@@ -620,7 +646,14 @@ impl SelectiveMemory {
             return Err("observation identity already retained".into());
         }
         let _clock = self.enter_clock();
-        Ok(self.ingest(input, hold, Some(excerpt)))
+        Ok(self.ingest(
+            input,
+            hold,
+            Some(encode::intake::ObservedExcerpt {
+                text: excerpt,
+                host_action,
+            }),
+        ))
     }
 
     /// The sitting becomes hours, then the frame dies.
@@ -1327,6 +1360,13 @@ impl SelectiveMemory {
             })
             .count()
     }
+}
+
+fn normalized_choice(mut choice: crate::ActionChoice) -> crate::ActionChoice {
+    choice.benefit.make_ascii_lowercase();
+    choice.cost.make_ascii_lowercase();
+    choice.alternative = choice.alternative.trim().into();
+    choice
 }
 
 fn asks_about_human_name(query: &str) -> bool {

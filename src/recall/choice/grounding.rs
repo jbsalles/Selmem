@@ -46,6 +46,9 @@ fn source_texts(input: &Json) -> Result<BTreeMap<String, String>, String> {
             texts.insert(string(source, id)?, string(source, body)?);
         }
     }
+    for (id, statement) in preference_sources(input)? {
+        texts.insert(id.into(), statement.into());
+    }
     Ok(texts)
 }
 pub(super) fn parse_evidence(

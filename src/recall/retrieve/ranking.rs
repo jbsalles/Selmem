@@ -224,7 +224,13 @@ pub(super) fn rank_candidates(
                         topic_relevance(&transfer_query, &transfer_terms(content(&trace.gist))),
                     );
                 if delivery.intent.is_some_and(crate::RecallIntent::creative) {
-                    if let Some(interpretation) = trace.revised_interpretation() {
+                    use crate::recall::interpretation::consolidated;
+                    let reading = trace.revised_interpretation().or_else(|| {
+                        consolidated::applies(trace, delivery.observed_facets)
+                            .then(|| consolidated::reading(trace))
+                            .flatten()
+                    });
+                    if let Some(interpretation) = reading {
                         let match_score = topic_relevance(
                             &transfer_query,
                             &transfer_terms(&interpretation.statement),

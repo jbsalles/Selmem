@@ -3,6 +3,8 @@
 use crate::core::model::{Attribution, EvidenceOrigin, MemoryOperation, MemoryTrace, TraceStatus};
 use crate::core::store::MemoryStore;
 
+pub(crate) mod consolidated;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Situation {
     Participation,

@@ -64,6 +64,7 @@ pub(super) fn select_creative_pair(
             let source = evidence(trace)?;
             if trace.channel != crate::Channel::Selfhood
                 || trace.personal.evidence != crate::SelfEvidence::Observation
+                || trace.source == "sleep"
                 || source.split_whitespace().count() > options.episode_words
             {
                 return None;

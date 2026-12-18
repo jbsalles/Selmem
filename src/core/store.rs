@@ -204,6 +204,8 @@ impl MemoryStore {
                 .support_trace_ids
                 .iter()
                 .any(|id| self.traces.get(id).is_some_and(|trace| trace.suppressed))
+            && (!crate::dream::ladder::is_contextual_trait(axiom)
+                || crate::dream::ladder::contextual_trait_available(self, axiom))
     }
 
     /// Strongest first, with deterministic content/time/id ties.

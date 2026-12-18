@@ -1,5 +1,5 @@
 //! One night: the five passes, in this order.
-//! No LLM is required. A narrator, if present, only rewrites gists.
+//! No LLM is required. A checked retelling can also supply a tentative reading.
 
 use crate::core::model::{now_secs, DriftEvent, IdentityAxiom, OrganCut, TraceStatus};
 use crate::core::profile::EntityProfile;

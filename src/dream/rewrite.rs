@@ -14,6 +14,7 @@ pub struct RewriteReport {
     pub unjudged: u32,
     pub grounding_refused: u32,
     pub rewritten: u32,
+    pub interpretations: u32,
 }
 
 pub fn run(
@@ -152,6 +153,11 @@ pub fn run_report(
             record_rewrite(t, &neighbors, before);
             t.recompute_confidence();
             t.clamp();
+            if judged.kind == crate::recall::DetachKind::Hold
+                && crate::recall::interpretation::consolidated::record(t, text.trim())
+            {
+                report.interpretations += 1;
+            }
             rewritten += 1;
             budget -= 1;
         }

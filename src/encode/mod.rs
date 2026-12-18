@@ -23,3 +23,4 @@ pub use split::{
 };
 
 pub mod semantic;
+pub(crate) use core::observed_excerpt as observation_excerpt;

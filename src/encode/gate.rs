@@ -4,7 +4,7 @@ use crate::core::model::{new_id, now_secs, ArchiveRecord, Channel, MemoryTrace, 
 use crate::core::profile::EntityProfile;
 use crate::core::store::MemoryStore;
 use crate::encode::embed::{novelty_emb, Embedder};
-use crate::encode::intake::{EncodeDecision, EncodeInput};
+use crate::encode::intake::{EncodeDecision, EncodeInput, ObservedExcerpt};
 use crate::encode::scoring::{encode_score, novelty};
 use crate::encode::split::split_event;
 
@@ -56,7 +56,7 @@ pub(crate) fn encode_with_excerpt(
     embedder: &dyn Embedder,
     proposed: Option<&[String]>,
     interpreter: Option<&dyn super::semantic::SemanticInterpreter>,
-    observed_excerpt: Option<&str>,
+    observed_excerpt: Option<ObservedExcerpt<'_>>,
 ) -> EncodeDecision {
     if let Err(reason) = input.personal.validate() {
         return EncodeDecision {
@@ -149,11 +149,13 @@ pub(crate) fn encode_with_excerpt(
     if store.embedding_space.as_deref() != Some(embedder.space_id().as_str()) {
         store.reindex(embedder);
     }
-    if parts.len() > 1 && input.personal.role != crate::SelfRole::Episode {
+    if parts.len() > 1
+        && (observed_excerpt.is_some() || input.personal.role != crate::SelfRole::Episode)
+    {
         return EncodeDecision {
             kept: false,
             score: 0.0,
-            reason: "self propositions must be atomic".into(),
+            reason: "observed excerpts and self propositions must be atomic".into(),
             trace_id: None,
             archive_id: String::new(),
             parts: parts.len(),
@@ -291,9 +293,8 @@ pub(crate) fn encode_with_excerpt(
     if store.keep_source_passages && !input.channel.verbatim() {
         if let Some(trace) = kept_ids.first().and_then(|id| store.traces.get_mut(id)) {
             // Preserve a scoped rule even when the gate splits its clauses.
-            trace.reality.passages = crate::core::source_passages::SourcePassages::from_event(
-                observed_excerpt.unwrap_or(input.event),
-            );
+            trace.reality.passages =
+                crate::core::source_passages::SourcePassages::from_event(input.event);
         }
     }
     EncodeDecision {
@@ -317,8 +318,10 @@ fn encode_one(
     input: EncodeInput<'_>,
     embedder: &dyn Embedder,
     novelty_vs: Option<(&Vec<Vec<f32>>, &Vec<String>)>,
-    observed_excerpt: Option<&str>,
+    observation: Option<ObservedExcerpt<'_>>,
 ) -> EncodeDecision {
+    let host_action = observation.is_some_and(|passage| passage.host_action);
+    let observed_excerpt = observation.map(|passage| passage.text);
     let embedded = embedder.embed_result(input.event);
     let learned = embedder.semantic_similarity()
         && matches!(
@@ -395,7 +398,10 @@ fn encode_one(
         threshold = threshold.min(0.2);
     }
 
-    if !personal_admission
+    // Independent witnessed trials can use nearly identical wording. The
+    // verified host path retains each trial for ordinary subsequent aging.
+    if !host_action
+        && !personal_admission
         && score < threshold
         && input.permanence < 0.8
         && !input.channel.verbatim()
@@ -559,6 +565,19 @@ fn encode_one(
             before: String::new(),
             after: String::new(),
             confidence: 1.0,
+            origin: crate::core::model::EvidenceOrigin::Event,
+        });
+    }
+    if host_action {
+        trace.record_operation(crate::core::model::MemoryOperation {
+            kind: crate::core::model::HOST_ACTION_OPERATION.into(),
+            at: trace.created_at,
+            source_trace_ids: vec![trace.id.clone()],
+            source_axiom_ids: Vec::new(),
+            source_center: None,
+            before: String::new(),
+            after: String::new(),
+            confidence: trace.confidence,
             origin: crate::core::model::EvidenceOrigin::Event,
         });
     }
