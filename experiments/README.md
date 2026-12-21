@@ -29,7 +29,7 @@ The Van Gogh preparation pipeline and the reconstructed-memory audit add histori
 | Brussels shipment state | Compare calendar preservation, source passage coverage and grounded decisions before and after the Wheatfield receipt | [100k layout pilot](vangogh-realistic/BRUSSELS-100K-V2.md), [4k and 100k shipment pilot](vangogh-realistic/BRUSSELS-100K-V3.md) |
 | LoCoMo strategy | Conversation-derived strategy, design and factual probes | [Strategy protocol](../docs/LOCOMO_STRATEGY.md) |
 
-**Results:** [ledger](RESULTS.md), [creativity findings](CREATIVITY_RESULTS.md), [static showcase](../docs/index.html), [compact evidence](evidence/README.md).
+**Results:** [ledger](RESULTS.md), [creativity findings](CREATIVITY_RESULTS.md), [static showcase](https://jbsalles.github.io/Selmem/experiments.html), [compact evidence](evidence/README.md).
 
 There are early qualitative indications consistent with memory-conditioned creative variation, but no demonstrated creativity advantage attributable to SelMem. Text variation, successful orchestration and a model's own quality scores are different observations.
 

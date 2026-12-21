@@ -54,4 +54,4 @@ Treat repeated requests, wordings, option orders and mirrored scenarios as clust
 
 ## Static results page
 
-Open `docs/index.html` in a local checkout, or host the repository root and visit `/docs/index.html`. It is a standalone English HTML/CSS page with no script, external font or tracking request. Relative evidence links expect the repository layout; hosting only the docs subdirectory would omit the sibling evidence files. Publication does not automatically configure or deploy a hosting service.
+Open `docs/experiments.html` in a local checkout or visit the [published results](https://jbsalles.github.io/Selmem/experiments.html). The [architecture guide](https://jbsalles.github.io/Selmem/) is the landing page at `docs/index.html`. Both pages use HTML and CSS without scripts, external fonts or tracking. Evidence links open the corresponding files on GitHub.

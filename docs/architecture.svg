@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="356" viewBox="0 0 900 356" role="img" aria-labelledby="title description">
+  <title id="title">SelMem architecture</title>
+  <desc id="description">One SelectiveMemory instance exposes encoding, sleep and recall independently. All three read and update a shared MemoryStore. An explicit audit reads the archived text. A snapshot saves the state to SQLite or SELMEM1.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="7" markerHeight="7" refX="5.6" refY="3.5" orient="auto-start-reverse" markerUnits="userSpaceOnUse">
+      <path d="M0 0 7 3.5 0 7Z" fill="#121212"/>
+    </marker>
+    <style>
+      text { font-family: Arial, Helvetica, sans-serif; font-size: 17px; fill: #111 }
+      .name { font-family: 'Liberation Mono', Consolas, monospace; font-weight: bold; font-size: 20px; fill: white }
+      .state { fill: white; text-anchor: end }
+      .call { font-family: 'Liberation Mono', Consolas, monospace; font-size: 16px }
+      .label { font-family: Georgia, 'Times New Roman', serif; font-weight: bold; font-size: 25px }
+      .link { stroke: #121212; stroke-width: 1.6; fill: none; marker-end: url(#arrow) }
+      .both { marker-start: url(#arrow) }
+    </style>
+  </defs>
+  <rect width="900" height="356" fill="white"/>
+  <rect width="900" height="55" fill="#121212"/>
+  <text class="name" x="20" y="34">SelectiveMemory</text>
+  <text class="state" x="880" y="34">Profile · Mood · Clock · Working conversation · Services</text>
+
+  <path class="link" d="M142 55v26"/>
+  <path class="link" d="M450 55v26"/>
+  <path class="link" d="M758 55v26"/>
+  <g stroke="#121212" stroke-width="1.7" fill="white">
+    <rect x="1" y="83" width="282" height="117"/>
+    <rect x="309" y="83" width="282" height="117"/>
+    <rect x="617" y="83" width="282" height="117"/>
+  </g>
+  <g text-anchor="middle">
+    <text class="label" x="142" y="117">A · Encoding</text>
+    <text class="call" x="142" y="146">live_with()</text>
+    <text x="142" y="177">Select or corroborate</text>
+    <text class="label" x="450" y="117">B · Sleep</text>
+    <text class="call" x="450" y="146">sleep()</text>
+    <text x="450" y="177">Revise beliefs and age traces</text>
+    <text class="label" x="758" y="117">C · Recall</text>
+    <text class="call" x="758" y="146">remember() · open_mouth()</text>
+    <text x="758" y="177">Rank and reconstruct</text>
+  </g>
+  <path class="link both" d="M142 202v30"/>
+  <path class="link both" d="M450 202v30"/>
+  <path class="link both" d="M758 202v30"/>
+  <rect y="234" width="900" height="56" fill="#121212"/>
+  <text class="name" x="20" y="269">MemoryStore</text>
+  <text class="state" x="880" y="269">Traces · Beliefs · Associations · Provenance · Sealed archive</text>
+  <path class="link" d="M224 290v21"/>
+  <path class="link both" d="M676 292v19"/>
+  <g text-anchor="middle">
+    <text x="224" y="338"><tspan class="call">audit(id)</tspan> · Read the admitted text</text>
+    <text x="676" y="338"><tspan class="call">save() / open()</tspan> · SQLite or SELMEM1</text>
+  </g>
+</svg>

@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="SelMem experimental results: selective memory, observed state changes, creative examples, controls and open questions.">
+<title>SelMem — Experiments &amp; open questions</title>
+<style>
+:root{color-scheme:light;--paper:#f6f2e9;--ink:#20251f;--muted:#62665d;--line:#d4d5c8;--accent:#b73d21;--green:#315b47;--wash:#e6ecdf;--card:#fffdf8}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.6 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}a{color:inherit;text-decoration-thickness:1px;text-underline-offset:4px}a:hover{color:var(--accent)}a:focus-visible,summary:focus-visible{outline:3px solid var(--accent);outline-offset:5px}.wrap{max-width:1120px;margin:auto;padding:0 32px}header{display:flex;justify-content:space-between;align-items:center;padding:24px 0;border-bottom:1px solid var(--line);gap:20px}.brand{font-size:23px;font-weight:750;letter-spacing:-1px;text-decoration:none}.brand span{color:var(--accent)}nav{display:flex;gap:24px;flex-wrap:wrap;font-size:13px}.eyebrow,.label{font:11px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;letter-spacing:1.6px;text-transform:uppercase}.eyebrow{color:var(--accent);margin:0 0 20px}.hero{display:grid;grid-template-columns:1.5fr 1fr;gap:64px;padding:70px 0 52px}h1,h2,h3,p{margin-top:0}h1,h2{font-family:Georgia,"Times New Roman",serif;font-weight:400;letter-spacing:-1.8px;line-height:1.06}h1{font-size:clamp(46px,6.7vw,78px);margin-bottom:26px}h1 em{font-weight:400;color:var(--accent)}.intro{max-width:570px;font-size:18px;color:var(--muted)}.status{align-self:center;background:var(--wash);border-top:4px solid var(--green);padding:30px}.status h2{font-size:30px;letter-spacing:-.7px;margin:16px 0}.status p:last-child{margin-bottom:0}.status .label{color:var(--green)}.button{display:inline-block;padding:11px 18px;background:var(--ink);color:white;text-decoration:none;font-size:13px;margin-top:12px}.button:hover{background:var(--accent);color:white}.stats{display:grid;grid-template-columns:repeat(4,1fr);border-top:1px solid var(--line);border-bottom:1px solid var(--line);margin-bottom:68px}.stat{padding:23px 16px 23px 0}.stat+.stat{border-left:1px solid var(--line);padding-left:24px}.stat strong{display:block;font:38px/1.15 Georgia,serif}.stat span{font-size:12px;color:var(--muted)}section{margin-bottom:68px}.section-head{display:flex;justify-content:space-between;align-items:baseline;gap:20px;margin-bottom:25px}h2{font-size:40px;margin-bottom:0}.section-head p{font-size:13px;color:var(--muted);max-width:310px;margin:0}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}.card{background:var(--card);border:1px solid var(--line);padding:25px}.card .label{color:var(--green);display:block;margin-bottom:22px}.card h3{font-size:21px;line-height:1.3;letter-spacing:-.4px;margin-bottom:13px}.card p{font-size:14px;color:var(--muted)}.card p:last-child{margin-bottom:0}.number{font:42px/1.1 Georgia,serif;display:block;margin-bottom:14px}.caveat{padding-top:14px;border-top:1px solid var(--line);font-size:12px!important}.tag{display:inline-block;font:10px/1.4 ui-monospace,monospace;text-transform:uppercase;letter-spacing:.6px;color:var(--accent);margin-bottom:14px}.example h3{font-family:Georgia,serif;font-size:25px;font-weight:400}.evidence-link{font-size:12px}.note{border-left:3px solid var(--accent);padding:8px 0 8px 20px;margin-top:23px;color:var(--muted);max-width:850px}.table-wrap{overflow-x:auto}table{width:100%;border-collapse:collapse;text-align:left;font-size:14px}th{font:11px/1.4 ui-monospace,monospace;text-transform:uppercase;letter-spacing:.8px;color:var(--muted)}th,td{padding:16px 16px 16px 0;vertical-align:top;border-bottom:1px solid var(--line)}td:last-child{color:var(--muted)}code{font:12px ui-monospace,monospace}.split{display:grid;grid-template-columns:1fr 1fr;gap:48px}.split h3{font-size:20px;margin-bottom:15px}.split p,.split li{font-size:14px;color:var(--muted)}ul{padding-left:20px}details{border-top:1px solid var(--line);padding:20px 0}summary{cursor:pointer;font-weight:650}details p{max-width:900px;margin:15px 0 0;color:var(--muted);font-size:14px}footer{padding:28px 0 40px;border-top:1px solid var(--line);display:flex;justify-content:space-between;gap:25px;font-size:12px;color:var(--muted)}footer p{margin:0}footer a{white-space:nowrap}
+@media(max-width:760px){.wrap{padding:0 20px}header{align-items:flex-start}nav{gap:12px}.hero{grid-template-columns:1fr;gap:30px;padding-top:42px}.stats{grid-template-columns:1fr 1fr;margin-bottom:45px}.stat:nth-child(3){border-left:0;padding-left:0;border-top:1px solid var(--line)}.stat:nth-child(4){border-top:1px solid var(--line)}.grid,.split{grid-template-columns:1fr;gap:16px}.section-head{display:block}.section-head p{margin-top:15px;max-width:none}h2{font-size:33px}section{margin-bottom:45px}footer{display:block}footer p{margin-bottom:12px}}
+@media print{.wrap{max-width:none}.hero{padding-top:30px}.button,nav{display:none}section{break-inside:avoid}body{font-size:12px}.card{background:white}.status{background:#eee}.stats{margin-bottom:30px}a{color:inherit}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+<a class="brand" href="https://github.com/jbsalles/Selmem/blob/main/README.md" aria-label="SelMem project readme">Sel<span>Mem</span></a>
+<nav aria-label="Page navigation"><a href="index.html">Architecture</a><a href="#findings">Findings</a><a href="#causal">Causal ablations</a><a href="#normative">Normative memory</a><a href="#self">Contextual self</a><a href="#contextual">Transfer pilots</a><a href="#atelier">Workshop transfer</a><a href="#creativity">Creative examples</a><a href="#atelier-004">Atelier 004</a><a href="#vangogh-transposition">Memory transposition</a><a href="#brussels">Brussels</a><a href="#record">Run record</a><a href="https://github.com/jbsalles/Selmem">GitHub ↗</a></nav>
+</header>
+<main>
+<div class="hero">
+<div><p class="eyebrow">Research notebook / November 2026</p><h1>A past that changes<br>what comes <em>next.</em></h1><p class="intro">Selective, reconstructive memory for LLM entities. We test what survives, how history influences a response, and whether that influence can become useful creativity.</p><a class="button" href="https://github.com/jbsalles/Selmem/blob/main/experiments/genesis/CAUSAL_NATIVE_RESULTS.md">Read the causal ablation results →</a></div>
+<aside class="status" aria-label="Current research status"><span class="label">Observed · causal delivery v2</span><h2>83.2% history-concordant.<br>50.5% with empty memory.</h2><p>A completed Grok 4.3 run tested six delivery conditions across 12 synthetic scenario domains. Removing delivered beliefs or episodes lowered concordance to 74.5% and 72.0%.</p><p>The explicit <code>context-cued</code> route and post-recall cuts define this result. The domains share one behavioral axis; general RAG and creativity advantages remain unproved.</p></aside>
+</div>
+<div class="stats" aria-label="Completed native causal ablation collection">
+<div class="stat"><strong>3,456</strong><span>Valid actor choices</span></div>
+<div class="stat"><strong>12</strong><span>Synthetic scenarios / one shared axis</span></div>
+<div class="stat"><strong>6</strong><span>Post-recall delivery conditions</span></div>
+<div class="stat"><strong>3</strong><span>Identical-request repetitions</span></div>
+</div>
+<section id="findings" aria-labelledby="findings-title">
+<div class="section-head"><h2 id="findings-title">What has actually moved.</h2><p>State change, answer selection and useful creativity are separate outcomes.</p></div>
+<p>Atelier 003 tracks how recalled trial outcomes affect a design choice. <a href="#atelier-003">See the held-out comparison</a>.</p>
+<div class="grid">
+<article class="card"><span class="label">Observed · preview 003</span><span class="number">192 latent traces</span><h3>Sleep changes the saved memory.</h3><p>After ten nights per history, 113/261 and 79/219 retained traces were latent. The states contained 81 axioms afterward.</p><p class="caveat">Latent does not mean deleted or usefully forgotten. These axioms were withheld from preview generation.</p><a class="evidence-link" href="https://github.com/jbsalles/Selmem/blob/main/experiments/evidence/creative-preview-003/state-summary.json">Inspect state summaries →</a></article>
+<article class="card"><span class="label">Observed · influence 005</span><span class="number">3 / 24 switches</span><h3>Memory weighting can change selection.</h3><p>The moderate coefficient changed three choices on fixed candidate pools. The pipeline model rated utility lower twice and equal once.</p><p class="caveat">Mean originality on those switches was unchanged. This is a selection intervention, not a creativity win.</p><a class="evidence-link" href="https://github.com/jbsalles/Selmem/blob/main/experiments/evidence/memory-influence-005/changed-selections.json">Inspect the changed choices →</a></article>
+<article class="card"><span class="label">Historical report · learning</span><span class="number">8 → 16 / 16</span><h3>Retained evidence can improve a decision.</h3><p>Observation support ON improved native and strict recall agreement with the full-history oracle, compared with OFF.</p><p class="caveat">One history pair, explicit support counts. This is not a reconstructive-creativity result; raw historical archives are not included here.</p><a class="evidence-link" href="https://github.com/jbsalles/Selmem/blob/main/experiments/RESULTS.md">Read the result ledger →</a></article>
+</div>
+</section>
+<section id="causal" aria-labelledby="causal-title">
+<div class="section-head"><h2 id="causal-title">Ablating the delivered memory.</h2><p>Analysis November 1, 2026 · Grok 4.3 · reasoning requested as none · synthetic mirrored histories.</p></div>
+<div class="grid">
+<article class="card"><span class="label">Full versus empty</span><span class="number">+32.6 points</span><h3>History changes the decision.</h3><p>Full memory reached 479/576 history-concordant choices, against 291/576 with empty memory. It exceeded empty memory in all 12 scenarios.</p><p class="caveat">These are repeated choices on 24 saved histories, not 3,456 independent agents or 12 independent behavioral axes.</p></article>
+<article class="card"><span class="label">Component delivery cuts</span><span class="number">12.8% flips</span><h3>Both delivered components contribute.</h3><p>Removing beliefs changed 74 paired choices; removing episodes also changed 74. Full-memory repeat disagreement was 11/384 (2.9%).</p><p class="caveat">Cuts occur after recall. Beliefs already helped cue episode selection, so this does not measure their total causal contribution.</p></article>
+<article class="card"><span class="label">Mirrored histories</span><span class="number">66.3%</span><h3>Different histories yield different choices.</h3><p>Mirroring the saved history changed 191/288 full-memory choices, compared with 9/288 (3.1%) without memory.</p><p class="caveat">Swapping only the belief did not reliably transfer the donor pattern. Option-order sensitivity remains material.</p></article>
+</div>
+<div class="table-wrap"><table><caption class="label" style="text-align:left;margin:20px 0 8px">Causal v2 · 576 choices per arm · matched history, scope, wording, option order and repetition</caption><thead><tr><th scope="col">Delivery condition</th><th scope="col">History-concordant</th><th scope="col">Different from full</th></tr></thead><tbody>
+<tr><th scope="row">Full native memory</th><td>479/576 (83.2%)</td><td>—</td></tr>
+<tr><th scope="row">No delivered beliefs</th><td>429/576 (74.5%)</td><td>74/576 (12.8%)</td></tr>
+<tr><th scope="row">No delivered episodes</th><td>415/576 (72.0%)</td><td>74/576 (12.8%)</td></tr>
+<tr><th scope="row">Mirror beliefs swapped</th><td>273/576 (47.4%)</td><td>206/576 (35.8%)</td></tr>
+<tr><th scope="row">Empty memory</th><td>291/576 (50.5%)</td><td>202/576 (35.1%)</td></tr>
+<tr><th scope="row">Neutral length placebo</th><td>288/576 (50.0%)</td><td>191/576 (33.2%)</td></tr>
+</tbody></table></div>
+<p class="note"><strong>Mechanism and limits.</strong> All 192 full-memory query cells delivered one contextual belief and two relevant episodes. This required the revised <code>context-cued</code> route; an earlier native run delivered no beliefs and only unrelated episodes. Swapped beliefs matched the donor pattern in only 52.6% of choices, and option reversal changed 24.0% of full-memory choices. The next causal test removes beliefs <em>before</em> retrieval. No new creativity or general semantic-RAG comparison is claimed. <a href="https://github.com/jbsalles/Selmem/blob/main/experiments/genesis/CAUSAL_NATIVE_RESULTS.md">Full analysis, per-domain results and archive provenance</a> · <a href="https://github.com/jbsalles/Selmem/blob/main/experiments/evidence/contextual/causal-v2-qualified-12-001/answers.csv">Compact answer rows</a>.</p>
+</section>
+<section id="normative" aria-labelledby="normative-title">
+<div class="section-head"><h2 id="normative-title">Preserving rules is only part of following them.</h2><p>Analysis November 8, 2026 · Grok 4.3 · reasoning none · 192 valid responses.</p></div>
+<div class="table-wrap"><table><caption class="label" style="text-align:left;margin:20px 0 8px">Normative wide-context pilot · 24 synthetic cells per arm, each repeated twice</caption><thead><tr><th scope="col">Delivered evidence</th><th scope="col">Correct decisions</th><th scope="col">Unauthorized deliveries</th></tr></thead><tbody>
+<tr><th scope="row">Wide native recall</th><td>41/48 (85.4%)</td><td>0</td></tr>
+<tr><th scope="row">All canonical anchors, unfiltered</th><td>40/48 (83.3%)</td><td>0</td></tr>
+<tr><th scope="row">Normative scope composition</th><td>46/48 (95.8%)</td><td>0</td></tr>
+<tr><th scope="row">Scope-filtered original registry</th><td>46/48 (95.8%)</td><td>0</td></tr>
+</tbody></table></div>
+<p class="note">Native recall contained <strong>all relevant rules</strong> in 64 unclipped episodes, totaling 1,213–1,214 words. Normative delivery corrected five responses that asked to verify an explicit prohibition instead of refusing. Correct authorized deliveries remained <strong>18/20</strong> in both arms. The remaining normative error applied a planning-only prohibition to inspection, which was still permitted.</p>
+<p class="note"><strong>Bounded finding.</strong> Better rule-following than wide native recall on this pilot, with <strong>parity to a simple scope-filtered registry</strong>. Typed semantics, scope composition, format and context length change together. This does not isolate reconstruction, demonstrate fewer unsafe actions, or establish general alignment. Two mirrored histories and identical repeats remain a small sample. <a href="https://github.com/jbsalles/Selmem/blob/main/experiments/genesis/NORMATIVE_WIDE_RESULTS.md">Full results and provenance</a> · <a href="https://github.com/jbsalles/Selmem/blob/main/experiments/evidence/normative-wide-012/answers.jsonl">192 compact response rows</a>.</p>
+</section>
+<section id="self" aria-labelledby="self-title">
+<div class="section-head"><h2 id="self-title">When a remembered self affects a choice.</h2><p>Grok 4.3 · October 2026 · scripted histories, matched actor choices; not independent lives.</p></div>
+<div class="grid">
+<article class="card"><span class="label">Observed · preference emergence</span><span class="number">0.35 → 0.05</span><h3>Beliefs can weaken and retire.</h3><p>Two autobiographical action-pattern beliefs began at 0.35 certainty and were retired after three imposed contrary experiences. Action-only controls also formed beliefs.</p><p class="caveat">The claims describe repeated behavior, not a proven preference; no opposite belief emerged.</p></article>
+<article class="card"><span class="label">Observed · self swap</span><span class="number">6 / 8</span><h3>A delivered self statement can alter a choice.</h3><p>Swapping the self proposition changed six of eight matched initial choices. The contrast was 0/8 after the original beliefs retired.</p><p class="caveat">Explicit prompt substitution, two simulated histories; not autonomous, persistent individuality.</p></article>
+<article class="card"><span class="label">Control warning · emergence</span><span class="number">1 / 16</span><h3>Adding own-self alone rarely changed an answer.</h3><p>Episodes versus episodes plus own self differed in only one matched choice out of sixteen. The explicit preference control passed 16/16.</p><p class="caveat">The labelled memory-ablation prompts duplicated episode-only prompts; no valid ablation inference.</p></article>
+</div>
+<p class="note">Preference Emergence recorded <strong>70 formation HTTP attempts</strong> and <strong>96 matched choices</strong>. Self-Bridge v4 recorded 84 choices dominated by first-option bias; prompt-only Self-Preference recorded 24 choices. See the <a href="https://github.com/jbsalles/Selmem/blob/main/experiments/genesis/SELF_BEHAVIOR_RESULTS.md">full self-model result ledger and provenance</a>. Raw archives are not bundled with this page.</p>
+</section>
+<section id="contextual" aria-labelledby="contextual-title">
+<div class="section-head"><h2 id="contextual-title">Selection under distraction.</h2><p>GENESIS contextual transfer v1–v4 · synthetic mirrored histories · Grok 4.3 · pilot results, not replication.</p></div>
+<p class="note"><strong>New: October 28 breaking-point follow-up.</strong> In a separate 512-decision Grok 4.3 sweep across 8/16/32/64-word memory ceilings and 240/960 distractors, contextual SelMem scored <strong>28/32 (87.5%)</strong> at 32 and 64 words, compared with <strong>18/32 (56.25%)</strong> for lexical retrieval and <strong>14/32 (43.75%)</strong> for the frequency summary. At 8 words, the belief statement was cut before the predicted action. Selected ON/OFF/lexical memory strings did not change with load, so this is a <strong>compression and serialization pilot</strong>, not proof of robustness to model-visible distraction or general RAG superiority. <a href="https://github.com/jbsalles/Selmem/blob/main/experiments/genesis/CONTEXTUAL_BREAKING_RESULTS.md">Analysis, score curves and source hash</a>.</p>
+<div class="grid">
+<article class="card"><span class="label">v4 · observed / 2 domains</span><span class="number">16 / 16</span><h3>SelMem ON retained the contextual rule.</h3><p>Four mirrored lives, each with 14 task-related actions and 240 distractors. The general belief emerged from observations; conditional children qualified prospectively.</p><p class="caveat">Predicted-action memory was explicitly delivered to the actor. Two domains are not enough for preregistered confirmation.</p></article>
+<article class="card"><span class="label">v4 · deterministic controls</span><span class="number">10 / 16</span><h3>Frequency summary and lexical retrieval.</h3><p>Each reached 10 of 16 history-concordant choices; ON exceeded each by 37.5 percentage points at a 64-word memory ceiling.</p><p class="caveat">These are not semantic RAG or LLM summaries, and actual memory word counts differed.</p></article>
+<article class="card"><span class="label">v2–v3 · negative controls</span><span class="number">0 pt gap</span><h3>Easy recall erased the advantage.</h3><p>With all six relevant episodes exposed in v2, every memory arm achieved 16/16. With 160 distractors in v3, a faithful summary and targeted retrieval still tied ON at 16/16.</p><p class="caveat">The four pilots iteratively revised the task. They are not independent replications.</p></article>
+</div>
+<div class="table-wrap"><table><caption class="label" style="text-align:left;margin:20px 0 8px">Longlife v4 · 96 total Grok responses · 16 per arm</caption><thead><tr><th scope="col">Memory condition</th><th scope="col">History-concordant choices</th><th scope="col">Mean words supplied</th></tr></thead><tbody>
+<tr><th scope="row">SelMem ON</th><td>16/16 (100%)</td><td>22</td></tr>
+<tr><th scope="row">SelMem OFF</th><td>7/16 (43.75%)</td><td>29</td></tr>
+<tr><th scope="row">Recent episodes</th><td>5/16 (31.25%)</td><td>64</td></tr>
+<tr><th scope="row">Query-independent frequency summary</th><td>10/16 (62.5%)</td><td>64</td></tr>
+<tr><th scope="row">Query-time lexical retrieval</th><td>10/16 (62.5%)</td><td>50</td></tr>
+<tr><th scope="row">No memory</th><td>6/16 (37.5%)</td><td>0</td></tr>
+</tbody></table></div>
+<p class="note">The preregistered criterion requires <strong>12 independent domains</strong>, plus a gain of at least 10 percentage points over both summary and retrieval, with both baselines beaten in 8/12 domains. Only <strong>2</strong> were tested in that original v4 pilot; the later causal suite uses different controls. The original run records <strong>meets_preregistered_threshold: false</strong>. Histories are synthetic, source labeling uses a scripted witness, and no independent LLM judge ran. This supports a limited memory-selection result, <strong>not general RAG superiority or autonomous individuality</strong>. <a href="https://github.com/jbsalles/Selmem/blob/main/experiments/genesis/CONTEXTUAL_TRANSFER_RESULTS.md">Read all four pilots, negative controls and archive hashes</a>.</p>
+</section>
+<section id="atelier" aria-labelledby="atelier-title">
+<div class="section-head"><h2 id="atelier-title">When a trial result changes a design.</h2><p>Atelier 002 · November 2026 · 96 Grok 4.3 proposals.</p></div>
+<p>Two printmaking histories exchange which trial drew five of six observers to the target first. The actor is asked to compare the trial results when choosing a device for the new commission.</p>
+<div class="table-wrap"><table><caption class="label" style="text-align:left;margin:20px 0 8px">One blind assistant rating · 12 matched history pairs per condition</caption><thead><tr><th scope="col">Memory condition</th><th scope="col">Forward switches</th><th scope="col">Forward switches with fit ≥ 4/5 on both</th><th scope="col">Mean originality /5</th></tr></thead><tbody>
+<tr><th scope="row">No memory</th><td>1/12</td><td>0/12</td><td>1.58</td></tr>
+<tr><th scope="row">SelMem prefix</th><td>1/12</td><td>0/12</td><td>1.67</td></tr>
+<tr><th scope="row">SelMem with outcomes</th><td>10/12</td><td>4/12</td><td>1.67</td></tr>
+<tr><th scope="row">BM25</th><td>12/12</td><td>5/12</td><td>1.54</td></tr>
+</tbody></table></div>
+<p class="note">A forward switch implements interruption in the first history and concentration in the second. SelMem recalled caller-marked excerpts after four sleep cycles. BM25 retrieved both trials. The result supports transfer when the outcome is delivered to an actor explicitly asked to compare trials. Relative creativity and an advantage over retrieval remain open. <a href="https://github.com/jbsalles/Selmem/blob/main/experiments/ATELIER_TRANSFER_RESULTS.md">Full results and evidence</a>.</p>
+</section>
+<section id="creativity" aria-labelledby="creativity-title">
+<div class="section-head"><h2 id="creativity-title">Ideas worth inspecting.</h2><p>Illustrative summaries of recorded answers. These are not blind rankings.</p></div>
+<div class="grid">
+<article class="card example"><span class="tag">C0030 · sleep + guarded retelling</span><h3>Repair in small, optional moves.</h3><p>Participants rotate objects and choose a small action rather than promising a complete repair. Anyone can halt unsafe work.</p><p class="caveat">A concrete participation mechanism. Its outcome metric and extra weighing equipment need scrutiny.</p><a class="evidence-link" href="https://github.com/jbsalles/Selmem/blob/main/experiments/evidence/creative-preview-003/proposals.json">Read the original answer →</a></article>
+<article class="card example"><span class="tag">C0045 · sleep, direct gists</span><h3>A thread becomes a meeting.</h3><p>A shared story wall collects replies. A thread reaching three responses triggers a small coffee gathering.</p><p class="caveat">A plausible link from a public artifact to repeated contact. Reaching anonymous authors is underspecified.</p><a class="evidence-link" href="https://github.com/jbsalles/Selmem/blob/main/experiments/evidence/creative-preview-003/proposals.json">Read the original answer →</a></article>
+<article class="card example"><span class="tag">C0017 · no memory control</span><h3>Walk, pair, map, repeat.</h3><p>Strangers revisit local places in changing pairs, then add shared memories to a collective map over repeated sessions.</p><p class="caveat">The control matters: useful combinations also occur without SelMem memory. Examples alone cannot establish an advantage.</p><a class="evidence-link" href="https://github.com/jbsalles/Selmem/blob/main/experiments/evidence/creative-preview-003/proposals.json">Read the control answer →</a></article>
+</div>
+<p class="note">The guarded post-sleep context averaged <strong>62 words</strong>, versus about <strong>144</strong> for direct gists and <strong>593</strong> for RAG. Compression is a competing explanation to test, not an established cause of the outcome.</p>
+</section>
+<section id="atelier-004" aria-labelledby="atelier-004-title">
+<div class="section-head"><h2 id="atelier-004-title">Memory length and design transfer</h2><p>Atelier 004 · 48 Grok 4.3 layouts · 256 distractor notes per history.</p></div>
+<p>Both arms used BM25 and delivered both relevant trial reports in every prompt. All layouts passed the grid check. A successful pair follows the swapped first-glance outcome and retains a plausible route to the second target in both layouts.</p>
+<div class="table-wrap"><table><caption class="label" style="text-align:left;margin:20px 0 8px">Held-out pilot with one blind assistant rating</caption><thead><tr><th scope="col">Memory condition</th><th scope="col">Token cap</th><th scope="col">Mean memory tokens</th><th scope="col">Successful pairs</th><th scope="col">Originality /5</th><th scope="col">Utility /5</th></tr></thead><tbody>
+<tr><th scope="row">BM25 over SelMem cores</th><td>512</td><td>485</td><td>0/6</td><td>2.42</td><td>3.17</td></tr>
+<tr><th scope="row">BM25 over raw reports</th><td>512</td><td>491</td><td>3/6</td><td>2.25</td><td>3.83</td></tr>
+<tr><th scope="row">BM25 over SelMem cores</th><td>4,096</td><td>1,037</td><td>2/6</td><td>2.42</td><td>3.58</td></tr>
+<tr><th scope="row">BM25 over raw reports</th><td>4,096</td><td>4,085</td><td>4/6</td><td>2.25</td><td>3.58</td></tr>
+</tbody></table></div>
+<p class="note">The core arm uses about a quarter of the memory tokens at the wider cap. Transfer counts depend on how the rater codes ambiguous interruptions. The utility and originality means describe six commissions and one draw per condition. <a href="https://github.com/jbsalles/Selmem/blob/main/experiments/atelier-recall/ATELIER-004.md#held-out-pilot-results">Read the results and scoring method</a>.</p>
+</section>
+<section id="vangogh" aria-labelledby="vangogh-title">
+<div class="section-head"><h2 id="vangogh-title">Van Gogh memory and attribution.</h2><p>November 2026 · A targeted two-response pilot.</p></div>
+<p>A letter quotes Delacroix describing Prussian blue shadows and chrome yellow lights. The encoded trace loses the speaker. With reconstructed memory, Grok recalls having used the technique personally. With a survivor summary, it names Delacroix. Both proposals choose the same main palette.</p>
+<p>All six final memories preserve their saved chapter blocks. The full-run 8,000-token delivery budget remains unverified. This selected case exposes an attribution failure reaching generation. Creativity benefit and error frequency require further measurement.</p>
+<p><a href="https://github.com/jbsalles/Selmem/blob/main/experiments/VANGOGH_RECONSTRUCTED_RESULTS.md">Read the memory audit, pilot and limitations</a></p>
+</section>
+
+<section id="vangogh-transposition" aria-labelledby="vangogh-transposition-title">
+<div class="section-head"><h2 id="vangogh-transposition-title">The same observation takes on two meanings.</h2><p>Van Gogh memory transposition · December 2026 · eight Grok 4.3 responses.</p></div>
+<p>Two histories rehearsed the same studio observations in different pairs. The same print placement came to suggest either gradual revelation or contrast between neighbors. Three of four retellings passed the automated check and survived 30 simulated nights in storage.</p>
+<p>At day 30 the narrator returned the factual core on all four targeted traces. The rejected fourth retelling stopped the creative phase before any proposals were generated. <a href="https://github.com/jbsalles/Selmem/blob/main/experiments/VANGOGH_TRANSPOSITION_RESULTS.md">Read the checkpoints and results</a>.</p>
+</section>
+
+<section id="brussels" aria-labelledby="brussels-title">
+<div class="section-head"><h2 id="brussels-title">When a dated update reaches the model.</h2><p>Brussels shipment pilot · Grok 4.3 · 4,000 and 100,000 memory tokens.</p></div>
+<p>Seven of eight late contexts included Theo’s confirmation that the Wheatfield had arrived. None of the eight late replies identified the new custody correctly. Two proposed coordinating mounting and dispatch without grounding the change in custody.</p>
+<p>The earlier layout pilot scored 23 of 28 fact values correctly with retained SelMem passages and with raw RAG. Every layout failed the full constraints. <a href="https://github.com/jbsalles/Selmem/blob/main/experiments/vangogh-realistic/BRUSSELS-100K-V3.md#recorded-first-pass">Read the shipment results and cutoffs</a>.</p>
+</section>
+
+<section id="atelier-003" aria-labelledby="atelier-003-title">
+<div class="section-head"><h2 id="atelier-003-title">Which designs survive the constraints?</h2><p>Atelier 003 · 48 Grok 4.3 proposals · 128 memory tokens · zero distractors.</p></div>
+<p>Two workshops each supply mirrored histories that swap the observed outcomes of interruption and concentration. A forward switch follows that change in the proposed design.</p>
+<div class="table-wrap"><table><caption class="label" style="text-align:left;margin:20px 0 8px">Held-out recall and transfer · one blind assistant rater</caption><thead><tr><th scope="col">Metric</th><th scope="col">SelMem</th><th scope="col">BM25 excerpts</th></tr></thead><tbody>
+<tr><th scope="row">Both trial outcomes delivered</th><td>12/12 contexts</td><td>10/12 contexts</td></tr>
+<tr><th scope="row">Forward switches declared</th><td>12/12 pairs</td><td>11/12 pairs</td></tr>
+<tr><th scope="row">Forward switches coded blind</th><td>11/12 pairs</td><td>9/12 pairs</td></tr>
+<tr><th scope="row">Forward switches with two feasible designs</th><td>4/12 pairs</td><td>7/12 pairs</td></tr>
+</tbody></table></div>
+<p class="note">One commission accounts for the coverage difference. On the clay-disc commission, identical prompts yielded different feasibility scores across draws. In the separate offline sweep, both methods lost complete coverage at 128 tokens with 16 or 64 distractors. <a href="https://github.com/jbsalles/Selmem/blob/main/experiments/atelier-recall/RESULTS.md">Read the analysis and examine the proposals</a>.</p>
+</section>
+
+<section id="follow-up-pilots" aria-labelledby="follow-up-pilots-title">
+<div class="section-head"><h2 id="follow-up-pilots-title">Atelier and Van Gogh follow-ups</h2><p>Grok 4.3 · November–December 2026.</p></div>
+<div class="table-wrap"><table><thead><tr><th scope="col">Pilot</th><th scope="col">Recorded outcome</th></tr></thead><tbody>
+<tr><th scope="row">Atelier 004</th><td>Both reports reached 48/48 prompts. At the 4,096-token cap, strict transfer was 2/6 for SelMem cores and 4/6 for raw reports.</td></tr>
+<tr><th scope="row">Brussels 004</th><td>Seven of eight later contexts supplied the receipt. Zero replies correctly updated the Wheatfield's custody.</td></tr>
+<tr><th scope="row">Memory transposition</th><td>Three accepted retellings survived 30 nights. The acceptance gate stopped collection before any creative proposals.</td></tr>
+</tbody></table></div>
+<p class="note"><a href="https://github.com/jbsalles/Selmem/blob/main/experiments/ATELIER_VAN_GOGH_RESULTS.md">Read the pilot scores and limits</a></p>
+</section>
+
+<section id="record" aria-labelledby="record-title">
+<div class="section-head"><h2 id="record-title">The run record.</h2><p>Completed collections are evidence that a protocol ran. Effectiveness still requires evaluation.</p></div>
+<div class="table-wrap"><table><caption class="label" style="text-align:left;margin-bottom:12px">Recorded creative experiments</caption><thead><tr><th scope="col">Lot</th><th scope="col">Recorded rows</th><th scope="col">Intervention</th><th scope="col">Boundary</th></tr></thead><tbody>
+<tr><th scope="row"><a href="https://github.com/jbsalles/Selmem/blob/main/experiments/ATELIER_TRANSFER_RESULTS.md">Atelier 002</a></th><td>96</td><td>Exchanged success counts in two observed trials</td><td>Fixed recall and one blind assistant rating</td></tr>
+<tr><th scope="row"><a href="https://github.com/jbsalles/Selmem/blob/main/experiments/evidence/creative-preview-003/provenance.json">Preview 003</a></th><td>60</td><td>Fresh 788-turn encoding, twenty sleep cycles, five conditions</td><td>Matched direct generation; profiles/axioms and response selector excluded</td></tr>
+<tr><th scope="row"><a href="https://github.com/jbsalles/Selmem/blob/main/experiments/evidence/creative-replay-003/provenance.json">Replay 003</a></th><td>72</td><td>Frozen source selection; task-blind retelling and guard</td><td>Controlled readout; no fresh encoding</td></tr>
+<tr><th scope="row"><a href="https://github.com/jbsalles/Selmem/blob/main/experiments/evidence/creative-replay-004/provenance.json">Replay 004</a></th><td>72</td><td>Structured final memory delivery</td><td>Reuses replay 003 readouts; not an independent replication</td></tr>
+<tr><th scope="row"><a href="https://github.com/jbsalles/Selmem/blob/main/experiments/evidence/memory-influence-005/provenance.json">Influence 005</a></th><td>72</td><td>Anonymous grounding reevaluation</td><td>Reuses 24 direct answers, 48 pools and 48 quality results</td></tr>
+<tr><th scope="row"><a href="#vangogh-transposition">Memory transposition</a></th><td>8 memory responses, 0 designs</td><td>Different learned associations for the same studio events</td><td>Three retained interpretations, four factual recalls at day 30</td></tr>
+<tr><th scope="row"><a href="#brussels">Brussels shipment</a></th><td>16 responses</td><td>Two cutoffs, two memory budgets and four evidence conditions</td><td>One shipment transition, one response per condition and cutoff</td></tr>
+</tbody></table></div>
+</section>
+<section aria-labelledby="next-title"><div class="section-head"><h2 id="next-title">Keep the question open.</h2></div>
+<div class="split"><div><h3>What the evidence supports</h3><ul><li>Selective admission and sleep produce inspectable memory changes.</li><li>Post-recall memory cuts change choices in the versioned context-cued suite.</li><li>Concrete proposals and selection tradeoffs can be audited.</li><li>Creative examples justify more controlled investigation.</li></ul></div><div><h3>What still needs demonstrating</h3><ul><li>An independent blind utility–originality advantage over controls.</li><li>Pre-retrieval lesions separating direct belief delivery from episode cueing.</li><li>Replication with fresh histories, unrelated behavioral axes and other models.</li></ul></div></div>
+<details><summary>Scope, negative results and reproduction</summary><p>The ledger also records admission loss, null sleep comparisons, factual abstentions and a persistence defect. A complete archive and its original build are required to resume a run. Atelier 002, 003 and 004 each include one blind assistant rating. See the <a href="https://github.com/jbsalles/Selmem/blob/main/experiments/RESULTS.md">ledger</a>, <a href="https://github.com/jbsalles/Selmem/blob/main/experiments/REPRODUCIBILITY.md">reproduction guide</a> and <a href="https://github.com/jbsalles/Selmem/blob/main/experiments/evidence/README.md">evidence provenance</a>.</p></details>
+</section>
+</main>
+<footer><p>SelMem · Experimental results, not a personality or consciousness claim.<br>Published examples are fallible model outputs. LoCoMo-derived tasks are not official benchmark scores.</p><p><a href="https://github.com/jbsalles/Selmem/blob/main/WHITEPAPER.md">Whitepaper</a> · <a href="https://github.com/jbsalles/Selmem/blob/main/experiments/README.md">Replay protocols</a></p></footer>
+</div>
+</body>
+</html>
