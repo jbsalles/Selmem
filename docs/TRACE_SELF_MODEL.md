@@ -219,3 +219,22 @@ The causal v2 extension provides two explicit one-response APIs:
 Both retain typed-facet checks; the context is consumed for one response. Episode JSON carries the episode's stored scope facets. These are opt-in routes, not automatic contextual extraction from ordinary chat. Native statements and actor questions are preserved; no separate predicted-action instruction is appended. The v2 preflight blocks actor calls and resume if exposure fails.
 
 Removing a belief from a packet after this recall does not remove its earlier influence on episode selection. The reported 8.7-point belief-delivery gap is a direct post-recall contrast; the total contribution requires a lesion before retrieval. The measurements remain synthetic, single-model and concentrated on one calm/social axis. No new preference-formation or creativity result is established.
+
+
+## Incremental consolidation of the contextual self
+
+The resumable SQLite night builds and persists a dependency catalog of lived
+trace and axiom IDs. Revision work follows appraisal links; action evidence
+includes time-due eligibility and co-recall changes. Scoped recovery uses
+shared observed facets across schemas, not only the current schema. A
+structural unit receives the complete dependency family. Dirty selection
+and its resulting checkpoint commit atomically with the memory effects.
+The global scope capacity still includes clean propositions.
+
+These queues change the timing of review, not the evidence standard for a
+belief. Two clean families per executed lane are revisited each night even
+without input. Weather, deep rumination and identity decay continue on
+independent schedules. Keep the book quiescent during a resumable night
+and rebind the same services when reopening. The exact path remains the
+experimental reference; schedule parity has not yet been established by
+long-horizon paired tests. See [Scaling](SCALING.md).

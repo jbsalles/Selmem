@@ -101,6 +101,12 @@ fixtures, memory counts and selected core fingerprints.
 
 ## Cold SQLite pages and resumable sleep
 
+See [operating modes and deployment constraints](docs/SCALING.md) and
+[the December scaling review](docs/SCALING_REVIEW_68fe795.md). Paging,
+candidate discovery and sleep scheduling are separate policies. The HTTP
+daemon's adaptive flag selects candidate/link policy and legacy sleep
+budgets, not the paged/resumable Rust APIs.
+
 The live book still contains all logical IDs. In paged mode an active trace
 is resident; Cold, Myth and Latent traces have a compact catalog entry and a
 lazy SQLite locator. Sealed archives also use lazy locators and are never
@@ -113,7 +119,8 @@ records are errors, never negative evidence. The opt-in mode assumes one
 writer and checks the database generation on page faults and commits.
 
 The derived index initially scans cold trace projections (not the drift or
-operation history, except legacy interpretation recovery). Projections
+operation history, except legacy interpretation recovery) and is rebuilt on
+reopen. Projections
 never enter the lived book or the archive. They include lexical tokens,
 reported subjects, approximate vector signatures and group membership.
 Paged vector lookup limits the signature shortlist before exact cosine
@@ -213,12 +220,18 @@ or high-fan-out evidence group may still materialize many traces. First
 catalog construction and reopening its compact metadata are linear;
 postings, associations and queues retain linear or graph-dependent
 memory cost. Temporal weather and deep rumination still have independent
-book-wide scheduling. Other metadata (observation evidence, association
+book-wide scheduling. The resumable weather phase uses all due IDs, not
+the legacy adaptive weather quota. Rewrite batches have a local budget,
+not a whole-night provider-call ceiling. The scheduled protocol protects
+durable memory effects, not exactly-once remote inference. Other metadata (observation evidence, association
 graph, pending-night list) still has its existing serialization cost,
 although unchanged metadata rows are no longer rewritten. Exact retrieval,
 bulk mutation and reindexing may also load the book. This is not a hard
 RAM cap or a claim of constant-time sleep. Keep the book quiescent
-throughout a resumable night; ingest new events after it completes.
+throughout a resumable night; ingest new events, run mutable recall and make
+operator edits after it completes. The host must enforce this contract:
+the legacy sleep entry points reject overlap, but arbitrary public map
+mutations are not locked out.
 Incremental bootstrap can revisit all eligible contexts over successive
 nights, while exhaustive mode retains its legacy per-night cap. Retain
 exhaustive mode for historical experiment reproduction.

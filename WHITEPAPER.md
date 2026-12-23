@@ -223,6 +223,34 @@ The model sees gist, core, schema, affect, fidelity, confidence, mood, living ax
 
 ---
 
+## Engineering for long-lived books (December 2026)
+
+The storage and scheduling layer now separates candidate generation from the
+native memory policy. Adaptive retrieval nominates live representations
+using lexical, vector, salience and graph signals; the native selection and
+grounding mechanisms still decide what to deliver. Cold SQLite paging
+keeps inactive payloads and sealed archives on disk until accessed. Key-based
+transactional writes and normalized checkpoint rows avoid repeatedly writing
+the entire book or an unchanged sleep queue.
+
+A resumable night schedules complete structural dependencies rather than
+rebuilding every belief and family from scratch. Evidence changes invalidate
+affected revision, action, scope, identity and schema groups. Independent
+temporal weather and deep reconstructive passes remain active, and clean
+groups receive periodic review. An idle organ can become eligible for
+deep sleep without new experiences; the host must invoke the mechanism.
+
+This is an engineering change, not a new account of cognition. It deliberately
+preserves the distinction between factual evidence and mutable interpretation.
+The candidate quota, scheduling frequency and checkpoint size may change
+which memories influence later behavior, so exact/adaptive comparisons
+require new paired measurements. No asymptotic RAM bound, million-trace
+benchmark result, or improvement in creativity has been demonstrated here.
+The historical exhaustive results below are unchanged. See
+[Scaling](docs/SCALING.md) and [implementation review](docs/SCALING_REVIEW_68fe795.md).
+
+---
+
 ## Conclusions from the benches
 
 Tables and observations: **[experiments/RESULTS.md](experiments/RESULTS.md)**. Commands and replay: [experiments/README.md](experiments/README.md). Historical runs remain audit evidence for their recorded manifests; retired launchers are not commands for the current organ.

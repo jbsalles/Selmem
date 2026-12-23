@@ -163,3 +163,14 @@ bypasses the organ mouth: use the new memory replay runner to evaluate the new
 contract, rather than relaunching replay-009 with different config keys.
 
 Current defaults are described here; historical patch installation notes are retained in Git history.
+
+
+## Indexed discovery versus delivery
+
+Adaptive candidate discovery changes the shortlist, not the structured
+context budget. The native ranker, evidence protections, reconstruction
+and final context packing still apply. Factual, marked/lineage and small
+book routes remain exhaustive. A candidate quota limits individual lanes,
+not the final context word/token count or a total disk-read cap. Use
+[Scaling](SCALING.md) to choose modes and compare selected-ID overlap
+before attributing behavioral changes to memory context length.

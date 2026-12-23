@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="900" height="356" viewBox="0 0 900 356" role="img" aria-labelledby="title description">
   <title id="title">SelMem architecture</title>
-  <desc id="description">One SelectiveMemory instance exposes encoding, sleep and recall independently. All three read and update a shared MemoryStore. An explicit audit reads the archived text. A snapshot saves the state to SQLite or SELMEM1.</desc>
+  <desc id="description">One SelectiveMemory instance exposes encoding, sleep and recall independently. All three read and update a shared MemoryStore. An explicit audit reads the archived text. SQLite commits changed state and supports optional cold paging; SELMEM1 saves a full snapshot.</desc>
   <defs>
     <marker id="arrow" markerWidth="7" markerHeight="7" refX="5.6" refY="3.5" orient="auto-start-reverse" markerUnits="userSpaceOnUse">
       <path d="M0 0 7 3.5 0 7Z" fill="#121212"/>
@@ -49,6 +49,6 @@
   <path class="link both" d="M676 292v19"/>
   <g text-anchor="middle">
     <text x="224" y="338"><tspan class="call">audit(id)</tspan> · Read the admitted text</text>
-    <text x="676" y="338"><tspan class="call">save() / open()</tspan> · SQLite or SELMEM1</text>
+    <text x="676" y="338"><tspan class="call">save() / open()</tspan> · SQLite delta or SELMEM1</text>
   </g>
 </svg>

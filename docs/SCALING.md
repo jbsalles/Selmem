@@ -1,124 +1,223 @@
-# Adaptive retrieval and incremental persistence
+# Scaling the memory organ
 
-This implementation separates persistence, candidate discovery and SelMem's
-native memory policy. It is an initial scaling migration, not a claim that
-the engine has bounded RAM or that it has been validated at a million traces.
+SelMem separates durable storage, candidate discovery, and the cognitive
+policy that selects, reconstructs, forgets and consolidates lived memories.
+SQLite is the authoritative local book, not a RAG pipeline. Search never
+indexes the sealed verbatim archive. Replacing SQLite with a vector search
+service would not by itself solve persistence, identity or sleep costs.
 
-## Modes
+The December 2026 scaling changes introduce adaptive retrieval, sparse
+relationships, incremental SQLite writes, cold payload paging, resumable
+sleep and persistent dependency scheduling. These are engineering mechanisms,
+not evidence of semantic equivalence, a creativity advantage, or bounded
+memory at a million traces.
 
-The Rust default is the exhaustive research reference. Enable adaptive mode:
+## Operating modes
+
+| API / policy | Retrieval | Persistence and sleep |
+| --- | --- | --- |
+| `new` / `open` (defaults) | Exhaustive research reference | In-memory payloads; SQLite delta saves or full SELMEM1 snapshots; legacy `sleep` / `sleep_deep` |
+| `set_scalability(ScalabilityOptions::adaptive())` | Indexed ordinary recall; sparse new cue/schema links | Legacy sleep uses a bounded weather subset and a rotating rewrite scan |
+| `open_paged` / `open_paged_with_embedder` | Adaptive by default | SQLite cold pages and an independent organ clock; ordinary saves or commit-and-evict checkpoints |
+| `sleep_step(units, force_deep)` on a SQLite path | Current retrieval policy | Durable scheduled night, independent of the legacy weather quota; checkpoints also enable paging |
+
+The default Rust mode is exhaustive. The HTTP daemon exposes `--scaling adaptive`
+or `SELMEM_SCALING=adaptive`; this alone does not select cold paging or the
+resumable night API. Use distinct books for reference/adaptive experiments.
+The runtime scaling options are not memory content; reapply custom options on
+reopen. Switching a sparse book back to exact does not recover its missing
+historical explicit edges.
+
+Adaptive defaults: 128 candidates per lane, implicit shared-schema and
+shared-cue membership, and 2,048 due traces per **legacy** weather pass.
+A zero candidate quota means exhaustive candidate discovery; a zero legacy
+weather budget means exhaustive weather, not disabled aging.
+
+## Cold payloads and transaction boundaries
+
+`MemoryBackend` separates SQLite from the flat SELMEM1 container.
+`TrackedMap<V>` records key-specific mutations and deletions independently
+for persistence and the derived search index. Bulk mutable operations
+conservatively invalidate the whole map. Map keys must match record IDs.
+
+A paged open keeps active traces, axioms, centers, graphs and compact
+metadata in memory. Cold, Myth and Latent traces retain logical IDs and
+page headers; their full gist, vectors, cues, factual passages, operations
+and drift history are loaded on demand. Sealed archives also use lazy
+locators. A read may cache a value; a mutation promotes it into the dirty
+resident map. Successful checkpoints commit the mutation before making
+non-active traces and archives evictable. `evict_cold_reads()` only drops
+immutable caches, never unsaved edits. `resident_len()` counts materialized
+records (including read caches); `len()` counts logical IDs, not bytes.
+
+SQLite synchronizes changed parent records and their dependent rows in
+one transaction. Unchanged metadata values are not rewritten; several
+whole-map metadata values still require serialization. New databases,
+ordinary non-paged reopens, changed paths or bulk replacements can require
+full synchronization. SELMEM1 remains a full snapshot format.
+
+Use a single owner of a database. Paged reads on cache misses and paged
+saves check the original path and commit generation. A missing row or a
+stale generation is an error, not absence of evidence.
+`TrackedMap::try_get` exposes fallible reads; legacy borrowed getters
+fail-stop on disk errors. Normal non-paged saves may fall back to a full
+replacement on a token mismatch: this is **not** concurrent conflict
+resolution. Back up historical databases and avoid old writers.
+
+Legacy SQLite databases without a commit token need one ordinary open/save
+before paged open. Use the same embedder coordinate space at reopen;
+changing it can require a whole-book reindex.
+
+## Candidate generation and memory delivery
+
+The in-process index uses lexical postings, deterministic locality-sensitive
+vector signatures, personal salience, strong identity support and graph
+neighbors to nominate candidates. In paged mode the initial index scans
+compact trace projections rather than loading complete drift and operation
+histories. It is rebuilt on reopen. A bounded signature shortlist precedes
+exact cosine verification for paged vector candidates. SelMem's native
+ranking, grounding, intent, scope, selection and context budgets still
+determine what reaches the actor.
+
+Factual and marked/lineage intervention retrieval and small books remain
+exhaustive. Adaptive lexical novelty uses exact token sets; semantic
+novelty still scans stored vectors. Multipart novelty keeps a frozen
+pre-event reference. The index tracks mutation, reconstruction, suppression
+and removal.
+
+Sparse relationships replace new pairwise common-cue/schema edges with
+membership indexes. Explicit merge edges and learned co-recall remain
+separate. Existing dense edges are retained because their origin cannot
+be reliably inferred; old books are not automatically compacted.
+
+The candidate quota is not a hard cap on all scan, page-read or actor
+work. Large postings, vector buckets, identity-support checks,
+association scans and exhaustive routes can still be expensive.
+
+## A resumable night
 
 ```rust
-use selmem::{EntityProfile, SelectiveMemory, ScalabilityOptions};
-let mut organ = SelectiveMemory::new(EntityProfile::new("Claire"));
-organ.set_scalability(ScalabilityOptions::adaptive());
+use selmem::{EntityProfile, SelectiveMemory};
+
+fn run_night() -> std::io::Result<()> {
+    let mut organ =
+        SelectiveMemory::open_paged("memory.db", EntityProfile::new("Claire"))?;
+    // Reconnect the narrator, scorer and matching embedding service if used.
+    if !organ.sleep_in_progress() {
+        organ.live("A curator returned an invaluable sketch.");
+        organ.checkpoint_paged()?;
+    }
+    loop {
+        let step = organ.sleep_step(256, false)?;
+        if step.completed {
+            break;
+        }
+    }
+    Ok(())
+}
 ```
 
-The HTTP daemon accepts `--scaling adaptive` or `SELMEM_SCALING=adaptive`.
-The options are runtime policy, not memories; reapply them after reopening.
-For paired experiments, use independently created books in each mode.
-Do not toggle a previously sparse book back to exact mode and call it a
-historical exhaustive control: old implicit links cannot be reconstructed
-as historical explicit edges.
+A new night chooses shallow/deep from the ordinary evidence trigger,
+an explicit force flag, or autonomous deep eligibility. A pending night
+resumes its persisted phase and kind; `force_deep` does not replace it.
+The host supplies positive work units, calls until `completed`, and keeps
+the book quiescent between steps. Units bound trace scans; a structural
+reducer handles a complete dependency family even if it is large.
+Keep the same profile, clock policy, organ cut and services across a night.
+Do not mix legacy sleep calls, new events, mutable recall, or operator
+edits into an unfinished night.
 
-The adaptive defaults are 128 candidates per lane, implicit schema/cue
-membership, and 2,048 due traces per weather pass. These are engineering
-starting points, not experimentally optimized parameters. Zero candidate
-quota disables approximate recall; zero weather budget disables scheduling.
+Each step commits previously admitted work, runs its next unit, and commits
+the effects and cursor together. On failure reopen the database to resume
+from the durable cursor rather than retrying the mutated in-memory organ.
+This does not make external narrator/scorer requests exactly-once: a
+request made before a failed commit may be repeated.
 
-## Storage
+### Dirty families are not a drift gate
 
-`persist::MemoryBackend` separates SQLite and the SELMEM1 file container
-from the engine. A tracked map captures touched keys, deletes and
-conservative invalidation when a caller takes bulk mutable access. SQLite
-uses a commit token and map generations to synchronize changed parent records
-and their dependent rows in a transaction. Indexes on child ownership avoid
-whole-table scans for targeted deletes. A failed transaction leaves the
-pending changes intact. The first save of a new/reopened book, changed path,
-or bulk replacement can require a full synchronization. Metadata is still
-written as a small snapshot. The flat-file backend still writes a full snapshot.
+The first incremental night builds a compact dependency catalog in trace
+batches. Thereafter, new evidence, changes in relevant signatures,
+suppression, release, merges and direct tracked changes invalidate
+affected families. Revision groups follow appraisal links. Scope recovery
+can follow facets across schemas; action groups account for time-due
+evidence and active co-recall. Ladder families, contextual trait groups,
+schema centers and merge groups have separate queues. Complete group
+membership and the global scope capacity are preserved.
 
-SQLite remains a single-owner persistence format. Do not have multiple
-independent live organs writing the same file. A token mismatch triggers a full
-snapshot synchronization, not optimistic concurrent editing or conflict merge.
-Back up existing databases before upgrading.
+Dirty work is consumed when assigned to a durable stage queue. Changed
+members can requeue work. Each executed structural lane additionally
+revisits two clean families per night using a persisted round-robin cursor.
+Changing the runtime profile, cut, scope setting or scorer name invalidates
+the catalog. Explicitly call `store.invalidate_family_schedule()` after
+changing a custom narrator or the behavior of a same-name scorer.
 
-The public book fields are now `TrackedMap<V>` rather than raw HashMaps.
-Ordinary map reads, key-specific mutations and bulk access work through the
-wrapper. A caller constructing a raw HashMap can assign it with `.into()`.
-Bulk mutable access intentionally invalidates the entire derived state.
-Persisted record IDs must agree with their map keys.
+Weather and due-anchor aging use the complete due set for the started
+night, not merely dirty families and not the legacy 2,048-trace quota.
+Deep nights retain independent confabulation, gravitational and narrative
+rewrite passes. Living axioms still rust; release and anchor passes
+remain scheduled independently. An idle nonempty book becomes eligible
+for deep sleep after seven simulated days since the previous deep night
+(or oldest retained trace before the first deep night). The host must
+still call sleep: there is no background worker and no guarantee that
+each eligible trace will be rewritten.
 
-## Candidate generation
+`sleep_step` is bounded/resumable work, not necessarily a bounded whole
+night. Narrative rewriting uses batches of at most six IDs; the rewrite
+budget is local to each invocation, not a persistent whole-night provider
+call limit. A full incremental deep night can do more remote work than
+one legacy deep night. Weather can itself dirty structural dependencies.
 
-The derived index contains only live trace representations, never sealed
-archive text. Lexical postings, deterministic locality-sensitive vector
-signatures (with cosine verification), personal salience, strong identity
-support and bounded graph neighbors nominate candidates. Native SelMem
-relevance, access, grounding, intent, scope and selection still rerank
-those nominations. Practice witnesses and contrast boundaries are included.
-There is no claim of HNSW-equivalent quality or guaranteed ANN recall.
+### Normalized checkpoint persistence
 
-Factual and marked/lineage intervention retrieval stay exhaustive, as do
-small books. Direct lexical novelty can use exact token postings in adaptive
-mode; semantic novelty stays an exact scan (without copying all vectors).
-Multipart novelty keeps the frozen pre-event reference, and suppressed
-traces no longer affect novelty. The index tracks inserts, removals,
-suppression, reconstruction and bulk changes; it is rebuilt on reopen.
-The vector lane indexes the stored embeddings, including the existing
-engine policy for when an embedding is regenerated.
+Version 3 stores the phase, offset and other scalar progress in a header;
+queues, initial latent/pending IDs and temporary group members occupy
+separate SQLite rows. A new stage replaces its queue; group appends write
+new members only. Family owner records and dirty flags use changed-key
+synchronization. Queue selection, dirty consumption, trace/axiom effects
+and cursor advancement commit together. The deep date and consumed pending
+IDs advance only when the night completes.
 
-Sparse mode represents shared cue/schema groups as memberships rather than
-new pairwise edges. Explicit merge edges and learned co-recall associations
-remain separate; existing explicit edges are retained because their origin
-cannot reliably be inferred. Legacy dense snapshots are not automatically
-compacted. Sparse lineage uses current membership, not historic cue links.
+Checkpoint versions 1 and 2 are read and upgraded on save; an already
+running legacy night finishes in its original scheduling mode. Schema
+migration is additive. Finish a scheduled night before exporting to the
+flat-file backend.
 
-## Sleep
-
-Adaptive weather processes oldest due traces first using persisted
-consolidation timestamps. Aging of anchors follows this subset.
-The reconstruction pass limits examined traces and narrator rewrite attempts;
-a runtime cursor rotates its scan. Established consolidation, identity,
-merge and release safeguards remain in place. Schema centers group episodes
-once instead of rescanning the entire book for every schema.
-
-This is not a completely incremental sleep engine: belief/identity
-consolidation, some merge/release work and access checks still scan the book.
-A schedule can change the timing of forgetting, reconstruction and belief
-formation, so results must not be presented as equivalent to the exhaustive
-reference without paired measurements.
-
-## Benchmark
+## Validation and known scaling limits
 
 ```bash
 ./run.sh test --all-targets
 ./run.sh test --doc
-./run.sh run --release --bin selmem-scale -- --mode adaptive --count 10000 --samples 5
 ./run.sh run --release --bin selmem-scale -- --mode exact --count 10000 --samples 5
-./run.sh run --release --bin selmem-scale -- --mode adaptive --count 100000 --samples 5 --db target/scale-100k.db
+./run.sh run --release --bin selmem-scale -- --mode adaptive --count 10000 --samples 5
+./run.sh run --release --bin selmem-scale -- --mode paged --count 10000 --samples 5 --db target/scale-paged-10k.db --sleep
 ```
 
-Use a new SQLite path on each run. Optional `--sleep` times a night.
-The benchmark seeds synthetic traces directly, then times cold/warm recall,
-one real admission and optional initial/delta persistence and sleep. Its
-hit flag is a controlled lexical witness, not a creativity or semantic
-recall benchmark. Peak RSS is reported on Linux. Seeded traces do not include
-large sealed archives; real archival RSS is therefore not measured by this
-fixture. Run 10k and 100k before attempting 1m.
+Use a new database path for every run. Repeat with 100,000 traces after the
+10,000-trace probe; attempt 1 million only after measuring resource growth.
+The synthetic harness seeds traces directly, times cold/warm recall,
+admission, persistence and optional sleep, and reports phase times and
+resident counts in paged mode. Its hit flag is a controlled lexical
+witness, not a semantic or creative benchmark. Linux peak RSS includes
+seeding, and the fixture lacks realistic sealed archives. Measure a separate
+reopen process to isolate cold-open RSS.
 
-## Remaining scaling work
+Remaining bottlenecks include:
 
-- Move the authoritative cold archive and inactive trace payloads off RAM,
-  with explicit read-only audit access and indexed lookup by stable ID.
-  The current public reference-returning archive API and direct book
-  mutations need a separate API migration. SQLite open still loads the book.
-- Replace the in-process vector sketch with a pluggable ANN backend if
-  benchmarked recall/latency warrants it. Frequent lexical terms or large
-  vector buckets may still examine many records.
-- Incrementally index personal-belief/scope dependencies and schedule
-  dirty consolidation groups. The archive and retrieval are intentionally
-  separated before changing those mechanisms.
-- Run reference vs adaptive GENESIS, contextual and Van Gogh comparisons:
-  admission parity, suppression, factual retrieval, selected-ID overlap,
-  identity divergence, creativity, latency, peak RSS and actual provider calls.
+- Initial projection/index and family catalog construction; logical IDs,
+  postings, family dependencies and active trace payloads are still resident.
+- Semantic novelty, exhaustive recall, identity-support checks, and some
+  rewrite guards can still hydrate broad portions of the book.
+- Temporal queues, cache eviction and whole metadata serialization still
+  involve linear work. Large dependency families may need substantial RAM.
+- The two-clean-family review quota trades structural review frequency for
+  cost. A rare clean family in a very large lane may wait many nights.
+- There is no measured guarantee yet of exact/adaptive parity or of
+  improved long-run creativity and identity. Retain the exhaustive baseline.
+
+For paired GENESIS, contextual and Van Gogh runs, record admission parity,
+suppression/factual retrieval, selected-ID overlap, belief/scope revisions,
+identity divergence, creative outputs, per-phase latency, peak RSS and
+actual HTTP attempts (including retries). See the
+[architecture](../ARCHITECTURE.md#cold-sqlite-pages-and-resumable-sleep) and
+[four-commit review](SCALING_REVIEW_68fe795.md) for implementation details
+and follow-up priorities.

@@ -311,7 +311,7 @@ h1{font-size:clamp(38px,3.8vw,60px)}
       </section>
     </div>
     <div class="store">
-      <div class="bar"><strong>MemoryStore</strong> Shared state in memory <span>Selfhood &nbsp;·&nbsp; World &nbsp;·&nbsp; Log</span></div>
+      <div class="bar"><strong>MemoryStore</strong> Shared logical book <span>Selfhood &nbsp;·&nbsp; World &nbsp;·&nbsp; Log</span></div>
       <div class="grid">
         <a href="#M1"><small>M1</small><strong>Traces and personal experience</strong><code>MemoryTrace · SelfMemory</code>Core, gist, fact, interpretation, affect, context and expectations.</a>
         <a href="#M2"><small>M2</small><strong>Identity and prototypes</strong><code>IdentityAxiom · SchemaCenter</code>Evidence links axioms to traces. A prototype represents a schema.</a>
@@ -321,7 +321,7 @@ h1{font-size:clamp(38px,3.8vw,60px)}
     </div>
     <div class="host">
       <a href="#P1"><small>P1</small><strong>Operator controls and rules</strong><code>pin · suppress · unsuppress · reinterpret</code>Protect, hide or reinterpret a trace. A registry can supply applicable rules and exceptions.</a>
-      <a href="#P2"><small>P2</small><strong>Persistence and recovery</strong><code>save() · open()</code>Snapshot the store, profile, mood, clock and settings. SQLite for <code>.db</code>, <code>.sqlite</code> and <code>.sqlite3</code>. Other paths use SELMEM1.</a>
+      <a href="#P2"><small>P2</small><strong>Persistence and recovery</strong><code>save() · open_paged() · sleep_step()</code>SQLite delta commits, optional cold paging and resumable sleep. SELMEM1 remains a full snapshot.</a>
       <a href="#P3"><small>P3</small><strong>Feedback from action outcomes</strong><code>record_action_result() · POST /experience</code>Verified trials return to encoding. Comparable outcomes can change a preference during sleep.</a>
     </div>
   </div>
@@ -645,7 +645,7 @@ h1{font-size:clamp(38px,3.8vw,60px)}
     <div class="overline"><b>B1</b> Sleep and consolidation <a href="#diagram">↑ Diagram</a></div>
     <h2 id="B1-title">Choose the sleep cycle</h2>
     <h3 class="question">What triggers deep sleep?</h3>
-    <p class="intro">The number and emotional load of new personal traces determine sleep depth. Elapsed time mainly governs aging. The two controls operate independently.</p>
+    <p class="intro">The ordinary branch uses the number and emotional load of new personal traces. Elapsed time governs aging. The resumable night also supports periodic deep sleep without fresh evidence.</p>
     <ol class="flow" aria-label="Steps"><li>Dialogue and queue</li><li>Check new traces</li><li>Light or deep sleep</li></ol>
   </header>
   <div class="copy">
@@ -655,17 +655,19 @@ h1{font-size:clamp(38px,3.8vw,60px)}
     <p><code>POST /sleep</code> copies the conversation, groups and deduplicates user messages, creates mostly <code>World</code> entries, and advances time according to the clock scale. After sleep it weakens dialogue traces, tries to retain a memory of the cycle, restores the turns, and saves.</p>
     <h3>Choose the branch</h3>
     <p>The engine counts new <code>Selfhood</code> traces and sums intensity and disgust. With the standard settings, one new trace or a combined load of at least 9 suffices. <code>sleep_deep()</code> forces the deep branch. Light sleep goes straight from B2 to B4.</p>
+    <h3>Resumable SQLite nights</h3>
+    <p><code>sleep_step(units, force_deep)</code> resumes a stored phase and queue. A nonempty idle book can become eligible for deep sleep after seven simulated days. The host still calls the API; no timer runs in the background. Adaptive mode in the daemon does not automatically select resumable sleep.</p>
   </div>
   <aside class="note">
     <h3>How to read new_hours</h3>
-    <p>This field counts new personal entries. One new trace can trigger deep sleep after a minute. Conversely, a long wait with no new personal input may lead to light sleep.</p>
+    <p>This field counts new personal entries. One new trace can trigger deep sleep after a minute. Conversely, legacy sleep after a long idle period may be light. The resumable path also checks the seven-day deep interval.</p>
   </aside>
   <div class="source">
     <h3>Source code and tests</h3>
-    <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/engine.rs#L659-L688">Rust dialogue</a>
+    <a href="https://github.com/jbsalles/Selmem/blob/68fe7950bb4c4ec6a8ab62d05e7f222d0c97717a/src/engine.rs#L822-L859">Rust dialogue</a>
     <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/net/api/routes.rs#L337-L365">Server</a>
     <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/core/store.rs#L122-L148">Counter</a>
-    <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/dream/night.rs#L38-L51">Decision</a>
+    <a href="https://github.com/jbsalles/Selmem/blob/68fe7950bb4c4ec6a8ab62d05e7f222d0c97717a/src/dream/incremental.rs#L446-L513">Decision</a>
   </div>
   <nav class="footnav" aria-label="B1 navigation">
     <a href="#A4">← Previous · A4</a><a href="#contents" class="seq">Guide · 09 / 29</a><a href="#B2">Next · B2 →</a>
@@ -687,6 +689,8 @@ h1{font-size:clamp(38px,3.8vw,60px)}
     <p>Access depends mainly on time since use and repetition. Detail retention depends on age and a stability estimate based on salience, intensity, permanence, anchoring, and repetition. An episode can remain easy to retrieve after its account has lost much of its detail.</p>
     <h3>Update trace state</h3>
     <p>For eligible traces, the standard profile uses access thresholds of 0.12 for <code>Cold</code>, 0.04 for <code>Myth</code>, and 0.02 for <code>Latent</code>. A sharp decrease can skip states. Traces with permanence of at least 0.80 are exempt from this cooling process.</p>
+    <h3>Schedule structural work without stopping aging</h3>
+    <p>In resumable sleep, changed evidence invalidates complete revision, action and scope families. Two clean families per executed lane receive periodic review. Due weather and anchor aging follow their own queues, regardless of structural dirt. A trace scan is batched; a family reducer retains its complete evidence.</p>
   </div>
   <aside class="note">
     <h3>How to diagnose forgetting</h3>
@@ -698,6 +702,7 @@ h1{font-size:clamp(38px,3.8vw,60px)}
     <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/core/self_model/consolidation.rs#L15-L103">Revision</a>
     <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/dream/drift.rs#L51-L103">Detail</a>
     <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/dream/weather.rs#L123-L141">States</a>
+    <a href="https://github.com/jbsalles/Selmem/blob/68fe7950bb4c4ec6a8ab62d05e7f222d0c97717a/src/dream/families.rs">Dirty families</a>
   </div>
   <nav class="footnav" aria-label="B2 navigation">
     <a href="#B1">← Previous · B1</a><a href="#contents" class="seq">Guide · 10 / 29</a><a href="#B3">Next · B3 →</a>
@@ -716,7 +721,7 @@ h1{font-size:clamp(38px,3.8vw,60px)}
     <h3>1 and 2 · Fill gaps and extract patterns</h3>
     <p>For a severely degraded trace with little protection, confabulation can borrow a clause from an existing prototype or axiom. If axiom formation is enabled, the engine then extracts patterns, beliefs, and traits from compatible episodes.</p>
     <h3>3 and 4 · Recenter and rewrite</h3>
-    <p>The engine recomputes prototypes and may move some peripheral accounts toward the center. The narrator can consult up to three neighbors and a central episode if available. The evaluator rejects inconclusive rewrites. A validated account may leave a separate interpretation.</p>
+    <p>The engine recomputes prototypes (dirty schemas and periodic clean reviews in resumable mode) and may move some peripheral accounts toward the center. The narrator can consult up to three neighbors and a central episode if available. The evaluator rejects inconclusive rewrites. A validated account may leave a separate interpretation.</p>
     <h3>5 · Merge episodes</h3>
     <p>Within a schema, the default minimum similarity is 0.32. Personal stakes, dates, origins, and protections can block a merge. The absorbed episode becomes <code>Myth</code>. The surviving core can gain up to four additional words after validation.</p>
   </div>
@@ -731,6 +736,7 @@ h1{font-size:clamp(38px,3.8vw,60px)}
     <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/dream/rewrite.rs#L31-L164">Rewrite</a>
     <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/dream/merge.rs#L87-L168">Merge</a>
     <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/dream/merge.rs#L278-L303">Core</a>
+    <a href="https://github.com/jbsalles/Selmem/blob/68fe7950bb4c4ec6a8ab62d05e7f222d0c97717a/src/dream/incremental.rs">Resumable phases</a>
   </div>
   <nav class="footnav" aria-label="B3 navigation">
     <a href="#B2">← Previous · B2</a><a href="#contents" class="seq">Guide · 11 / 29</a><a href="#B3b">Next · B3b →</a>
@@ -844,6 +850,8 @@ h1{font-size:clamp(38px,3.8vw,60px)}
   <div class="copy">
     <h3>Build the query</h3>
     <p>The conversation topic can clarify a question. For cued decisions, <code>open_mouth_in_context_cued</code> can add up to four applicable belief accounts. Supplying explicit context alone does not trigger this expansion. Ordinary retrieval excludes masked and latent traces, among others.</p>
+    <h3>Discover candidates</h3>
+    <p>Adaptive mode nominates candidates using lexical postings, vector signatures, salience and graph neighbors. Native ranking and evidence checks still select what reaches the actor. Factual, marked/lineage and small-book routes remain exhaustive. The quota is not a hard limit on disk reads or all work.</p>
     <h3>Choose a scoring rule</h3>
     <p>For decisions, the base score weights similarity at 50%, access at 25%, and emotional proximity at 25%, before further adjustments. Factual retrieval combines topical relevance, lexical overlap, and access. Creative transfer can also incorporate an observed effect and an interpretation.</p>
     <h3>Reduce repetition</h3>
@@ -859,6 +867,7 @@ h1{font-size:clamp(38px,3.8vw,60px)}
     <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/encode/scoring.rs#L203-L225">Base score</a>
     <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/recall/retrieve/ranking.rs#L33-L256">Ranking</a>
     <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/recall/retrieve.rs#L145-L155">Thresholds</a>
+    <a href="https://github.com/jbsalles/Selmem/blob/68fe7950bb4c4ec6a8ab62d05e7f222d0c97717a/src/core/index.rs">Adaptive index</a>
   </div>
   <nav class="footnav" aria-label="C2 navigation">
     <a href="#C1">← Previous · C1</a><a href="#contents" class="seq">Guide · 15 / 29</a><a href="#C3">Next · C3 →</a>
@@ -1072,7 +1081,7 @@ h1{font-size:clamp(38px,3.8vw,60px)}
   </header>
   <div class="copy">
     <h3>Structural proximity</h3>
-    <p>The <code>edges</code> graph connects neighboring traces, for example through a common schema or cue. Each link is symmetric in memory. SQLite stores one row per pair. Retrieval can draw on nearby cues to enrich a search.</p>
+    <p>The <code>edges</code> graph connects neighboring traces. Each explicit link is symmetric; SQLite stores one row per pair. Adaptive mode uses implicit membership for new shared-cue and shared-schema relationships instead of materializing pairwise edges. Learned co-recall and merge edges remain separate; existing explicit edges are retained.</p>
     <h3>Learned co-recall</h3>
     <p>The <code>associations</code> graph has separate controls for learning and using links. Eligible joint recall can strengthen a pair of distinct origins. Its weight has a 30-day half-life. Up to two previously selected cues can guide reconstruction. The link adds no points directly to the initial ranking.</p>
     <h3>Corroboration and history</h3>
@@ -1089,6 +1098,7 @@ h1{font-size:clamp(38px,3.8vw,60px)}
     <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/recall/retrieve/pipeline.rs#L194-L243">Use</a>
     <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/core/evidence.rs#L8-L52">Support</a>
     <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/persist/sqlite.rs#L485-L515">History</a>
+    <a href="https://github.com/jbsalles/Selmem/blob/68fe7950bb4c4ec6a8ab62d05e7f222d0c97717a/src/core/store.rs">Sparse membership</a>
   </div>
   <nav class="footnav" aria-label="M3 navigation">
     <a href="#M2">← Previous · M2</a><a href="#contents" class="seq">Guide · 22 / 29</a><a href="#M4">Next · M4 →</a>
@@ -1164,16 +1174,22 @@ h1{font-size:clamp(38px,3.8vw,60px)}
     <div class="overline"><b>P2</b> Host controls and persistence <a href="#diagram">↑ Diagram</a></div>
     <h2 id="P2-title">Persistence and recovery</h2>
     <h3 class="question">What survives a restart?</h3>
-    <p class="intro">Ordinary operations use the in-memory store. A snapshot saves enough state to resume. After reopening, access to an earlier experience depends on what the snapshot retained and whether the trace still qualifies for recall.</p>
-    <ol class="flow" aria-label="Steps"><li>Instance state</li><li>save() to storage</li><li>open() to resume</li></ol>
+    <p class="intro">The logical memory book survives restart. A paged SQLite instance keeps active payloads and compact metadata in memory, loading cold memories and audit text on demand. A saved cursor can resume an unfinished night.</p>
+    <ol class="flow" aria-label="Steps"><li>Tracked changes</li><li>Atomic SQLite commit</li><li>Reopen or page on demand</li></ol>
   </header>
   <div class="copy">
     <h3>Select a storage format</h3>
     <p>Without a path, <code>save()</code> returns without writing a file. For paths ending in <code>.db</code>, <code>.sqlite</code>, or <code>.sqlite3</code>, the library uses SQLite. Other extensions select the <code>SELMEM1</code> file format. The private server normally uses <code>entity.db</code>.</p>
     <h3>Write the state</h3>
-    <p>The snapshot includes the store, profile, mood, persistent settings, and clock. After migration, SQLite replaces the contents of ten tables in one transaction. Some structures are serialized, including the self-model in <code>traces.personal</code> and co-recall under the <code>associations</code> key in <code>meta</code>.</p>
+    <p>The state includes the store, profile, mood, persistent settings, and clock. SQLite writes changed parent records and their dependent rows in one transaction; the first ordinary save or a bulk replacement can require a full synchronization. SELMEM1 remains a full snapshot. Some metadata, including the association graph, still requires whole-value serialization.</p>
     <h3>Reopen an instance</h3>
     <p><code>open</code> restores the saved profile. If the embedding space has changed, the engine recomputes vectors. The host reconfigures services, secrets, and runtime settings. The conversation starts empty. The host must also restore the authorities for normative rules.</p>
+    <h3>Access cold payloads</h3>
+    <p><code>open_paged()</code> enables adaptive retrieval and keeps Cold, Myth and Latent trace payloads and sealed archives on disk until accessed. <code>checkpoint_paged()</code> commits changes before evicting clean cold payloads. The index contains lived representations, never archived verbatim text. Paging is not encryption or erasure.</p>
+    <h3>Resume a night</h3>
+    <p><code>sleep_step()</code> commits the structural family queues, dirty flags, trace and axiom effects, and phase cursor together. On checkpoint failure, reopen the original database. Keep one writer and do not ingest or modify the book during a pending night. Reconnect the same services before continuing. Provider calls can repeat after failure.</p>
+    <h3>Remaining costs</h3>
+    <p>Initial indexing, broad evidence families, semantic novelty, metadata serialization and temporal scheduling still scale with the book. This is not a fixed RAM or total inference-call limit. See the <a href="https://github.com/jbsalles/Selmem/blob/main/docs/SCALING.md">scaling guide</a> for benchmarks and operating modes.</p>
   </div>
   <aside class="note">
     <h3>Why a restored instance may behave differently</h3>
@@ -1181,11 +1197,13 @@ h1{font-size:clamp(38px,3.8vw,60px)}
   </aside>
   <div class="source">
     <h3>Source code and tests</h3>
-    <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/engine.rs#L417-L446">Write</a>
+    <a href="https://github.com/jbsalles/Selmem/blob/68fe7950bb4c4ec6a8ab62d05e7f222d0c97717a/src/engine.rs#L454-L491">Write</a>
     <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/engine.rs#L1452-L1457">Extensions</a>
-    <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/engine.rs#L222-L319">Restore</a>
-    <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/persist/sqlite.rs#L312-L404">SQLite</a>
+    <a href="https://github.com/jbsalles/Selmem/blob/68fe7950bb4c4ec6a8ab62d05e7f222d0c97717a/src/engine.rs#L222-L248">Restore</a>
+    <a href="https://github.com/jbsalles/Selmem/blob/68fe7950bb4c4ec6a8ab62d05e7f222d0c97717a/src/persist/sqlite.rs#L340-L454">SQLite</a>
     <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/persist/snapshot.rs#L13-L22">State</a>
+    <a href="https://github.com/jbsalles/Selmem/blob/68fe7950bb4c4ec6a8ab62d05e7f222d0c97717a/src/persist/sqlite/sleep.rs">Checkpoint rows</a>
+    <a href="https://github.com/jbsalles/Selmem/blob/68fe7950bb4c4ec6a8ab62d05e7f222d0c97717a/src/core/tracked.rs">Cold pages</a>
   </div>
   <nav class="footnav" aria-label="P2 navigation">
     <a href="#P1">← Previous · P1</a><a href="#contents" class="seq">Guide · 25 / 29</a><a href="#P3">Next · P3 →</a>

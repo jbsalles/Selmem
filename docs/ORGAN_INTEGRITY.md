@@ -47,6 +47,22 @@ interpretations are recovered from the latest encode or reinterpret operation wh
 an explicit stamp is absent. Runtime dialogue, narrator bindings and API keys remain
 runtime state, not snapshot content.
 
+### Cold paging and incremental checkpoints (December 2026)
+
+Tracked mutations drive SQLite delta writes. An immutable cold page may be
+evicted only after a successful commit; its logical ID remains present.
+Paged cache misses and commits check the source generation, while ordinary
+non-paged saves may fall back to a complete replacement. Neither supports
+concurrent independently mutating organs. Sealed archive pages remain
+audit-only; paging is not erasure or encryption.
+
+The normalized scheduled checkpoint stores queue membership, temporary
+groups, dirty-family records and cursor state in the same transaction as
+memory effects. After a step error, reopen to recover the last committed
+state; in-memory changes and external requests cannot be rolled back.
+Complete a pending night before making operator edits or ingesting new
+events. See [Scaling](SCALING.md) for migration and recovery details.
+
 ## Reinterpretation and scoring
 
 `reinterpret()` revises only the subjective interpretation and records its provenance

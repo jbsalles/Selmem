@@ -73,6 +73,28 @@ A fresh Rust instance uses a local `RuleNarrator` and a 96-dimensional `HashEmbe
 
 [`save()` and `open()`](https://jbsalles.github.io/Selmem/#P2) write and restore the store, profile, mood, clock and persistent settings. Paths ending in `.db`, `.sqlite` or `.sqlite3` use SQLite. Other paths use the `SELMEM1` file format. The host reconnects services after reopening. The working conversation stays out of the [snapshot](src/persist/snapshot.rs).
 
+### Scaling and sleep scheduling
+
+The default research path is exhaustive. Adaptive candidate discovery and
+sparse cue/schema membership are opt-in. SQLite saves changed records and
+their dependent rows rather than rewriting the whole book on every save.
+
+For long-lived local agents, `SelectiveMemory::open_paged` keeps active
+traces resident and loads cold, myth and latent payloads and sealed archives
+on demand. SQLite remains the durable memory book, not a vector-only store.
+The Rust `sleep_step` API checkpoints dependency-complete structural work
+and can resume an interrupted night. Dirty families prioritize belief,
+scope, identity and schema consolidation; autonomous weather, rumination,
+axiom decay and periodic clean-family reviews continue without new input.
+The host still initiates nights.
+
+[Scaling modes, recovery and benchmark commands](docs/SCALING.md) ·
+[Review of the four scaling commits](docs/SCALING_REVIEW_68fe795.md)
+
+This is not a fixed RAM or provider-call bound, nor a validated
+million-trace performance claim. The exhaustive path remains available
+for historical experiment reproduction.
+
 [Implementation map](ARCHITECTURE.md) · [Parameters](PARAMETERS.md) · [Operator controls and integrity](docs/ORGAN_INTEGRITY.md) · [Normative memory](docs/NORMATIVE_MEMORY.md) · [Whitepaper](WHITEPAPER.md)
 
 ## Quick start

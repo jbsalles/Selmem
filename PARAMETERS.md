@@ -57,3 +57,19 @@ token counter (default: conservative UTF-8 bytes). `memory_context_max_episodes`
 and `memory_context_episode_words` expand the episode count and per-episode length.
 `memory_context_words` remains an independent ceiling and now accepts up to 64000.
 See [configuration, accounting limits and the budget sweep](experiments/genesis/CONTEXT_BUDGET_SWEEP.md).
+
+
+## Scaling and durable sleep (engineering controls)
+
+| Control | Default / adaptive value | Scope |
+| --- | --- | --- |
+| `ScalabilityOptions::candidates_per_lane` | 0 / 128 | Zero is exhaustive; adaptive candidates are reranked natively. This is not a total work limit. |
+| `sparse_links` | false / true | Represent new cue/schema groups as membership rather than pairwise edges. |
+| `weather_budget` | 0 / 2048 | Legacy sleep only; zero is exhaustive. The resumable phase schedules all due IDs. |
+| `sleep_step(units, force_deep)` | Host chooses (e.g. 256) | Trace-sized work budget; a structural reducer processes one complete family. Rewrite chunks use at most six IDs. |
+| Autonomous deep eligibility | 7 simulated days | Scheduled sleep only; host invocation required. |
+| Clean-family rotation | 2 per executed lane per night | Persistent round-robin in addition to dirty families. |
+
+These settings affect timing, cost and potentially the learned state;
+they are not fitted cognitive constants. Runtime policies must be restored
+when reopening. See [Scaling](docs/SCALING.md) for mode selection and limits.

@@ -178,11 +178,9 @@ impl MemoryStore {
                         .iter()
                         .filter(|other| {
                             other.as_str() != id
-                                && self.traces.get(*other).is_some_and(|t| {
-                                    !t.suppressed
-                                        && t.status != crate::TraceStatus::Latent
-                                        && (trace.schema.is_none() || trace.schema != t.schema)
-                                })
+                                && index.live(other)
+                                && (trace.schema.is_none()
+                                    || index.schema_of(other) != trace.schema.as_deref())
                         })
                         .take(cap)
                         .cloned(),

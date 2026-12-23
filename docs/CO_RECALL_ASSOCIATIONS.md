@@ -99,3 +99,14 @@ the same snapshot, record identical selected IDs and scores, then compare accept
 reconstruction text and downstream replies. Include an equal-exposure condition
 where the two traces were recalled separately. Preserve the query, mood, narrator,
 scorer, seeds where available, and snapshot for each comparison.
+
+
+## Sparse structural links and paging
+
+Adaptive mode represents new common-cue and common-schema relationships
+as index memberships rather than explicit pairwise edges. This is separate
+from learned co-recall: its weighted observations and decay are retained.
+Old explicit edges are not inferred away. Candidate discovery can consult
+bounded active learned neighbors; action-family scheduling also observes
+changes in the active co-recall graph. Graph scans and serialization still
+have graph-dependent cost. See [Scaling](SCALING.md).

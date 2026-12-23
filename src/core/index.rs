@@ -332,6 +332,47 @@ mod tests {
     use crate::{Channel, EncodeInput, EntityProfile, SelectiveMemory};
 
     #[test]
+    fn sparse_cue_filter_does_not_hydrate_rejected_or_selected_pages() {
+        use crate::core::tracked::PageHeader;
+        use std::sync::Arc;
+
+        let mut memory = SelectiveMemory::new(EntityProfile::new("index"));
+        let mut event = EncodeInput::new("Cobalt lantern illuminated the gallery.");
+        event.channel = Channel::World;
+        event.permanence = 1.0;
+        let id = memory.live_with(event).trace_id.unwrap();
+        let mut seed = memory.store.traces.get(&id).unwrap().clone();
+        seed.id = "seed".into();
+        seed.cues = vec!["shared".into()];
+        seed.schema = Some("same".into());
+        let mut store = crate::MemoryStore::new();
+        store.traces.insert(seed.id.clone(), seed.clone());
+        for (id, schema, status, suppressed) in [
+            ("a-same", "same", crate::TraceStatus::Cold, false),
+            ("b-latent", "other", crate::TraceStatus::Latent, false),
+            ("c-hidden", "other", crate::TraceStatus::Cold, true),
+            ("d-visible", "other", crate::TraceStatus::Cold, false),
+        ] {
+            let mut trace = seed.clone();
+            trace.id = id.into();
+            trace.schema = Some(schema.into());
+            trace.status = status;
+            trace.suppressed = suppressed;
+            store.traces.add_page(
+                id.into(),
+                PageHeader::default(),
+                Arc::new(|_| Err(std::io::Error::other("unexpected full page read"))),
+                Some(Arc::new(move |_| Ok(trace.clone()))),
+            );
+        }
+        assert_eq!(
+            store.sparse_cue_neighbors("seed", 1),
+            vec!["d-visible".to_string()]
+        );
+        assert_eq!(store.traces.resident_len(), 1);
+    }
+
+    #[test]
     fn exact_lexical_novelty_tracks_mutation_suppression_and_replacement() {
         let mut memory = SelectiveMemory::new(EntityProfile::new("index"));
         let mut event = EncodeInput::new("Cobalt lantern illuminated the gallery.");
