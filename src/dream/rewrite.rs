@@ -40,13 +40,24 @@ pub fn run_report(
     if narrator.rewrite_is_noop(profile) {
         return report;
     }
-    let ids = store.active_ids();
+    let adaptive = store.scalability.candidates_per_lane > 0;
+    let mut ids = store.active_ids();
+    if adaptive {
+        ids.sort();
+        if let Some(cursor) = &store.rewrite_cursor {
+            let next = ids.partition_point(|id| id <= cursor);
+            ids.rotate_left(next);
+        }
+        ids.truncate(store.scalability.candidates_per_lane.clamp(16, 4096) * 4);
+    }
     let mut rewritten = 0u32;
     let mut budget = 6u32;
+    let mut attempts = 0u32;
     for id in ids {
-        if budget == 0 {
+        if budget == 0 || (adaptive && attempts >= 6) {
             break;
         }
+        if adaptive { store.rewrite_cursor = Some(id.clone()); }
         let (channel, _anchor, schema, embedding, status) = {
             let Some(t) = store.traces.get(&id) else {
                 continue;
@@ -65,9 +76,13 @@ pub fn run_report(
         if skip_rewrite(store, &id) {
             continue;
         }
-        let mut neighbors: Vec<crate::core::model::MemoryTrace> = store
-            .traces
-            .values()
+        let pool: Vec<_> = if adaptive {
+            store.rewrite_candidates(&id, &store.traces[&id].gist, &embedding)
+                .iter().filter_map(|other| store.traces.get(other)).collect()
+        } else {
+            store.traces.values().collect()
+        };
+        let mut neighbors: Vec<crate::core::model::MemoryTrace> = pool.into_iter()
             .filter(|o| !o.suppressed && o.id != id && o.channel == Channel::Selfhood)
             .filter(|o| {
                 if let (Some(a), Some(b)) = (schema.as_ref(), o.schema.as_ref()) {
@@ -102,6 +117,7 @@ pub fn run_report(
         let Some(t) = store.traces.get(&id) else {
             continue;
         };
+        attempts += 1;
         let Some(text) = narrator.rewrite(t, &neighbor_refs, profile) else {
             continue;
         };

@@ -71,14 +71,15 @@ pub fn event_content(text: &str) -> &str {
 }
 
 pub fn novelty(text: &str, gists: &[String]) -> f32 {
-    if gists.is_empty() {
-        return 1.0;
-    }
+    novelty_iter(text, gists.iter().map(String::as_str))
+}
+
+pub(crate) fn novelty_iter<'a>(text: &str, gists: impl IntoIterator<Item = &'a str>) -> f32 {
     let words = token_set(event_content(text));
     let nearest = NOVELTY_CACHE.with(|cache| {
         let mut cache = cache.borrow_mut();
         gists
-            .iter()
+            .into_iter()
             .map(|gist| {
                 let content = event_content(gist);
                 if let Some(cache) = cache.as_mut() {

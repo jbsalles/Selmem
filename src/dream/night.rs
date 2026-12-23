@@ -132,8 +132,14 @@ pub fn dream_kind(
         .map(|t| t.id.clone())
         .collect();
 
-    singularite::age_anchors(store);
-    let w = weather::run(store, profile);
+    let w = if store.scalability.weather_budget > 0 {
+        let due = store.weather_ids(now_secs());
+        singularite::age_anchors_selected(store, &due);
+        weather::run_selected(store, profile, &due)
+    } else {
+        singularite::age_anchors(store);
+        weather::run(store, profile)
+    };
     let (rewrite_diagnostics, pulled, merged, axioms) = if kind == NightKind::Deep {
         let _ = crate::dream::confab::run(store, profile);
         let axioms = if cut.ladder {

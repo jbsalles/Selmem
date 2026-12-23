@@ -222,11 +222,7 @@ impl SelectiveMemory {
     pub fn open(path: impl AsRef<Path>, profile: EntityProfile) -> std::io::Result<Self> {
         let path = path.as_ref().to_path_buf();
         if path.exists() {
-            let mut snap = if is_sqlite(&path) {
-                crate::persist::sqlite::load(&path)?
-            } else {
-                persist::load(&path)?
-            };
+            let mut snap = persist::backend_for_path(&path).load(&path)?;
             // Runtime defaults to hash. Never compare saved remote vectors with hash queries.
             let hash = HashEmbedder;
             if snap.store.embedding_space.as_deref() != Some(hash.space_id().as_str()) {
@@ -414,35 +410,19 @@ impl SelectiveMemory {
         self
     }
 
+    /// Configure runtime-only adaptive retrieval and bounded weather.
+    pub fn set_scalability(&mut self, options: crate::ScalabilityOptions) {
+        self.store.set_scalability(options);
+    }
+
     pub fn save(&self) -> std::io::Result<()> {
         let Some(path) = &self.path else {
             return Ok(());
         };
-        if is_sqlite(path) {
-            crate::persist::sqlite::save(
-                path,
-                &self.profile,
-                &self.mood,
-                &self.store,
-                self.clock.jump,
-                self.clock.scale,
-                self.clock.detached,
-                self.clock.origin_real,
-                &self.cut,
-            )
-        } else {
-            persist::save(
-                path,
-                &self.profile,
-                &self.mood,
-                &self.store,
-                self.clock.jump,
-                self.clock.scale,
-                self.clock.detached,
-                self.clock.origin_real,
-                &self.cut,
-            )
-        }
+        persist::backend_for_path(path).save(path, &persist::SnapshotRef {
+            profile: &self.profile, mood: &self.mood, store: &self.store,
+            clock: &self.clock, cut: &self.cut,
+        })
     }
 
     pub fn live(&mut self, event: &str) -> EncodeDecision {
@@ -1447,11 +1427,4 @@ fn pin_happened(narrative: &str, core: &str) -> String {
         return narrative.to_string();
     }
     format!("{narrative}\n(what happened: {core})")
-}
-
-fn is_sqlite(path: &Path) -> bool {
-    matches!(
-        path.extension().and_then(|e| e.to_str()),
-        Some("db") | Some("sqlite") | Some("sqlite3")
-    )
 }

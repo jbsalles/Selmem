@@ -702,9 +702,21 @@ fn context_cloud(
     query: &str,
     query_emb: &[f32],
 ) -> std::collections::HashMap<String, f32> {
+    context_cloud_for(store, query, query_emb, None)
+}
+
+fn context_cloud_for(
+    store: &MemoryStore,
+    query: &str,
+    query_emb: &[f32],
+    candidates: Option<&[String]>,
+) -> std::collections::HashMap<String, f32> {
     use crate::encode::scoring::{behavior_weight, lexical_similarity, token_set};
     let mut weights: std::collections::HashMap<String, f32> = std::collections::HashMap::new();
-    let mut ids = store.active_ids();
+    let mut ids = candidates.map_or_else(|| store.active_ids(), |ids| ids.to_vec());
+    let permitted = candidates.map(|ids| ids.iter().map(String::as_str)
+        .collect::<std::collections::HashSet<_>>());
+    let allowed = |id: &str| permitted.as_ref().map_or(true, |ids| ids.contains(id));
     ids.sort();
     let add = |weights: &mut std::collections::HashMap<String, f32>, text: &str, w: f32| {
         if w <= 0.0 {
@@ -739,17 +751,21 @@ fn context_cloud(
         add(&mut weights, &t.core, w * 0.5);
     }
     let seed_set: std::collections::HashSet<&str> = seeds.iter().map(String::as_str).collect();
-    let mut linked = std::collections::BTreeSet::<&str>::new();
+    let mut linked = std::collections::BTreeSet::<String>::new();
     for id in &seeds {
         let seed_schema = store.traces.get(id).and_then(|t| t.schema.clone());
         if let Some(neigh) = store.edges.get(id) {
             for n in neigh {
                 let same = seed_schema.as_ref().is_some()
                     && store.traces.get(n).and_then(|t| t.schema.as_ref()) == seed_schema.as_ref();
-                if !same {
-                    linked.insert(n.as_str());
+                if !same && allowed(n) {
+                    linked.insert(n.clone());
                 }
             }
+        }
+        if store.scalability.sparse_links && !store.skip_cue_links {
+            let cap = candidates.map_or(usize::MAX, |_| store.scalability.candidates_per_lane.max(1));
+            linked.extend(store.sparse_cue_neighbors(id, cap).into_iter().filter(|n| allowed(n)));
         }
     }
     for a in store.axioms.values() {
@@ -758,14 +774,14 @@ fn context_cloud(
                 .iter()
                 .any(|s| seed_set.contains(s.as_str()))
         {
-            linked.extend(a.support_trace_ids.iter().map(String::as_str));
+            linked.extend(a.support_trace_ids.iter().filter(|id| allowed(id)).cloned());
         }
     }
     for id in linked {
-        if seed_set.contains(id) {
+        if seed_set.contains(id.as_str()) {
             continue;
         }
-        let Some(t) = store.traces.get(id) else {
+        let Some(t) = store.traces.get(&id) else {
             continue;
         };
         if t.suppressed || t.status == TraceStatus::Latent {

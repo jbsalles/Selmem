@@ -16,16 +16,20 @@ pub struct WeatherReport {
 }
 
 pub fn run(store: &mut MemoryStore, profile: &EntityProfile) -> WeatherReport {
+    let ids = store.weather_ids(now_secs());
+    run_selected(store, profile, &ids)
+}
+
+pub(crate) fn run_selected(store: &mut MemoryStore, profile: &EntityProfile, ids: &[String]) -> WeatherReport {
     let mut faded = 0;
     let mut cold = 0;
     let mut myth = 0;
     let mut sculpted = Vec::new();
     let mut extinguished = 0;
     let mut weathered = 0;
-    let ids = store.active_ids();
     let now = now_secs();
 
-    for id in &ids {
+    for id in ids {
         {
             let normative = store.normative.get(id).is_some();
             let trace = store.traces.get_mut(id).unwrap();

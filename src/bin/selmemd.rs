@@ -46,6 +46,11 @@ fn main() {
     } else {
         SelectiveMemory::open(&path, profile).expect("failed to open memory")
     };
+    match cfg.resolve(flag(&args, "--scaling"), "scaling").as_deref() {
+        Some("adaptive") => mem.set_scalability(selmem::ScalabilityOptions::adaptive()),
+        None | Some("exact") => {},
+        Some(other) => { eprintln!("unknown scaling mode: {other} (use exact or adaptive)"); std::process::exit(1); }
+    }
     mem.set_memory_context_options(
         selmem::MemoryContextOptions::from_config(cfg).unwrap_or_else(|e| {
             eprintln!("{e}");

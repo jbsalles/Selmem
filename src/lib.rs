@@ -85,6 +85,8 @@ pub use core::profile::EntityProfile;
 pub use core::profile::Voice;
 #[doc(inline)]
 pub use core::store::MemoryStore;
+pub use core::index::ScalabilityOptions;
+pub use core::tracked::TrackedMap;
 pub use core::talk::{TalkTurn, WorkingTalk, ACTIVE_GAP_SECS, MAX_SESSION_SECS};
 pub use dream::singularite::distance as singularity_distance;
 pub use dream::{

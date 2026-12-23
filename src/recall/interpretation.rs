@@ -202,7 +202,9 @@ impl ObservedInterpretation {
 /// already retain these. No snapshot schema change or migration is needed.
 pub fn consolidate(store: &mut MemoryStore) -> usize {
     let mut count = 0;
-    for trace in store.traces.values_mut() {
+    let ids: Vec<_> = store.traces.keys().cloned().collect();
+    for id in ids {
+        let Some(trace) = store.traces.get(&id) else { continue };
         let Some(i) = infer(trace) else {
             continue;
         };
@@ -214,6 +216,7 @@ pub fn consolidate(store: &mut MemoryStore) -> usize {
         {
             continue;
         }
+        let trace = store.traces.get_mut(&id).unwrap();
         trace.record_operation(MemoryOperation {
             kind: "situational-interpretation".into(),
             at: crate::core::model::now_secs(),

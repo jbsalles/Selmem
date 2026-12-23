@@ -66,13 +66,37 @@ pub(super) fn rank_candidates(
     } else {
         axiom_support_strengths(store)
     };
+    // Keep factual, marked and lineage protocols exhaustive. A small book also
+    // uses the reference path. Approximation affects candidate discovery only.
+    let quota = store.scalability.candidates_per_lane.min(4096);
+    let indexed = quota > 0 && !factual
+        && matches!(bias, RecallBias::Observed | RecallBias::Transfer)
+        && store.traces.len() > quota.saturating_mul(5);
+    let ids: Vec<String> = if indexed {
+        let terms = if let Some(goal) = delivery.transfer_goal {
+            format!("{query} {goal}")
+        } else { query.to_owned() };
+        let mut ids: std::collections::BTreeSet<_> = store
+            .indexed_candidates(&terms, &query_embedding).into_iter().collect();
+        // Witnesses and contrast boundaries must not be lost by ANN approximation.
+        if let Some(practice) = delivery.practice {
+            ids.extend(practice.functional_matches.iter().cloned());
+            ids.extend(practice.preferences.iter().cloned());
+            for (id, boundary) in &practice.boundaries {
+                ids.insert(id.clone());
+                ids.insert(boundary.clone());
+            }
+        }
+        ids.into_iter().collect()
+    } else { store.active_ids() };
     let cloud = if factual {
         Default::default()
+    } else if indexed {
+        context_cloud_for(store, query, &query_embedding, Some(&ids))
     } else {
         context_cloud(store, query, &query_embedding)
     };
     let subject_matches = crate::recall::interpretation::subject_matcher(store, query, factual);
-    let ids: Vec<String> = store.active_ids();
     let mut ranked: Vec<ScoredTrace> = ids
         .into_iter()
         .filter_map(|trace_id| {

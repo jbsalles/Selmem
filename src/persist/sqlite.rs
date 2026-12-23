@@ -283,6 +283,47 @@ impl Drop for Transaction<'_> {
     }
 }
 
+/// A cursor is valid only for this exact map generation and database commit.
+// A failed write never advances it; a different writer/path forces a full sync.
+pub(crate) struct SaveCursor {
+    path: std::path::PathBuf,
+    token: String,
+    generations: [u64; 5],
+}
+
+use crate::core::tracked::{Changes, TrackedMap};
+
+fn revisions(store: &MemoryStore) -> [u64; 5] {
+    [store.archives.generation(), store.traces.generation(), store.axioms.generation(),
+        store.centers.generation(), store.edges.generation()]
+}
+
+fn changed_records<'a, V>(book: &'a TrackedMap<V>, changes: &'a Changes) -> Vec<(&'a String, &'a V)> {
+    match changes {
+        Changes::All => book.iter().collect(),
+        Changes::Keys(keys) => keys.iter().filter_map(|id| book.get_key_value(id)).collect(),
+    }
+}
+
+/// Children keep their existing order and multiplicity: replace only the
+/// children of changed parents, rather than inventing a uniqueness constraint.
+fn delete_changed(db: &Db, changes: &Changes, tables: &[(&str, &str)]) -> io::Result<()> {
+    for (table, key) in tables {
+        match changes {
+            Changes::All => db.exec(&format!("DELETE FROM {table}"))?,
+            Changes::Keys(ids) if !ids.is_empty() => {
+                let stmt = db.prepare(&format!("DELETE FROM {table} WHERE {key}=?1"))?;
+                for id in ids {
+                    stmt.bind_text(1, id)?;
+                    stmt.step_done()?;
+                }
+            }
+            Changes::Keys(_) => {},
+        }
+    }
+    Ok(())
+}
+
 pub fn save(
     path: &Path,
     profile: &EntityProfile,
@@ -299,6 +340,7 @@ pub fn save(
             std::fs::create_dir_all(parent)?;
         }
     }
+    let mut state = store.sqlite_state.lock().map_err(|_| io::Error::other("save cursor poisoned"))?;
     let db = Db::open(path)?;
     let version = query(&db, "PRAGMA user_version")?[0][0]
         .parse::<u32>()
@@ -336,12 +378,35 @@ pub fn save(
     migrate(&db)?;
     db.exec("BEGIN IMMEDIATE;")?;
     let _transaction = Transaction(&db);
-    db.exec(
-        "DELETE FROM meta; DELETE FROM archives; DELETE FROM traces;
-         DELETE FROM cues; DELETE FROM drifts; DELETE FROM axioms;
-         DELETE FROM axiom_support; DELETE FROM edges; DELETE FROM centers;
-         DELETE FROM operations;",
-    )?;
+    // Index child ownership for incremental deletes. Existing schema/data remain compatible.
+    db.exec("CREATE INDEX IF NOT EXISTS selmem_cues_parent ON cues(trace_id);
+        CREATE INDEX IF NOT EXISTS selmem_drifts_parent ON drifts(trace_id);
+        CREATE INDEX IF NOT EXISTS selmem_operations_parent ON operations(trace_id);
+        CREATE INDEX IF NOT EXISTS selmem_support_parent ON axiom_support(axiom_id);
+        CREATE INDEX IF NOT EXISTS selmem_edges_parent ON edges(a);")?;
+    let previous = query(&db, "SELECT v FROM meta WHERE k='_selmem_generation'")?;
+    let token = query(&db, "SELECT lower(hex(randomblob(16)))")?[0][0].clone();
+    let generations = revisions(store);
+    let valid = state.as_ref().filter(|cursor| {
+        cursor.path.as_path() == path && previous.first().and_then(|row| row.first()) == Some(&cursor.token)
+    });
+    let changes = [
+        store.archives.pending_save(), store.traces.pending_save(), store.axioms.pending_save(),
+        store.centers.pending_save(), store.edges.pending_save(),
+    ];
+    let changes: Vec<_> = changes.into_iter().enumerate().map(|(i, change)| {
+        if valid.is_some_and(|cursor| cursor.generations[i] == generations[i]) { change }
+        else { Changes::All }
+    }).collect();
+    db.exec("DELETE FROM meta;")?;
+    delete_changed(&db, &changes[0], &[("archives", "id")])?;
+    delete_changed(&db, &changes[1], &[("cues", "trace_id"), ("drifts", "trace_id"),
+        ("operations", "trace_id"), ("traces", "id")])?;
+    delete_changed(&db, &changes[2], &[("axiom_support", "axiom_id"), ("axioms", "id")])?;
+    delete_changed(&db, &changes[3], &[("centers", "schema")])?;
+    // The undirected edge is persisted only by its canonical lower endpoint.
+    delete_changed(&db, &changes[4], &[("edges", "a")])?;
+
 
     {
         let st = db.prepare("INSERT INTO meta(k,v) VALUES (?1,?2)")?;
@@ -350,6 +415,7 @@ pub fn save(
             .map(|ts| ts.to_string())
             .unwrap_or_else(|| "-".into());
         for (k, v) in [
+            ("_selmem_generation", token.as_str()),
             (
                 "embedding_space",
                 store.embedding_space.as_deref().unwrap_or(""),
@@ -407,7 +473,7 @@ pub fn save(
         let st = db.prepare(
             "INSERT INTO archives(id,created,source,verbatim,released_from,released_at,core) VALUES (?1,?2,?3,?4,?5,?6,?7)",
         )?;
-        for a in store.archives.values() {
+        for (_, a) in changed_records(&store.archives, &changes[0]) {
             st.bind_text(1, &a.id)?;
             st.bind_i64(2, a.created_at as i64)?;
             st.bind_text(3, &a.source)?;
@@ -429,7 +495,7 @@ pub fn save(
     let q_dr = db.prepare(
         "INSERT INTO drifts(trace_id,kind,at,note,fidelity_delta,valence_delta,disgust_delta) VALUES (?1,?2,?3,?4,?5,?6,?7)",
     )?;
-    for t in store.traces.values() {
+    for (_, t) in changed_records(&store.traces, &changes[1]) {
         q_tr.bind_text(1, &t.id)?;
         q_tr.bind_text(2, &t.gist)?;
         q_tr.bind_text(3, &t.core)?;
@@ -518,7 +584,7 @@ pub fn save(
         "INSERT INTO axioms(id,statement,valence,strength,created,superseded_by,schema,layer,stake_kind,bearer,loss_kind,stake_mark) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
     )?;
     let q_sup = db.prepare("INSERT INTO axiom_support(axiom_id,trace_id) VALUES (?1,?2)")?;
-    for a in store.axioms.values() {
+    for (_, a) in changed_records(&store.axioms, &changes[2]) {
         q_ax.bind_text(1, &a.id)?;
         q_ax.bind_text(2, &a.statement)?;
         q_ax.bind_f64(3, a.valence as f64)?;
@@ -541,7 +607,7 @@ pub fn save(
     let q_c = db.prepare(
         "INSERT INTO centers(schema,core,valence,weight,hub_id,axiom_id) VALUES (?1,?2,?3,?4,?5,?6)",
     )?;
-    for c in store.centers.values() {
+    for (_, c) in changed_records(&store.centers, &changes[3]) {
         q_c.bind_text(1, &c.schema)?;
         q_c.bind_text(2, &c.core)?;
         q_c.bind_f64(3, c.valence as f64)?;
@@ -551,7 +617,7 @@ pub fn save(
         q_c.step_done()?;
     }
     let q_ed = db.prepare("INSERT INTO edges(a,b) VALUES (?1,?2)")?;
-    for (src, dsts) in &store.edges {
+    for (src, dsts) in changed_records(&store.edges, &changes[4]) {
         for dst in dsts {
             if src < dst {
                 q_ed.bind_text(1, src)?;
@@ -561,6 +627,12 @@ pub fn save(
         }
     }
     db.exec("COMMIT;")?;
+    store.archives.saved();
+    store.traces.saved();
+    store.axioms.saved();
+    store.centers.saved();
+    store.edges.saved();
+    *state = Some(SaveCursor { path: path.to_path_buf(), token, generations });
     Ok(())
 }
 
@@ -1186,10 +1258,40 @@ mod integrity_migrations {
             db.exec("CREATE TRIGGER reject_write BEFORE INSERT ON traces BEGIN SELECT RAISE(ABORT,'injected storage failure'); END;").unwrap();
         }
         m.profile.name = "after".into();
+        // An unchanged trace is no longer rewritten, so mutate it to exercise
+        // rollback of a real delta.
+        let id = m.store.traces.keys().next().unwrap().clone();
+        m.store.traces.get_mut(&id).unwrap().valence = 0.9;
         assert!(m.save().is_err());
         let loaded = load(&p).unwrap();
         assert_eq!(loaded.profile.name, "before");
         assert_eq!(loaded.store.traces.len(), 1);
+        std::fs::remove_file(p).unwrap();
+    }
+    #[test]
+    fn unchanged_archive_is_not_rewritten_and_release_is_incremental() {
+        let p = path("delta");
+        let mut m = initial(&p);
+        let id = m.store.traces.keys().next().unwrap().clone();
+        let archive = m.store.traces[&id].archive_id.clone().unwrap();
+        let original = m.store.archives[&archive].verbatim.clone();
+        {
+            let db = Db::open(&p).unwrap();
+            db.exec("CREATE TRIGGER reject_archive_delete BEFORE DELETE ON archives BEGIN SELECT RAISE(ABORT,'unchanged archive rewritten'); END; CREATE TRIGGER reject_archive_insert BEFORE INSERT ON archives BEGIN SELECT RAISE(ABORT,'unchanged archive rewritten'); END;").unwrap();
+        }
+        m.pin(&id);
+        m.save().unwrap();
+        let loaded = load(&p).unwrap();
+        assert_eq!(loaded.store.archives[&archive].verbatim, original);
+        {
+            let db = Db::open(&p).unwrap();
+            db.exec("DROP TRIGGER reject_archive_delete; DROP TRIGGER reject_archive_insert;").unwrap();
+        }
+        m.store.release_trace(&id).unwrap();
+        m.save().unwrap();
+        let loaded = load(&p).unwrap();
+        assert!(!loaded.store.traces.contains_key(&id));
+        assert_eq!(loaded.store.archive_verbatim(&id), Some(original.as_str()));
         std::fs::remove_file(p).unwrap();
     }
     #[test]

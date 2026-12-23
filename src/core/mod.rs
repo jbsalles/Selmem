@@ -6,3 +6,5 @@ pub mod self_model;
 pub mod source_passages;
 pub mod store;
 pub mod talk;
+pub mod tracked;
+pub mod index;

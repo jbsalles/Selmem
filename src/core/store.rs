@@ -1,6 +1,9 @@
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashSet, VecDeque};
 
 use crate::core::model::{ArchiveRecord, Channel, IdentityAxiom, MemoryTrace, SchemaCenter};
+use crate::core::tracked::TrackedMap;
+use crate::core::index::{ScalabilityOptions, TraceIndex};
+use std::sync::Mutex;
 
 /// Runtime-only intervention; reapply after reopening a snapshot.
 #[derive(Clone, Copy, Debug)]
@@ -30,10 +33,10 @@ pub struct MemoryStore {
     pub embedding_space: Option<String>,
     pub observation_evidence: super::evidence::ObservationEvidence,
     pub associations: super::association::AssociationGraph,
-    pub traces: HashMap<String, MemoryTrace>,
-    pub archives: HashMap<String, ArchiveRecord>,
-    pub axioms: HashMap<String, IdentityAxiom>,
-    pub edges: HashMap<String, HashSet<String>>,
+    pub traces: TrackedMap<MemoryTrace>,
+    pub archives: TrackedMap<ArchiveRecord>,
+    pub axioms: TrackedMap<IdentityAxiom>,
+    pub edges: TrackedMap<HashSet<String>>,
     /// Runtime-only switch for chronological replays with their own retrieval.
     pub skip_cue_links: bool,
     /// Last night that ran merge + ladder. Shallow nights do not stamp this.
@@ -42,12 +45,128 @@ pub struct MemoryStore {
     pub merges_refused: u32,
     /// Selfhood hours not yet through a deep night. Survives same-second benches.
     pub pending_night: Vec<String>,
-    pub centers: HashMap<String, SchemaCenter>,
+    pub centers: TrackedMap<SchemaCenter>,
     /// Witness labels. Not memory operations. A measurement is not a transformation.
     pub measures: Vec<(String, String)>,
+    pub scalability: ScalabilityOptions,
+    pub(crate) index: Mutex<TraceIndex>,
+    pub(crate) rewrite_cursor: Option<String>,
+    pub(crate) sqlite_state: Mutex<Option<crate::persist::sqlite::SaveCursor>>,
 }
 
 impl MemoryStore {
+    /// Switch search/sleep policy without changing trace data. Runtime-only.
+    pub fn set_scalability(&mut self, options: ScalabilityOptions) {
+        self.scalability = options;
+    }
+
+    pub(crate) fn indexed_novelty(&self, query: &str) -> f32 {
+        let mut index = self.index.lock().unwrap();
+        index.sync(&self.traces);
+        index.novelty(&self.traces, query)
+    }
+
+    pub(crate) fn indexed_candidates(&self, query: &str, embedding: &[f32]) -> Vec<String> {
+        use std::collections::BTreeSet;
+        let quota = self.scalability.candidates_per_lane.clamp(1, 4096);
+        let mut index = self.index.lock().unwrap();
+        index.sync(&self.traces);
+        let seeds = index.candidates(&self.traces, query, embedding, quota);
+        let visible = |id: &str| self.traces.get(id).is_some_and(|t|
+            !t.suppressed && t.status != crate::TraceStatus::Latent);
+        let mut related = BTreeSet::new();
+        let now = crate::now_secs();
+        let mut learned = Vec::new();
+        for ((a, b), association) in &self.associations.pairs {
+            let neighbor = if seeds.contains(a) { Some(b) }
+                else if seeds.contains(b) { Some(a) } else { None };
+            if let Some(id) = neighbor {
+                let weight = association.weight_at(now);
+                if weight >= 0.05 && visible(id) && !seeds.contains(id) {
+                    learned.push((weight, id.clone()));
+                }
+            }
+        }
+        learned.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+        let mut out = seeds.clone();
+        out.extend(learned.into_iter().take(quota).map(|(_, id)| id));
+        for id in &seeds {
+            if let Some(neighbors) = self.edges.get(id) {
+                related.extend(neighbors.iter().filter(|n| visible(n) && !out.contains(*n)).cloned());
+            }
+            if self.scalability.sparse_links && !self.skip_cue_links {
+                if let Some(trace) = self.traces.get(id) {
+                    for cue in &trace.cues {
+                        if let Some(members) = index.cue_members(&cue.to_ascii_lowercase()) {
+                            related.extend(members.iter().filter(|n| {
+                                !out.contains(*n) && visible(n)
+                                    && self.traces.get(*n).is_some_and(|o|
+                                        trace.schema.is_none() || o.schema != trace.schema)
+                            }).take(quota).cloned());
+                        }
+                    }
+                }
+            }
+        }
+        out.extend(related.into_iter().take(quota));
+        // A separate lane for strong, independently supported identity axioms.
+        let mut supported = Vec::new();
+        for axiom in self.living_axioms() {
+            for id in &axiom.support_trace_ids {
+                if visible(id) && !out.contains(id) {
+                    supported.push((axiom.strength, id.clone()));
+                }
+            }
+        }
+        supported.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+        out.extend(supported.into_iter().take(quota).map(|(_, id)| id));
+        out.into_iter().collect()
+    }
+
+    /// The implicit shared-cue membership is rebuilt from current live traces.
+    pub(crate) fn sparse_cue_neighbors(&self, id: &str, cap: usize) -> Vec<String> {
+        use std::collections::BTreeSet;
+        let Some(trace) = self.traces.get(id) else { return Vec::new() };
+        let mut index = self.index.lock().unwrap();
+        index.sync(&self.traces);
+        let mut out = BTreeSet::new();
+        for cue in &trace.cues {
+            if let Some(members) = index.cue_members(&cue.to_ascii_lowercase()) {
+                out.extend(members.iter().filter(|other| other.as_str() != id
+                    && self.traces.get(*other).is_some_and(|t| !t.suppressed
+                        && t.status != crate::TraceStatus::Latent
+                        && (trace.schema.is_none() || trace.schema != t.schema)))
+                    .take(cap).cloned());
+            }
+        }
+        out.into_iter().take(cap).collect()
+    }
+
+    pub(crate) fn rewrite_candidates(&self, id: &str, query: &str, embedding: &[f32]) -> Vec<String> {
+        let quota = self.scalability.candidates_per_lane.clamp(1, 4096);
+        let mut candidates: std::collections::BTreeSet<_> = self
+            .indexed_candidates(query, embedding).into_iter().collect();
+        if let Some(schema) = self.traces.get(id).and_then(|t| t.schema.as_deref()) {
+            let mut index = self.index.lock().unwrap();
+            index.sync(&self.traces);
+            if let Some(members) = index.schema_members(schema) {
+                candidates.extend(members.iter().filter(|n| n.as_str() != id).take(quota).cloned());
+            }
+        }
+        candidates.into_iter().collect()
+    }
+
+    /// Oldest due trace first. Persisted consolidation timestamps allow resume.
+    pub(crate) fn weather_ids(&self, now: u64) -> Vec<String> {
+        if self.scalability.weather_budget == 0 { return self.active_ids(); }
+        let mut due: Vec<_> = self.traces.values()
+            .filter(|t| t.last_consolidated_at.map_or(true, |at| now.saturating_sub(at) >= 86_400))
+            .map(|t| (t.last_consolidated_at.unwrap_or(t.created_at.saturating_sub(86_400)), &t.id))
+            .collect();
+        due.sort_unstable();
+        due.into_iter().take(self.scalability.weather_budget).map(|(_, id)| id.clone()).collect()
+    }
+
     pub fn new() -> Self {
         Self {
             embedding_space: Some("hash96-v1".into()),
@@ -174,7 +293,43 @@ impl MemoryStore {
                 out.push(t.id.clone());
             }
         }
+        // Schema/cue membership acts as an implicit hyperedge. Visit each
+        // membership list once instead of allocating or traversing a clique.
+        let mut sparse = if self.scalability.sparse_links && !self.skip_cue_links {
+            let mut index = self.index.lock().unwrap();
+            index.sync(&self.traces);
+            Some(index)
+        } else { None };
+        let mut seen_schemas = HashSet::new();
+        let mut seen_cues = HashSet::new();
         while let Some(id) = q.pop_front() {
+            if let (Some(index), Some(trace)) = (sparse.as_mut(), self.traces.get(&id)) {
+                if let Some(schema) = &trace.schema {
+                    if seen_schemas.insert(schema.clone()) {
+                        if let Some(members) = index.schema_members(schema) {
+                            for n in members {
+                                if seen.insert(n.clone()) {
+                                    q.push_back(n.clone());
+                                    out.push(n.clone());
+                                }
+                            }
+                        }
+                    }
+                }
+                for cue in &trace.cues {
+                    let key = cue.to_ascii_lowercase();
+                    if seen_cues.insert(key.clone()) {
+                        if let Some(members) = index.cue_members(&key) {
+                            for n in members {
+                                if seen.insert(n.clone()) {
+                                    q.push_back(n.clone());
+                                    out.push(n.clone());
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             if let Some(neigh) = self.edges.get(&id) {
                 for n in neigh {
                     if seen.insert(n.clone()) {
@@ -275,8 +430,10 @@ impl MemoryStore {
         self.normative.remove(id);
         self.associations.remove_trace(id);
         self.edges.remove(id);
-        for neigh in self.edges.values_mut() {
-            neigh.remove(id);
+        let neighbors: Vec<_> = self.edges.iter()
+            .filter(|(_, links)| links.contains(id)).map(|(key, _)| key.clone()).collect();
+        for key in neighbors {
+            if let Some(links) = self.edges.get_mut(&key) { links.remove(id); }
         }
         if let Some(aid) = trace.archive_id.clone() {
             let still = self

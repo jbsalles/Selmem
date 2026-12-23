@@ -8,42 +8,35 @@ use crate::encode::scoring::lexical_similarity;
 
 /// Rebuild centers from living hours and axioms. One node per schema.
 pub fn refresh(store: &mut MemoryStore) {
-    let mut keys: Vec<String> = store
-        .traces
-        .values()
-        .filter_map(|t| t.schema.clone())
-        .collect();
-    for a in store.living_axioms() {
-        if let Some(s) = &a.schema {
-            keys.push(s.clone());
+    use std::collections::BTreeMap;
+    let mut groups: BTreeMap<String, Vec<&crate::MemoryTrace>> = BTreeMap::new();
+    for trace in store.traces.values() {
+        if let Some(schema) = &trace.schema {
+            if trace.channel != Channel::Log && trace.personal.role == crate::SelfRole::Episode
+                && !trace.suppressed && trace.status != TraceStatus::Latent {
+                groups.entry(schema.clone()).or_default().push(trace);
+            }
         }
     }
-    keys.sort();
-    keys.dedup();
-
+    let mut strongest = BTreeMap::new();
+    for axiom in store.living_axioms() {
+        if let Some(schema) = &axiom.schema {
+            strongest.entry(schema.clone()).or_insert(axiom);
+            groups.entry(schema.clone()).or_default();
+        }
+    }
     let mut next = std::collections::HashMap::new();
-    for schema in keys {
-        if let Some(c) = build(store, &schema) {
+    for (schema, hours) in groups {
+        if let Some(c) = build(&schema, hours, strongest.get(&schema).copied()) {
             next.insert(schema, c);
         }
     }
-    store.centers = next;
+    store.centers = next.into();
 }
 
-fn build(store: &MemoryStore, schema: &str) -> Option<SchemaCenter> {
-    let mut hours: Vec<&crate::core::model::MemoryTrace> = store
-        .traces
-        .values()
-        .filter(|t| t.schema.as_deref() == Some(schema))
-        .filter(|t| t.channel != Channel::Log && t.personal.role == crate::SelfRole::Episode)
-        .filter(|t| !t.suppressed && t.status != TraceStatus::Latent)
-        .collect();
+fn build(schema: &str, mut hours: Vec<&crate::MemoryTrace>,
+         axiom: Option<&crate::IdentityAxiom>) -> Option<SchemaCenter> {
     hours.sort_by(|a, b| hub_key(b).cmp(&hub_key(a)).then_with(|| a.id.cmp(&b.id)));
-
-    let axiom = store
-        .living_axioms()
-        .into_iter()
-        .find(|a| a.schema.as_deref() == Some(schema));
 
     if hours.len() < 2 && axiom.is_none() {
         return None;
@@ -90,6 +83,12 @@ fn hub_key(t: &crate::core::model::MemoryTrace) -> (i32, i32, i32) {
 pub fn gravitate(store: &mut MemoryStore) -> u32 {
     let mut schemas: Vec<String> = store.centers.keys().cloned().collect();
     schemas.sort();
+    let mut groups = std::collections::BTreeMap::<String, Vec<String>>::new();
+    for trace in store.traces.values() {
+        if let Some(schema) = &trace.schema {
+            groups.entry(schema.clone()).or_default().push(trace.id.clone());
+        }
+    }
     let mut n = 0u32;
     for schema in schemas {
         let (hub, proto, valence) = {
@@ -101,12 +100,7 @@ pub fn gravitate(store: &mut MemoryStore) -> u32 {
         if proto.is_empty() {
             continue;
         }
-        let ids: Vec<String> = store
-            .traces
-            .values()
-            .filter(|t| t.schema.as_deref() == Some(schema.as_str()))
-            .map(|t| t.id.clone())
-            .collect();
+        let ids = groups.remove(&schema).unwrap_or_default();
         for id in ids {
             if hub.as_deref() == Some(id.as_str()) {
                 continue;

@@ -8,7 +8,7 @@ SelMem is a Rust memory library with a daemon, terminal client and multiple expe
 | `encode/` | Interpret, validate, paint, split and select incoming experiences |
 | `recall/` | Select traces, reconstruct, judge against core, ground and optionally reconsolidate |
 | `dream/` | Accessibility decay, consolidation, schemas, beliefs, merging and release |
-| `persist/` | File and SQLite snapshots |
+| `persist/` | MemoryBackend, flat snapshots and incremental SQLite transactions |
 | `net/`, `config.rs` | Runtime interface/API and provider configuration |
 | `bin/selmem-genesis/` | Positive-control and OFF/ON learning orchestration |
 | `bin/selmem-locomo/` | External strategy benchmark adapter |

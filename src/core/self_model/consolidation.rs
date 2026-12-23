@@ -48,9 +48,11 @@ pub(crate) fn consolidate_at(
         .map(|t| t.id.clone())
         .collect();
     let scope_enabled = store.contextual_scope.enabled;
-    for t in store.traces.values_mut().filter(|t| {
+    let propositions: Vec<_> = store.traces.values().filter(|t| {
         t.personal.role != SelfRole::Episode && (scope_enabled || t.personal.scope_parent.is_none())
-    }) {
+    }).map(|t| t.id.clone()).collect();
+    for id in propositions {
+        let Some(t) = store.traces.get_mut(&id) else { continue };
         let p = &mut t.personal;
         if p.action_effect.is_some() || p.action_learning != ActionLearning::None {
             continue;

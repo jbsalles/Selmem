@@ -1,0 +1,244 @@
+//! Derived live-memory index. Never indexes or reads the sealed archive.
+//! Lexical postings are exact; vector signatures are approximate candidate
+//! generation only. SelMem's native ranker remains the final authority.
+use super::model::{MemoryTrace, TraceStatus};
+use super::tracked::{Changes, TrackedMap};
+use crate::encode::embed::cosine;
+use crate::encode::scoring::{event_content, lexical_similarity, token_set};
+use std::collections::{BTreeSet, HashMap};
+
+/// Runtime-only scaling policy. The default retains exhaustive research recall.
+/// Enable adaptive retrieval and sparse cue/schema groups explicitly.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ScalabilityOptions {
+    /// Candidate quota per retrieval lane. Zero means exhaustive.
+    pub candidates_per_lane: usize,
+    /// Do not materialize new shared-schema/shared-cue edges.
+    pub sparse_links: bool,
+    /// Number of traces to weather per night. Zero means exhaustive weather.
+    pub weather_budget: usize,
+}
+impl ScalabilityOptions {
+    pub fn adaptive() -> Self {
+        Self { candidates_per_lane: 128, sparse_links: true, weather_budget: 2048 }
+    }
+}
+
+const TABLES: usize = 6;
+const BITS: usize = 8;
+const SAMPLES: usize = 16;
+
+fn mix(mut x: u64) -> u64 {
+    x = (x ^ (x >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
+    x = (x ^ (x >> 27)).wrapping_mul(0x94d049bb133111eb);
+    x ^ (x >> 31)
+}
+
+/// Fixed, deterministic sparse signed projections. Dimension is part of the key.
+/// Exact cosine is used after bucket lookup, not the sketch as a memory score.
+fn signatures(vector: &[f32]) -> Vec<(usize, usize, u16)> {
+    if vector.is_empty() || vector.iter().any(|x| !x.is_finite())
+        || vector.iter().all(|x| *x == 0.0) {
+        return Vec::new();
+    }
+    (0..TABLES).map(|table| {
+        let mut signature = 0u16;
+        for bit in 0..BITS {
+            let mut dot = 0.0f32;
+            for sample in 0..SAMPLES {
+                let h = mix((1 + table * BITS * SAMPLES + bit * SAMPLES + sample) as u64);
+                let coordinate = (h as usize) % vector.len();
+                dot += if (h >> 63) == 0 { vector[coordinate] } else { -vector[coordinate] };
+            }
+            if dot >= 0.0 { signature |= 1 << bit; }
+        }
+        (vector.len(), table, signature)
+    }).collect()
+}
+
+fn visible(trace: &MemoryTrace) -> bool {
+    !trace.suppressed && trace.status != TraceStatus::Latent
+        && trace.personal.role == crate::SelfRole::Episode
+}
+
+#[derive(Default)]
+struct Entry {
+    words: Vec<String>,
+    cues: Vec<String>,
+    schema: Option<String>,
+    vectors: Vec<(usize, usize, u16)>,
+    salience: Option<u32>,
+}
+
+#[derive(Default)]
+pub(crate) struct TraceIndex {
+    generation: u64,
+    entries: HashMap<String, Entry>,
+    postings: HashMap<String, BTreeSet<String>>,
+    cues: HashMap<String, BTreeSet<String>>,
+    schemas: HashMap<String, BTreeSet<String>>,
+    vectors: HashMap<(usize, usize, u16), BTreeSet<String>>,
+    salient: BTreeSet<(u32, String)>,
+}
+
+fn unlink<K: std::hash::Hash + Eq>(map: &mut HashMap<K, BTreeSet<String>>, key: &K, id: &str) {
+    if let Some(ids) = map.get_mut(key) {
+        ids.remove(id);
+        if ids.is_empty() { map.remove(key); }
+    }
+}
+fn link<K: std::hash::Hash + Eq>(map: &mut HashMap<K, BTreeSet<String>>, key: K, id: &str) {
+    map.entry(key).or_default().insert(id.to_owned());
+}
+
+impl TraceIndex {
+    fn remove(&mut self, id: &str) {
+        if let Some(old) = self.entries.remove(id) {
+            for word in &old.words { unlink(&mut self.postings, word, id); }
+            for cue in &old.cues { unlink(&mut self.cues, cue, id); }
+            if let Some(schema) = &old.schema { unlink(&mut self.schemas, schema, id); }
+            for key in &old.vectors { unlink(&mut self.vectors, key, id); }
+            if let Some(score) = old.salience { self.salient.remove(&(score, id.to_owned())); }
+        }
+    }
+
+    fn insert(&mut self, id: &str, trace: &MemoryTrace) {
+        if trace.suppressed { return; }
+        let mut words = BTreeSet::new();
+        for field in [&trace.gist, &trace.core, &trace.reality.claim, &trace.interpretation.statement] {
+            words.extend(token_set(field));
+        }
+        // Strip transport headers for exact lexical novelty as in the gate.
+        words.extend(token_set(event_content(&trace.gist)));
+        for cue in &trace.cues { words.extend(token_set(cue)); }
+        if let Some(effect) = &trace.personal.action_effect {
+            words.extend(token_set(&effect.outcome));
+        }
+        let cues: BTreeSet<_> = trace.cues.iter().map(|c| c.to_ascii_lowercase()).collect();
+        let entry = Entry {
+            words: words.into_iter().collect(),
+            cues: cues.into_iter().collect(),
+            schema: trace.schema.clone(),
+            vectors: if visible(trace) { signatures(&trace.embedding) } else { Vec::new() },
+            salience: visible(trace).then(|| {
+                let score = (trace.self_relevance + trace.permanence + trace.anchor
+                    + trace.valence.abs() + trace.access) / 5.0;
+                (score.clamp(0.0, 1.0) * 1_000_000.0) as u32
+            }),
+        };
+        for word in &entry.words { link(&mut self.postings, word.clone(), id); }
+        for cue in &entry.cues { link(&mut self.cues, cue.clone(), id); }
+        if let Some(schema) = &entry.schema { link(&mut self.schemas, schema.clone(), id); }
+        for key in &entry.vectors { link(&mut self.vectors, *key, id); }
+        if let Some(score) = entry.salience { self.salient.insert((score, id.to_owned())); }
+        self.entries.insert(id.to_owned(), entry);
+    }
+
+    pub(crate) fn sync(&mut self, traces: &TrackedMap<MemoryTrace>) {
+        let changes = traces.take_index_changes();
+        if self.generation != traces.generation() || matches!(&changes, Changes::All) {
+            *self = Self { generation: traces.generation(), ..Self::default() };
+            for (id, trace) in traces { self.insert(id, trace); }
+        } else if let Changes::Keys(keys) = changes {
+            for id in keys {
+                self.remove(&id);
+                if let Some(trace) = traces.get(&id) { self.insert(&id, trace); }
+            }
+        }
+    }
+
+    fn lexical_matches(&self, query: &str) -> HashMap<&str, f64> {
+        let mut hits = HashMap::new();
+        for word in token_set(query) {
+            if let Some(ids) = self.postings.get(&word) {
+                let weight = ((1.0 + self.entries.len() as f64) / (1.0 + ids.len() as f64)).ln() + 1.0;
+                for id in ids { *hits.entry(id.as_str()).or_insert(0.0) += weight; }
+            }
+        }
+        hits
+    }
+
+    /// The lexical novelty result is exact for unsuppressed traces; unrelated
+    /// postings cannot have nonzero Jaccard similarity.
+    pub(crate) fn novelty(&self, traces: &TrackedMap<MemoryTrace>, query: &str) -> f32 {
+        let query = event_content(query);
+        1.0 - self.lexical_matches(query).keys()
+            .filter_map(|id| traces.get(*id))
+            .map(|t| lexical_similarity(query, event_content(&t.gist)))
+            .fold(0.0_f32, f32::max)
+    }
+
+    /// Independently reserve capacity for lexical, semantic and personal lanes.
+    /// Returned IDs are deterministic; exact SelMem reranking follows.
+    pub(crate) fn candidates(&self, traces: &TrackedMap<MemoryTrace>, query: &str,
+                             embedding: &[f32], quota: usize) -> BTreeSet<String> {
+        let mut out = BTreeSet::new();
+        let mut lexical: Vec<_> = self.lexical_matches(query).into_iter()
+            .filter(|(id, _)| traces.get(*id).is_some_and(visible)).collect();
+        lexical.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(b.0)));
+        out.extend(lexical.into_iter().take(quota).map(|(id, _)| id.to_owned()));
+
+        let mut vector_ids = BTreeSet::new();
+        for (dim, table, signature) in signatures(embedding) {
+            // Search the exact signature and its one-bit neighbors.
+            for code in std::iter::once(signature).chain((0..BITS).map(|bit| signature ^ (1 << bit))) {
+                if let Some(ids) = self.vectors.get(&(dim, table, code)) {
+                    vector_ids.extend(ids.iter().map(String::as_str));
+                }
+            }
+        }
+        let mut semantic: Vec<_> = vector_ids.into_iter()
+            .filter_map(|id| traces.get(id).filter(|t| visible(t))
+                .map(|t| (id, cosine(embedding, &t.embedding))))
+            .filter(|(_, score)| *score > 0.0).collect();
+        semantic.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(b.0)));
+        out.extend(semantic.into_iter().take(quota).map(|(id, _)| id.to_owned()));
+        out.extend(self.salient.iter().rev().take(quota).map(|(_, id)| id.clone()));
+        out
+    }
+
+    pub(crate) fn schema_members(&self, schema: &str) -> Option<&BTreeSet<String>> {
+        self.schemas.get(schema)
+    }
+    pub(crate) fn cue_members(&self, cue: &str) -> Option<&BTreeSet<String>> {
+        self.cues.get(cue)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Channel, EncodeInput, EntityProfile, SelectiveMemory};
+
+    #[test]
+    fn exact_lexical_novelty_tracks_mutation_suppression_and_replacement() {
+        let mut memory = SelectiveMemory::new(EntityProfile::new("index"));
+        let mut event = EncodeInput::new("Cobalt lantern illuminated the gallery.");
+        event.channel = Channel::World;
+        event.permanence = 1.0;
+        let id = memory.live_with(event).trace_id.unwrap();
+        let store = &mut memory.store;
+        let query = "cobalt lantern";
+        let expected = || crate::encode::scoring::novelty_iter(query,
+            store.traces.values().filter(|t| !t.suppressed).map(|t| t.gist.as_str()));
+        assert_eq!(store.indexed_novelty(query), expected());
+
+        store.traces.get_mut(&id).unwrap().gist = "silver compass".into();
+        assert_eq!(store.indexed_novelty(query), 1.0);
+        assert_eq!(store.indexed_novelty("silver compass"), 0.0);
+
+        // Bulk mutation must invalidate the cache too.
+        for trace in store.traces.values_mut() { trace.gist = "ultraviolet prism".into(); }
+        assert_eq!(store.indexed_novelty("ultraviolet prism"), 0.0);
+        store.traces.get_mut(&id).unwrap().suppressed = true;
+        assert_eq!(store.indexed_novelty("ultraviolet prism"), 1.0);
+        store.traces.get_mut(&id).unwrap().suppressed = false;
+        assert_eq!(store.indexed_novelty("ultraviolet prism"), 0.0);
+        let mut replacement = store.traces.clone();
+        replacement.get_mut(&id).unwrap().gist = "new book".into();
+        store.traces = replacement;
+        assert_eq!(store.indexed_novelty("new book"), 0.0);
+        store.traces.remove(&id);
+        assert_eq!(store.indexed_novelty("new book"), 1.0);
+    }
+}

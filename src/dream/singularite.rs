@@ -207,19 +207,43 @@ pub(crate) fn age_anchors(store: &mut MemoryStore) {
     update_anchors(store, true);
 }
 
+pub(crate) fn age_anchors_selected(store: &mut MemoryStore, ids: &[String]) {
+    let axioms: Vec<IdentityAxiom> = store.living_axioms().into_iter().cloned().collect();
+    let refs: Vec<&IdentityAxiom> = axioms.iter().collect();
+    let now = crate::now_secs();
+    for id in ids {
+        if let Some(t) = store.traces.get_mut(id) { update_anchor(t, &refs, true, now); }
+    }
+}
+
+fn update_anchor(t: &mut MemoryTrace, refs: &[&IdentityAxiom], age: bool, now: u64) {
+    t.anchor = next_anchor(t, refs, age, now);
+    t.clamp();
+}
+
+fn next_anchor(t: &MemoryTrace, refs: &[&IdentityAxiom], age: bool, now: u64) -> f32 {
+    let a = anchor_score(t, refs);
+    let last = t.last_consolidated_at.unwrap_or(t.created_at);
+    let days = now.saturating_sub(last) as f32 / 86_400.0;
+    let anchor = if age && days >= 1.0 { t.anchor * (-days / 45.0).exp2() } else { t.anchor };
+    anchor.max(a).clamp(0.0, 1.0)
+}
+
 fn update_anchors(store: &mut MemoryStore, age: bool) {
     let axioms: Vec<IdentityAxiom> = store.living_axioms().into_iter().cloned().collect();
     let refs: Vec<&IdentityAxiom> = axioms.iter().collect();
     let now = crate::now_secs();
-    for t in store.traces.values_mut() {
-        let a = anchor_score(t, &refs);
-        let last = t.last_consolidated_at.unwrap_or(t.created_at);
-        let days = now.saturating_sub(last) as f32 / 86_400.0;
-        if age && days >= 1.0 {
-            t.anchor *= (-days / 45.0).exp2();
+    if store.scalability.weather_budget > 0 && !age {
+        // After scoped consolidation, reassert changed anchors without dirtying
+        // every untouched trace in the persistence/index journal.
+        let changed: Vec<_> = store.traces.values()
+            .filter(|t| next_anchor(t, &refs, false, now) != t.anchor)
+            .map(|t| t.id.clone()).collect();
+        for id in changed {
+            if let Some(t) = store.traces.get_mut(&id) { update_anchor(t, &refs, false, now); }
         }
-        t.anchor = t.anchor.max(a);
-        t.clamp();
+    } else {
+        for t in store.traces.values_mut() { update_anchor(t, &refs, age, now); }
     }
 }
 
