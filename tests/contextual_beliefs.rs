@@ -565,3 +565,63 @@ fn delivered_episodes_keep_their_observed_scope() {
     assert!(json.contains("scope_facets"));
     assert!(json.contains("company=alone"));
 }
+
+#[test]
+fn incremental_scope_preserves_complete_support_and_counter_families() {
+    // Reuse the same guard, observations and contextual fixture as the
+    // exhaustive mechanism. Reopen after every unit, not just at a phase boundary.
+    let path = std::env::temp_dir().join(format!(
+        "selmem-scope-incremental-{}.db",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_file(&path);
+    let mut m = organ(true).detach_clock();
+    let parent = seed(&mut m, false);
+    for (_, t) in m.store.traces.iter_mut() {
+        if t.personal.role == SelfRole::Episode {
+            t.status = selmem::TraceStatus::Cold;
+        }
+    }
+    m.path = Some(path.clone());
+    m.checkpoint_paged().unwrap();
+
+    let mut reference = SelectiveMemory::open(&path, EntityProfile::new("reference")).unwrap();
+    reference.store.contextual_scope.enabled = true;
+    consolidate(&mut reference);
+    assert_eq!(active_children(&reference, &parent).len(), 2);
+
+    let child_signatures = |m: &SelectiveMemory| {
+        let mut signatures = active_children(m, &parent)
+            .into_iter()
+            .map(|id| {
+                let child = &m.store.traces[&id].personal;
+                (
+                    child.expectation.clone(),
+                    child.support_ids.clone(),
+                    child.scope_status,
+                )
+            })
+            .collect::<Vec<_>>();
+        signatures.sort_by(|a, b| a.0.cmp(&b.0));
+        signatures
+    };
+    let expected = child_signatures(&reference);
+    let mut completed = false;
+    for _ in 0..100 {
+        let step = m.sleep_step(1, true).unwrap();
+        let done = step.phase == "self-bootstrap" && step.remaining == 0;
+        drop(m);
+        m = SelectiveMemory::open_paged(&path, EntityProfile::new("reference"))
+            .unwrap()
+            .with_scorer(Box::new(Witness));
+        m.store.contextual_scope.enabled = true;
+        if done {
+            assert_eq!(child_signatures(&m), expected);
+            completed = true;
+            break;
+        }
+    }
+    assert!(completed);
+    drop(m);
+    let _ = std::fs::remove_file(&path);
+}

@@ -20,7 +20,11 @@ pub fn run(store: &mut MemoryStore, profile: &EntityProfile) -> WeatherReport {
     run_selected(store, profile, &ids)
 }
 
-pub(crate) fn run_selected(store: &mut MemoryStore, profile: &EntityProfile, ids: &[String]) -> WeatherReport {
+pub(crate) fn run_selected(
+    store: &mut MemoryStore,
+    profile: &EntityProfile,
+    ids: &[String],
+) -> WeatherReport {
     let mut faded = 0;
     let mut cold = 0;
     let mut myth = 0;

@@ -212,14 +212,29 @@ pub(crate) fn age_anchors_selected(store: &mut MemoryStore, ids: &[String]) {
 }
 
 pub(crate) fn update_anchors_selected(store: &mut MemoryStore, ids: &[String], age: bool) {
-    let axioms: Vec<IdentityAxiom> = store.living_axioms().into_iter().cloned().collect();
+    let targets: std::collections::HashSet<_> = ids.iter().map(String::as_str).collect();
+    let axioms: Vec<IdentityAxiom> = store
+        .axioms
+        .values()
+        .filter(|a| {
+            a.support_trace_ids
+                .iter()
+                .any(|id| targets.contains(id.as_str()))
+        })
+        .filter(|a| store.axiom_available(a))
+        .cloned()
+        .collect();
     let refs: Vec<&IdentityAxiom> = axioms.iter().collect();
     let now = crate::now_secs();
     for id in ids {
-        let changed = store.traces.get(id).is_some_and(|t|
-            age || next_anchor(t, &refs, false, now) != t.anchor);
+        let changed = store
+            .traces
+            .get(id)
+            .is_some_and(|t| age || next_anchor(t, &refs, false, now) != t.anchor);
         if changed {
-            if let Some(t) = store.traces.get_mut(id) { update_anchor(t, &refs, age, now); }
+            if let Some(t) = store.traces.get_mut(id) {
+                update_anchor(t, &refs, age, now);
+            }
         }
     }
 }
@@ -233,7 +248,11 @@ fn next_anchor(t: &MemoryTrace, refs: &[&IdentityAxiom], age: bool, now: u64) ->
     let a = anchor_score(t, refs);
     let last = t.last_consolidated_at.unwrap_or(t.created_at);
     let days = now.saturating_sub(last) as f32 / 86_400.0;
-    let anchor = if age && days >= 1.0 { t.anchor * (-days / 45.0).exp2() } else { t.anchor };
+    let anchor = if age && days >= 1.0 {
+        t.anchor * (-days / 45.0).exp2()
+    } else {
+        t.anchor
+    };
     anchor.max(a).clamp(0.0, 1.0)
 }
 
@@ -244,14 +263,21 @@ fn update_anchors(store: &mut MemoryStore, age: bool) {
     if store.scalability.weather_budget > 0 && !age {
         // After scoped consolidation, reassert changed anchors without dirtying
         // every untouched trace in the persistence/index journal.
-        let changed: Vec<_> = store.traces.values()
+        let changed: Vec<_> = store
+            .traces
+            .values()
             .filter(|t| next_anchor(t, &refs, false, now) != t.anchor)
-            .map(|t| t.id.clone()).collect();
+            .map(|t| t.id.clone())
+            .collect();
         for id in changed {
-            if let Some(t) = store.traces.get_mut(&id) { update_anchor(t, &refs, false, now); }
+            if let Some(t) = store.traces.get_mut(&id) {
+                update_anchor(t, &refs, false, now);
+            }
         }
     } else {
-        for t in store.traces.values_mut() { update_anchor(t, &refs, age, now); }
+        for t in store.traces.values_mut() {
+            update_anchor(t, &refs, age, now);
+        }
     }
 }
 

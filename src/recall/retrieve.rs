@@ -714,8 +714,11 @@ fn context_cloud_for(
     use crate::encode::scoring::{behavior_weight, lexical_similarity, token_set};
     let mut weights: std::collections::HashMap<String, f32> = std::collections::HashMap::new();
     let mut ids = candidates.map_or_else(|| store.active_ids(), |ids| ids.to_vec());
-    let permitted = candidates.map(|ids| ids.iter().map(String::as_str)
-        .collect::<std::collections::HashSet<_>>());
+    let permitted = candidates.map(|ids| {
+        ids.iter()
+            .map(String::as_str)
+            .collect::<std::collections::HashSet<_>>()
+    });
     let allowed = |id: &str| permitted.as_ref().map_or(true, |ids| ids.contains(id));
     ids.sort();
     let add = |weights: &mut std::collections::HashMap<String, f32>, text: &str, w: f32| {
@@ -764,8 +767,14 @@ fn context_cloud_for(
             }
         }
         if store.scalability.sparse_links && !store.skip_cue_links {
-            let cap = candidates.map_or(usize::MAX, |_| store.scalability.candidates_per_lane.max(1));
-            linked.extend(store.sparse_cue_neighbors(id, cap).into_iter().filter(|n| allowed(n)));
+            let cap =
+                candidates.map_or(usize::MAX, |_| store.scalability.candidates_per_lane.max(1));
+            linked.extend(
+                store
+                    .sparse_cue_neighbors(id, cap)
+                    .into_iter()
+                    .filter(|n| allowed(n)),
+            );
         }
     }
     for a in store.axioms.values() {

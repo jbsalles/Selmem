@@ -201,10 +201,16 @@ impl ObservedInterpretation {
 /// Store evidence in existing operation records: file and SQLite persistence
 /// already retain these. No snapshot schema change or migration is needed.
 pub fn consolidate(store: &mut MemoryStore) -> usize {
-    let mut count = 0;
     let ids: Vec<_> = store.traces.keys().cloned().collect();
+    consolidate_ids(store, &ids)
+}
+
+pub(crate) fn consolidate_ids(store: &mut MemoryStore, ids: &[String]) -> usize {
+    let mut count = 0;
     for id in ids {
-        let Some(trace) = store.traces.get(&id) else { continue };
+        let Some(trace) = store.traces.get(id) else {
+            continue;
+        };
         let Some(i) = infer(trace) else {
             continue;
         };
@@ -216,7 +222,7 @@ pub fn consolidate(store: &mut MemoryStore) -> usize {
         {
             continue;
         }
-        let trace = store.traces.get_mut(&id).unwrap();
+        let trace = store.traces.get_mut(id).unwrap();
         trace.record_operation(MemoryOperation {
             kind: "situational-interpretation".into(),
             at: crate::core::model::now_secs(),
@@ -305,9 +311,13 @@ pub(super) fn subject_matcher(
     let named = if !factual && store.scalability.candidates_per_lane > 0 {
         store.indexed_has_subject(&contains)
     } else {
-        store.traces.values()
+        store
+            .traces
+            .values()
             .filter(|t| !t.suppressed && t.status != crate::TraceStatus::Latent)
-            .filter_map(|t| subject_claim(t, factual).and_then(crate::encode::core::reported_speech))
+            .filter_map(|t| {
+                subject_claim(t, factual).and_then(crate::encode::core::reported_speech)
+            })
             .any(|(subject, _)| contains(subject))
     };
     move |trace| {

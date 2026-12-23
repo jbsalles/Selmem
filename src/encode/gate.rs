@@ -226,8 +226,12 @@ pub(crate) fn encode_with_excerpt(
         .filter(|t| !t.suppressed && !t.embedding.is_empty())
         .map(|t| t.embedding.clone())
         .collect();
-    let prior_gists: Vec<String> = store.traces.values().filter(|t| !t.suppressed)
-        .map(|t| t.gist.clone()).collect();
+    let prior_gists: Vec<String> = store
+        .traces
+        .values()
+        .filter(|t| !t.suppressed)
+        .map(|t| t.gist.clone())
+        .collect();
 
     let mut kept_ids = Vec::new();
     let mut first_archive = String::new();
@@ -337,35 +341,69 @@ fn encode_one(
     let nov = if lexical {
         if store.replay_similarity.is_some() {
             if let Some((_, gists)) = novelty_vs {
-                store.replay_similarity.as_mut().unwrap().novelty(input.event, gists)
+                store
+                    .replay_similarity
+                    .as_mut()
+                    .unwrap()
+                    .novelty(input.event, gists)
             } else {
-                let gists: Vec<_> = store.traces.values().filter(|t| !t.suppressed)
-                    .map(|t| t.gist.clone()).collect();
-                store.replay_similarity.as_mut().unwrap().novelty(input.event, &gists)
+                let gists: Vec<_> = store
+                    .traces
+                    .values()
+                    .filter(|t| !t.suppressed)
+                    .map(|t| t.gist.clone())
+                    .collect();
+                store
+                    .replay_similarity
+                    .as_mut()
+                    .unwrap()
+                    .novelty(input.event, &gists)
             }
         } else if let Some((_, gists)) = novelty_vs {
             novelty(input.event, gists)
         } else if store.scalability.candidates_per_lane > 0 {
             store.indexed_novelty(input.event)
         } else {
-            crate::encode::scoring::novelty_iter(input.event,
-                store.traces.values().filter(|t| !t.suppressed).map(|t| t.gist.as_str()))
+            crate::encode::scoring::novelty_iter(
+                input.event,
+                store
+                    .traces
+                    .values()
+                    .filter(|t| !t.suppressed)
+                    .map(|t| t.gist.as_str()),
+            )
         }
     } else if let Some((existing, gists)) = novelty_vs {
-        if existing.is_empty() { novelty(input.event, gists) }
-        else { novelty_emb(&embedding, existing) }
+        if existing.is_empty() {
+            novelty(input.event, gists)
+        } else {
+            novelty_emb(&embedding, existing)
+        }
     } else {
         // Preserve the exact gate: approximate nearest-neighbor recall must
         // not create a false novelty signal. No allocation of the whole book.
         let mut found = false;
         let mut nearest = 0.0_f32;
-        for trace in store.traces.values().filter(|t| !t.suppressed && !t.embedding.is_empty()) {
+        for trace in store
+            .traces
+            .values()
+            .filter(|t| !t.suppressed && !t.embedding.is_empty())
+        {
             found = true;
             nearest = nearest.max(crate::encode::embed::cosine(&embedding, &trace.embedding));
         }
-        if found { (1.0 - nearest).clamp(0.0, 1.0) }
-        else { crate::encode::scoring::novelty_iter(input.event,
-            store.traces.values().filter(|t| !t.suppressed).map(|t| t.gist.as_str())) }
+        if found {
+            (1.0 - nearest).clamp(0.0, 1.0)
+        } else {
+            crate::encode::scoring::novelty_iter(
+                input.event,
+                store
+                    .traces
+                    .values()
+                    .filter(|t| !t.suppressed)
+                    .map(|t| t.gist.as_str()),
+            )
+        }
     };
     let mut score = encode_score(
         profile,

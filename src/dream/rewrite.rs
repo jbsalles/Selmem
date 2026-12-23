@@ -40,16 +40,26 @@ pub fn run_report(
 }
 
 pub(crate) fn run_report_ids(
-    store: &mut MemoryStore, profile: &EntityProfile, narrator: &dyn Narrator,
-    embedder: &dyn Embedder, ground: bool, scorer: &dyn crate::recall::PropositionScorer,
+    store: &mut MemoryStore,
+    profile: &EntityProfile,
+    narrator: &dyn Narrator,
+    embedder: &dyn Embedder,
+    ground: bool,
+    scorer: &dyn crate::recall::PropositionScorer,
     selected: Option<&[String]>,
 ) -> RewriteReport {
     let mut report = RewriteReport::default();
-    if narrator.rewrite_is_noop(profile) { return report; }
+    if narrator.rewrite_is_noop(profile) {
+        return report;
+    }
     let adaptive = store.scalability.candidates_per_lane > 0;
-    let mut ids = if let Some(ids) = selected { ids.to_vec() }
-        else if adaptive { store.traces.keys().cloned().collect() }
-        else { store.active_ids() };
+    let mut ids = if let Some(ids) = selected {
+        ids.to_vec()
+    } else if adaptive {
+        store.traces.keys().cloned().collect()
+    } else {
+        store.active_ids()
+    };
     if adaptive && selected.is_none() {
         ids.sort();
         if let Some(cursor) = &store.rewrite_cursor {
@@ -65,7 +75,9 @@ pub(crate) fn run_report_ids(
         if budget == 0 || (adaptive && attempts >= 6) {
             break;
         }
-        if adaptive && selected.is_none() { store.rewrite_cursor = Some(id.clone()); }
+        if adaptive && selected.is_none() {
+            store.rewrite_cursor = Some(id.clone());
+        }
         let (channel, _anchor, schema, embedding, status) = {
             let Some(t) = store.traces.get(&id) else {
                 continue;
@@ -85,12 +97,16 @@ pub(crate) fn run_report_ids(
             continue;
         }
         let pool: Vec<_> = if adaptive {
-            store.rewrite_candidates(&id, &store.traces[&id].gist, &embedding)
-                .iter().filter_map(|other| store.traces.get(other)).collect()
+            store
+                .rewrite_candidates(&id, &store.traces[&id].gist, &embedding)
+                .iter()
+                .filter_map(|other| store.traces.get(other))
+                .collect()
         } else {
             store.traces.values().collect()
         };
-        let mut neighbors: Vec<crate::core::model::MemoryTrace> = pool.into_iter()
+        let mut neighbors: Vec<crate::core::model::MemoryTrace> = pool
+            .into_iter()
             .filter(|o| !o.suppressed && o.id != id && o.channel == Channel::Selfhood)
             .filter(|o| {
                 if let (Some(a), Some(b)) = (schema.as_ref(), o.schema.as_ref()) {

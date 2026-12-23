@@ -6,17 +6,26 @@ struct Fixture(PathBuf);
 impl Fixture {
     fn new() -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
-        let dir = std::env::temp_dir().join(format!("selmem-page-{}-{}", std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)));
+        let dir = std::env::temp_dir().join(format!(
+            "selmem-page-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
         std::fs::create_dir_all(&dir).unwrap();
         Self(dir)
     }
-    fn db(&self) -> PathBuf { self.0.join("memory.db") }
+    fn db(&self) -> PathBuf {
+        self.0.join("memory.db")
+    }
 }
 impl Drop for Fixture {
-    fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); }
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
 }
-fn profile() -> EntityProfile { EntityProfile::new("disk") }
+fn profile() -> EntityProfile {
+    EntityProfile::new("disk")
+}
 fn admit(m: &mut SelectiveMemory, text: &str) -> String {
     let mut ev = EncodeInput::new(text);
     ev.channel = Channel::World;
@@ -28,7 +37,9 @@ fn admit(m: &mut SelectiveMemory, text: &str) -> String {
 fn cold_rows_are_lazy_and_dirty_pages_survive_checkpoint() {
     let dir = Fixture::new();
     let path = dir.db();
-    let mut m = SelectiveMemory::open_paged(&path, profile()).unwrap().detach_clock();
+    let mut m = SelectiveMemory::open_paged(&path, profile())
+        .unwrap()
+        .detach_clock();
     let a = admit(&mut m, "Cobalt lantern illuminated the gallery.");
     let b = admit(&mut m, "Silver compass was inspected by the curator.");
     let expected_archive = m.audit(&a).unwrap().to_owned();
@@ -58,7 +69,11 @@ fn cold_rows_are_lazy_and_dirty_pages_survive_checkpoint() {
     assert_eq!(m.store.archives.resident_len(), 1);
     m.store.traces.get_mut(&a).unwrap().gist = "A revised lived gist.".into();
     m.evict_cold_reads();
-    assert_eq!(m.store.traces.resident_len(), 1, "unsaved mutation cannot be evicted");
+    assert_eq!(
+        m.store.traces.resident_len(),
+        1,
+        "unsaved mutation cannot be evicted"
+    );
     m.checkpoint_paged().unwrap();
     assert_eq!(m.store.traces.resident_len(), 0);
     drop(m);
@@ -72,7 +87,9 @@ fn cold_rows_are_lazy_and_dirty_pages_survive_checkpoint() {
 fn concurrent_generation_change_is_not_an_absent_trace() {
     let dir = Fixture::new();
     let path = dir.db();
-    let mut m = SelectiveMemory::open_paged(&path, profile()).unwrap().detach_clock();
+    let mut m = SelectiveMemory::open_paged(&path, profile())
+        .unwrap()
+        .detach_clock();
     let a = admit(&mut m, "Cobalt lantern illuminated the gallery.");
     m.store.traces.get_mut(&a).unwrap().status = TraceStatus::Cold;
     m.checkpoint_paged().unwrap();
@@ -88,7 +105,9 @@ fn concurrent_generation_change_is_not_an_absent_trace() {
 fn deep_sleep_resumes_after_each_checkpoint_and_marks_completion_once() {
     let dir = Fixture::new();
     let path = dir.db();
-    let mut m = SelectiveMemory::open_paged(&path, profile()).unwrap().detach_clock();
+    let mut m = SelectiveMemory::open_paged(&path, profile())
+        .unwrap()
+        .detach_clock();
     let mut ids = Vec::new();
     for i in 0..5 {
         let id = admit(&mut m, &format!("Warehouse parcel number {i}."));
@@ -110,18 +129,169 @@ fn deep_sleep_resumes_after_each_checkpoint_and_marks_completion_once() {
         }
         let done = report.completed;
         assert_eq!(m.sleep_in_progress(), !done);
-        if !done { assert!(m.store.last_deep_at.is_none()); }
+        if !done {
+            assert!(m.store.last_deep_at.is_none());
+        }
         drop(m);
         m = SelectiveMemory::open_paged(&path, profile()).unwrap();
         assert_eq!(m.sleep_in_progress(), !done);
-        if done { completed = true; break; }
+        if done {
+            completed = true;
+            break;
+        }
     }
     assert!(completed, "a finite queue must drain");
     assert_eq!(total_weather_units, ids.len());
-    assert_eq!(phases.iter().filter(|p| **p=="self-model").count(), 1);
-    assert_eq!(phases.iter().filter(|p| **p=="ladder").count(), 1);
+    assert_eq!(
+        phases.iter().filter(|p| **p == "self-index").count(),
+        ids.len()
+    );
+    assert!(phases.iter().filter(|p| **p == "ladder-index").count() > 1);
+    assert!(phases.contains(&"ladder-family"));
+    assert!(phases.contains(&"ladder-trait"));
     assert!(m.store.last_deep_at.is_some());
     for id in ids {
-        assert!(m.store.traces.get(&id).unwrap().last_consolidated_at.is_some());
+        assert!(m
+            .store
+            .traces
+            .get(&id)
+            .unwrap()
+            .last_consolidated_at
+            .is_some());
     }
+}
+
+#[test]
+fn self_revision_uses_cross_schema_evidence_and_resumes_without_double_counting() {
+    use selmem::{Attribution, SelfMemory, SelfRole};
+    let dir = Fixture::new();
+    let path = dir.db();
+    let mut m = SelectiveMemory::open_paged(&path, profile()).unwrap();
+    m.profile.encode_threshold = 0.0;
+    let mut belief = EncodeInput::new("I expect Alice to keep promises.");
+    belief.attribution = Attribution::Internal;
+    belief.schema = Some("trust".into());
+    belief.personal = SelfMemory {
+        role: SelfRole::Belief,
+        context: "trust".into(),
+        expectation: "Alice keeps promises.".into(),
+        certainty: 0.7,
+        importance: 0.8,
+        ..SelfMemory::default()
+    };
+    let belief = m.live_with(belief).trace_id.unwrap();
+    for i in 0..4 {
+        let origin = format!("trial-{i}");
+        let mut input = EncodeInput::observed("Alice broke the promise.", &origin);
+        input.schema = Some(format!("unrelated-{i}"));
+        input.permanence = 1.0;
+        let id = m.live_with(input).trace_id.unwrap();
+        let trace = m.store.traces.get_mut(&id).unwrap();
+        trace.status = TraceStatus::Cold;
+        trace.access = 1.0;
+        trace.personal.appraisal.supports.clear();
+        trace.personal.appraisal.contradicts = vec![belief.clone()];
+    }
+    m.checkpoint_paged().unwrap();
+
+    let mut reference = SelectiveMemory::open(&path, profile()).unwrap();
+    selmem::core::self_model::consolidate(
+        &mut reference.store,
+        &selmem::RuleNarrator,
+        &selmem::HashEmbedder,
+    );
+    let expected = reference.store.traces[&belief].personal.clone();
+    assert_eq!(expected.counter_ids.len(), 4);
+    assert!(expected.certainty < 0.7);
+
+    for _ in 0..100 {
+        let step = m.sleep_step(1, true).unwrap();
+        let self_done = step.phase == "self-bootstrap" && step.remaining == 0;
+        drop(m);
+        m = SelectiveMemory::open_paged(&path, profile()).unwrap();
+        if self_done {
+            assert_eq!(m.store.traces[&belief].personal, expected);
+            return;
+        }
+    }
+    panic!("self-model stages did not drain");
+}
+
+fn axiom_signature(m: &SelectiveMemory) -> Vec<String> {
+    let mut signatures: Vec<_> = m
+        .store
+        .axioms
+        .values()
+        .map(|a| {
+            let mut ids = a.support_trace_ids.clone();
+            ids.sort();
+            format!(
+                "{:?}|{:?}|{}|{}|{}|{:?}",
+                a.layer,
+                a.schema,
+                a.stake_mark,
+                a.strength.to_bits(),
+                a.valence.to_bits(),
+                ids
+            )
+        })
+        .collect();
+    signatures.sort();
+    signatures
+}
+
+#[test]
+fn incremental_ladder_matches_complete_families_and_trait_promotion() {
+    use selmem::core::model::Bearer;
+    use selmem::{Attribution, AxiomLayer};
+    let dir = Fixture::new();
+    let path = dir.db();
+    let mut m = SelectiveMemory::open_paged(&path, profile()).unwrap();
+    m.profile.encode_threshold = 0.0;
+    for mark in ["project", "garden"] {
+        for i in 0..3 {
+            let origin = format!("{mark}-{i}");
+            let mut input = EncodeInput::new("Alice opened the project.");
+            input.observation_id = Some(&origin);
+            input.permanence = 1.0;
+            input.valence = 0.8;
+            input.arousal = 0.9;
+            input.self_relevance = 0.9;
+            input.schema = Some("collaboration".into());
+            let id = m.live_with(input).trace_id.expect("fixture admitted");
+            let trace = m.store.traces.get_mut(&id).unwrap();
+            trace.stake_mark = mark.into();
+            trace.bearer = Bearer::Other;
+            trace.attribution = Attribution::External;
+            trace.status = TraceStatus::Cold;
+        }
+    }
+    m.checkpoint_paged().unwrap();
+    let mut expected = None;
+    let mut family_steps = 0;
+    for _ in 0..150 {
+        let step = m.sleep_step(1, true).unwrap();
+        if step.phase == "confab" && step.remaining == 0 {
+            let mut reference = SelectiveMemory::open(&path, profile()).unwrap();
+            selmem::dream::ladder::run(&mut reference.store, &selmem::RuleNarrator);
+            assert!(reference
+                .store
+                .axioms
+                .values()
+                .any(|a| a.layer == AxiomLayer::Trait));
+            expected = Some(axiom_signature(&reference));
+        }
+        if step.phase == "ladder-family" {
+            family_steps += step.processed;
+        }
+        let ladder_done = step.phase == "ladder-decay" && step.remaining == 0;
+        drop(m);
+        m = SelectiveMemory::open_paged(&path, profile()).unwrap();
+        if ladder_done {
+            assert_eq!(family_steps, 2);
+            assert_eq!(axiom_signature(&m), expected.unwrap());
+            return;
+        }
+    }
+    panic!("ladder stages did not drain");
 }

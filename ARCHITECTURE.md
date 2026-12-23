@@ -158,20 +158,41 @@ narrator mid-cycle if reproducibility matters.
 Weather, confabulation, gravitational rewriting, narrative rewriting,
 release and final anchors run in trace batches. Center refresh and merge
 run complete schema families, never arbitrary partial evidence groups.
-Self-model consolidation and ladder remain full-evidence barriers; they
-run once, not once per batch. A huge schema or one of these barriers can still
-materialize much of the book. First index construction is a linear scan;
-the catalog, postings, associations and sleep queue have linear (or
-graph-dependent) memory cost. Exact retrieval, bulk mutation and
-reindexing may also load the book. This is not a hard RAM cap or a
-claim of constant-time sleep. Incremental ordering and elapsed time can
-differ from a single exhaustive night; retain exhaustive mode for
-historical experiment reproduction.
+Self-model consolidation now indexes evidence IDs in trace batches, then
+revises individual propositions with all appraisal-linked observations,
+learns action outcomes and preferences by complete context, updates,
+recovers and proposes scope-belief families, and bootstraps by context.
+Scope recovery includes observations of the relevant facets, even across
+schemas. New scope children share the existing global capacity limit.
 
-Regression checks: `cargo test --test paged_sleep`, followed by
-`cargo test --all-targets`. Measure logical count, `resident_len`, RSS,
-cold-start index cost, first/repeated recall and phase checkpoint latency
-separately before claiming a scaling improvement.
+The identity ladder indexes interpretations and complete observation
+families, records the pre-existing living axioms, extracts/revises motifs
+and beliefs by family, promotes contextual traits from all their parent
+beliefs, and decays each prior axiom once. Each reduction processes one
+complete dependency group per checkpoint. The `SleepStep.phase` names
+expose these subphases. Version 2 checkpoints persist the group catalog,
+stage and scope capacity counter alongside existing state; version 1
+checkpoints remain readable.
+
+These are dependency-bounded, not fixed-size, reductions: a large family
+or high-fan-out evidence group may still materialize many traces. First
+index construction is a linear scan; the catalog, postings, associations
+and sleep queue have linear (or graph-dependent) memory cost. The compact
+sleep catalog is currently serialized at every checkpoint, so checkpoint
+I/O is not constant. Exact retrieval, bulk mutation and reindexing may
+also load the book. This is not a hard RAM cap or a claim of constant-time
+sleep. Keep the book quiescent throughout a resumable night; ingest new
+events after it completes. Incremental bootstrap visits all eligible
+contexts over the night, whereas exhaustive mode keeps its legacy
+128-context cap. Ordering and elapsed time can differ from a single
+exhaustive night; retain exhaustive mode for historical experiment
+reproduction.
+
+Regression checks: `cargo fmt --all -- --check`,
+`cargo test --test paged_sleep --test contextual_beliefs --test organ_invariants`,
+followed by `cargo test --all-targets`. Measure logical count,
+`resident_len`, RSS, cold-start index cost, first/repeated recall and
+phase checkpoint latency separately before claiming a scaling improvement.
 
 An offline synthetic cold-storage probe is available with
 `cargo run --release --bin selmem-scale -- --mode paged --count 10000 --samples 5 --db /tmp/selmem-paged-probe.db --sleep`.

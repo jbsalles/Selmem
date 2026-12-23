@@ -123,7 +123,10 @@ pub fn dream_kind(
     kind: NightKind,
     scorer: &dyn crate::recall::PropositionScorer,
 ) -> DreamReport {
-    assert!(store.sleep_progress.is_none(), "resume the incremental night with sleep_step");
+    assert!(
+        store.sleep_progress.is_none(),
+        "resume the incremental night with sleep_step"
+    );
     crate::core::self_model::consolidate_at(store, narrator, embedder, scorer, Some(profile));
     let budget = evaluate_budget(store, profile);
     let previously_latent: std::collections::HashSet<String> = store

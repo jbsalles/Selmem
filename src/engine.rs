@@ -230,10 +230,16 @@ impl SelectiveMemory {
 
     /// Supply the persisted coordinate space up front to avoid a whole-book
     /// reindex on opening an externally embedded memory.
-    pub fn open_paged_with_embedder(path: impl AsRef<Path>, profile: EntityProfile,
-        embedder: Box<dyn Embedder>) -> std::io::Result<Self> {
+    pub fn open_paged_with_embedder(
+        path: impl AsRef<Path>,
+        profile: EntityProfile,
+        embedder: Box<dyn Embedder>,
+    ) -> std::io::Result<Self> {
         let path = path.as_ref();
-        if !matches!(path.extension().and_then(|s| s.to_str()), Some("db" | "sqlite" | "sqlite3")) {
+        if !matches!(
+            path.extension().and_then(|s| s.to_str()),
+            Some("db" | "sqlite" | "sqlite3")
+        ) {
             return Err(std::io::Error::other("cold paging requires SQLite"));
         }
         let mut memory = Self::open_impl(path, profile, true, embedder)?.detach_clock();
@@ -241,11 +247,19 @@ impl SelectiveMemory {
         memory.evict_cold_reads();
         Ok(memory)
     }
-    fn open_impl(path: &Path, profile: EntityProfile, paged: bool, embedder: Box<dyn Embedder>) -> std::io::Result<Self> {
+    fn open_impl(
+        path: &Path,
+        profile: EntityProfile,
+        paged: bool,
+        embedder: Box<dyn Embedder>,
+    ) -> std::io::Result<Self> {
         let path = path.to_path_buf();
         if path.exists() {
-            let mut snap = if paged { persist::sqlite::load_paged(&path)? }
-                else { persist::backend_for_path(&path).load(&path)? };
+            let mut snap = if paged {
+                persist::sqlite::load_paged(&path)?
+            } else {
+                persist::backend_for_path(&path).load(&path)?
+            };
             // Never compare vectors from different coordinate spaces.
             if snap.store.embedding_space.as_deref() != Some(embedder.space_id().as_str()) {
                 snap.store.reindex(embedder.as_ref());
@@ -307,7 +321,10 @@ impl SelectiveMemory {
         } else {
             Ok(Self {
                 profile,
-                store: MemoryStore { embedding_space: Some(embedder.space_id()), ..MemoryStore::new() },
+                store: MemoryStore {
+                    embedding_space: Some(embedder.space_id()),
+                    ..MemoryStore::new()
+                },
                 mood: Mood::default(),
                 talk: WorkingTalk::default(),
                 path: Some(path),
@@ -438,17 +455,29 @@ impl SelectiveMemory {
         let Some(path) = &self.path else {
             return Ok(());
         };
-        persist::backend_for_path(path).save(path, &persist::SnapshotRef {
-            profile: &self.profile, mood: &self.mood, store: &self.store,
-            clock: &self.clock, cut: &self.cut,
-        })
+        persist::backend_for_path(path).save(
+            path,
+            &persist::SnapshotRef {
+                profile: &self.profile,
+                mood: &self.mood,
+                store: &self.store,
+                clock: &self.clock,
+                cut: &self.cut,
+            },
+        )
     }
 
     /// Commit mutations first, then evict cold/myth/latent traces and sealed
     /// archives. No unsaved record can be discarded by this operation.
     pub fn checkpoint_paged(&mut self) -> std::io::Result<()> {
-        let path = self.path.clone().ok_or_else(|| std::io::Error::other("no SQLite path"))?;
-        if !matches!(path.extension().and_then(|s| s.to_str()), Some("db" | "sqlite" | "sqlite3")) {
+        let path = self
+            .path
+            .clone()
+            .ok_or_else(|| std::io::Error::other("no SQLite path"))?;
+        if !matches!(
+            path.extension().and_then(|s| s.to_str()),
+            Some("db" | "sqlite" | "sqlite3")
+        ) {
             return Err(std::io::Error::other("cold paging requires SQLite"));
         }
         self.save()?;
@@ -792,10 +821,22 @@ impl SelectiveMemory {
 
     /// One durable sleep work unit. Continue until completed; a restart
     /// resumes the exact phase and queue. SQLite-only, single writer.
-    pub fn sleep_step(&mut self, units: usize, force_deep: bool) -> std::io::Result<crate::SleepStep> {
-        if units == 0 { return Err(std::io::Error::other("sleep units must be positive")); }
-        let path = self.path.clone().ok_or_else(|| std::io::Error::other("sleep_step requires SQLite"))?;
-        if !matches!(path.extension().and_then(|s| s.to_str()), Some("db" | "sqlite" | "sqlite3")) {
+    pub fn sleep_step(
+        &mut self,
+        units: usize,
+        force_deep: bool,
+    ) -> std::io::Result<crate::SleepStep> {
+        if units == 0 {
+            return Err(std::io::Error::other("sleep units must be positive"));
+        }
+        let path = self
+            .path
+            .clone()
+            .ok_or_else(|| std::io::Error::other("sleep_step requires SQLite"))?;
+        if !matches!(
+            path.extension().and_then(|s| s.to_str()),
+            Some("db" | "sqlite" | "sqlite3")
+        ) {
             return Err(std::io::Error::other("sleep_step requires SQLite"));
         }
         let _clock = self.enter_clock();
@@ -804,18 +845,30 @@ impl SelectiveMemory {
         // the next phase. If the second commit fails, reopen to retry safely.
         self.checkpoint_paged()?;
         let scorer = self.scorer.take();
-        let report = crate::dream::incremental::step(&mut self.store, &self.profile,
-            self.narrator.as_ref(), self.embedder.as_ref(), self.cut,
-            scorer.as_deref().unwrap_or(&crate::recall::NullScorer), units, force_deep);
+        let report = crate::dream::incremental::step(
+            &mut self.store,
+            &self.profile,
+            self.narrator.as_ref(),
+            self.embedder.as_ref(),
+            self.cut,
+            scorer.as_deref().unwrap_or(&crate::recall::NullScorer),
+            units,
+            force_deep,
+        );
         self.scorer = scorer;
         self.checkpoint_paged()?;
         Ok(report)
     }
 
-    pub fn sleep_in_progress(&self) -> bool { self.store.sleep_progress.is_some() }
+    pub fn sleep_in_progress(&self) -> bool {
+        self.store.sleep_progress.is_some()
+    }
 
     pub fn sleep(&mut self) -> DreamReport {
-        assert!(!self.sleep_in_progress(), "resume the incremental night with sleep_step");
+        assert!(
+            !self.sleep_in_progress(),
+            "resume the incremental night with sleep_step"
+        );
         let _clock = self.enter_clock();
         self.commit_talk();
         crate::persist::prune_orphaned_archives(&mut self.store);
@@ -836,7 +889,10 @@ impl SelectiveMemory {
 
     /// Full night regardless of budget. Lab path.
     pub fn sleep_deep(&mut self) -> DreamReport {
-        assert!(!self.sleep_in_progress(), "resume the incremental night with sleep_step");
+        assert!(
+            !self.sleep_in_progress(),
+            "resume the incremental night with sleep_step"
+        );
         let _clock = self.enter_clock();
         self.commit_talk();
         crate::persist::prune_orphaned_archives(&mut self.store);

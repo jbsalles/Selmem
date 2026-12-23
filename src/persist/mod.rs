@@ -26,16 +26,33 @@ pub fn bump_id_counter(store: &MemoryStore) {
 }
 
 pub fn prune_orphaned_archives(store: &mut MemoryStore) {
-    let used: std::collections::HashSet<String> = store.traces.resident()
-        .filter_map(|(_,t)| t.archive_id.clone())
-        .chain(store.traces.page_headers().filter_map(|(_,h)| h.archive_id.clone())).collect();
-    let orphans: Vec<_> = store.archives.resident()
-        .filter(|(id,a)| !used.contains(*id) && a.released_from.is_none())
-        .map(|(id,_)| id.clone())
-        .chain(store.archives.page_headers()
-            .filter(|(id,h)| !used.contains(*id) && h.released_from.is_none())
-            .map(|(id,_)| id.clone())).collect();
-    for id in orphans { store.archives.discard(&id); }
+    let used: std::collections::HashSet<String> = store
+        .traces
+        .resident()
+        .filter_map(|(_, t)| t.archive_id.clone())
+        .chain(
+            store
+                .traces
+                .page_headers()
+                .filter_map(|(_, h)| h.archive_id.clone()),
+        )
+        .collect();
+    let orphans: Vec<_> = store
+        .archives
+        .resident()
+        .filter(|(id, a)| !used.contains(*id) && a.released_from.is_none())
+        .map(|(id, _)| id.clone())
+        .chain(
+            store
+                .archives
+                .page_headers()
+                .filter(|(id, h)| !used.contains(*id) && h.released_from.is_none())
+                .map(|(id, _)| id.clone()),
+        )
+        .collect();
+    for id in orphans {
+        store.archives.discard(&id);
+    }
 }
 
 /// Persistence is separate from candidate retrieval. Implementations use
@@ -55,18 +72,40 @@ pub struct SnapshotRef<'a> {
 
 struct FileBackend;
 impl MemoryBackend for FileBackend {
-    fn load(&self, path: &std::path::Path) -> std::io::Result<Snapshot> { file::load(path) }
+    fn load(&self, path: &std::path::Path) -> std::io::Result<Snapshot> {
+        file::load(path)
+    }
     fn save(&self, path: &std::path::Path, s: &SnapshotRef<'_>) -> std::io::Result<()> {
-        file::save(path, s.profile, s.mood, s.store, s.clock.jump, s.clock.scale,
-            s.clock.detached, s.clock.origin_real, s.cut)
+        file::save(
+            path,
+            s.profile,
+            s.mood,
+            s.store,
+            s.clock.jump,
+            s.clock.scale,
+            s.clock.detached,
+            s.clock.origin_real,
+            s.cut,
+        )
     }
 }
 struct SqliteBackend;
 impl MemoryBackend for SqliteBackend {
-    fn load(&self, path: &std::path::Path) -> std::io::Result<Snapshot> { sqlite::load(path) }
+    fn load(&self, path: &std::path::Path) -> std::io::Result<Snapshot> {
+        sqlite::load(path)
+    }
     fn save(&self, path: &std::path::Path, s: &SnapshotRef<'_>) -> std::io::Result<()> {
-        sqlite::save(path, s.profile, s.mood, s.store, s.clock.jump, s.clock.scale,
-            s.clock.detached, s.clock.origin_real, s.cut)
+        sqlite::save(
+            path,
+            s.profile,
+            s.mood,
+            s.store,
+            s.clock.jump,
+            s.clock.scale,
+            s.clock.detached,
+            s.clock.origin_real,
+            s.cut,
+        )
     }
 }
 pub fn backend_for_path(path: &std::path::Path) -> &'static dyn MemoryBackend {

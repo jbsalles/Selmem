@@ -74,6 +74,7 @@ pub use core::self_model::{
 };
 
 pub use config::Config;
+pub use core::index::ScalabilityOptions;
 pub use core::model::{
     advance_hours, clock_scale, now_secs, set_clock_scale, ArchiveRecord, Attribution, AxiomLayer,
     Channel, DriftEvent, DriftKind, EvidenceOrigin, IdentityAxiom, InterpretationStamp,
@@ -85,10 +86,9 @@ pub use core::profile::EntityProfile;
 pub use core::profile::Voice;
 #[doc(inline)]
 pub use core::store::MemoryStore;
-pub use core::index::ScalabilityOptions;
-pub use dream::incremental::SleepStep;
-pub use core::tracked::TrackedMap;
 pub use core::talk::{TalkTurn, WorkingTalk, ACTIVE_GAP_SECS, MAX_SESSION_SECS};
+pub use core::tracked::TrackedMap;
+pub use dream::incremental::SleepStep;
 pub use dream::singularite::distance as singularity_distance;
 pub use dream::{
     detail_retention, evaluate_budget, fingerprint, seed_anchor, stability_days, DreamReport,

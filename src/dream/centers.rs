@@ -12,8 +12,11 @@ pub fn refresh(store: &mut MemoryStore) {
     let mut groups: BTreeMap<String, Vec<&crate::MemoryTrace>> = BTreeMap::new();
     for trace in store.traces.values() {
         if let Some(schema) = &trace.schema {
-            if trace.channel != Channel::Log && trace.personal.role == crate::SelfRole::Episode
-                && !trace.suppressed && trace.status != TraceStatus::Latent {
+            if trace.channel != Channel::Log
+                && trace.personal.role == crate::SelfRole::Episode
+                && !trace.suppressed
+                && trace.status != TraceStatus::Latent
+            {
                 groups.entry(schema.clone()).or_default().push(trace);
             }
         }
@@ -37,20 +40,42 @@ pub fn refresh(store: &mut MemoryStore) {
 /// Refresh one complete schema. Remove stale centers only for that schema.
 pub(crate) fn refresh_schema(store: &mut MemoryStore, schema: &str, ids: &[String]) {
     let next = {
-        let hours: Vec<_> = ids.iter().filter_map(|id| store.traces.get(id))
-            .filter(|t| t.schema.as_deref() == Some(schema)
-                && t.channel != Channel::Log && t.personal.role == crate::SelfRole::Episode
-                && !t.suppressed && t.status != TraceStatus::Latent).collect();
-        let ax = store.living_axioms().into_iter()
-            .find(|a| a.schema.as_deref() == Some(schema));
+        let hours: Vec<_> = ids
+            .iter()
+            .filter_map(|id| store.traces.get(id))
+            .filter(|t| {
+                t.schema.as_deref() == Some(schema)
+                    && t.channel != Channel::Log
+                    && t.personal.role == crate::SelfRole::Episode
+                    && !t.suppressed
+                    && t.status != TraceStatus::Latent
+            })
+            .collect();
+        let ax = store
+            .axioms
+            .values()
+            .filter(|a| a.schema.as_deref() == Some(schema) && store.axiom_available(a))
+            .min_by(|a, b| {
+                b.strength
+                    .total_cmp(&a.strength)
+                    .then(a.statement.cmp(&b.statement))
+                    .then(a.created_at.cmp(&b.created_at))
+                    .then(a.id.cmp(&b.id))
+            });
         build(schema, hours, ax)
     };
-    if let Some(center) = next { store.centers.insert(schema.to_string(), center); }
-    else { store.centers.remove(schema); }
+    if let Some(center) = next {
+        store.centers.insert(schema.to_string(), center);
+    } else {
+        store.centers.remove(schema);
+    }
 }
 
-fn build(schema: &str, mut hours: Vec<&crate::MemoryTrace>,
-         axiom: Option<&crate::IdentityAxiom>) -> Option<SchemaCenter> {
+fn build(
+    schema: &str,
+    mut hours: Vec<&crate::MemoryTrace>,
+    axiom: Option<&crate::IdentityAxiom>,
+) -> Option<SchemaCenter> {
     hours.sort_by(|a, b| hub_key(b).cmp(&hub_key(a)).then_with(|| a.id.cmp(&b.id)));
 
     if hours.len() < 2 && axiom.is_none() {
@@ -107,14 +132,18 @@ pub(crate) fn gravitate_ids(store: &mut MemoryStore, selected: Option<&[String]>
     };
     for trace in traces {
         if let Some(schema) = &trace.schema {
-            groups.entry(schema.clone()).or_default().push(trace.id.clone());
+            groups
+                .entry(schema.clone())
+                .or_default()
+                .push(trace.id.clone());
         }
     }
     let schemas: Vec<_> = if selected.is_some() {
         groups.keys().cloned().collect()
     } else {
         let mut xs: Vec<_> = store.centers.keys().cloned().collect();
-        xs.sort(); xs
+        xs.sort();
+        xs
     };
     let mut n = 0u32;
     for schema in schemas {

@@ -1,8 +1,8 @@
 use std::collections::{HashSet, VecDeque};
 
+use crate::core::index::{ScalabilityOptions, TraceIndex};
 use crate::core::model::{ArchiveRecord, Channel, IdentityAxiom, MemoryTrace, SchemaCenter};
 use crate::core::tracked::TrackedMap;
-use crate::core::index::{ScalabilityOptions, TraceIndex};
 use std::sync::Mutex;
 
 /// Runtime-only intervention; reapply after reopening a snapshot.
@@ -85,8 +85,13 @@ impl MemoryStore {
         let now = crate::now_secs();
         let mut learned = Vec::new();
         for ((a, b), association) in &self.associations.pairs {
-            let neighbor = if seeds.contains(a) { Some(b) }
-                else if seeds.contains(b) { Some(a) } else { None };
+            let neighbor = if seeds.contains(a) {
+                Some(b)
+            } else if seeds.contains(b) {
+                Some(a)
+            } else {
+                None
+            };
             if let Some(id) = neighbor {
                 let weight = association.weight_at(now);
                 if weight >= 0.05 && visible(id) && !seeds.contains(id) {
@@ -99,16 +104,29 @@ impl MemoryStore {
         out.extend(learned.into_iter().take(quota).map(|(_, id)| id));
         for id in &seeds {
             if let Some(neighbors) = self.edges.get(id) {
-                related.extend(neighbors.iter().filter(|n| visible(n) && !out.contains(*n)).cloned());
+                related.extend(
+                    neighbors
+                        .iter()
+                        .filter(|n| visible(n) && !out.contains(*n))
+                        .cloned(),
+                );
             }
             if self.scalability.sparse_links && !self.skip_cue_links {
                 if let Some(trace) = self.traces.get(id) {
                     for cue in &trace.cues {
                         if let Some(members) = index.cue_members(&cue.to_ascii_lowercase()) {
-                            related.extend(members.iter().filter(|n| {
-                                !out.contains(*n) && visible(n)
-                                    && (trace.schema.is_none() || index.schema_of(n) != trace.schema.as_deref())
-                            }).take(quota).cloned());
+                            related.extend(
+                                members
+                                    .iter()
+                                    .filter(|n| {
+                                        !out.contains(*n)
+                                            && visible(n)
+                                            && (trace.schema.is_none()
+                                                || index.schema_of(n) != trace.schema.as_deref())
+                                    })
+                                    .take(quota)
+                                    .cloned(),
+                            );
                         }
                     }
                 }
@@ -132,31 +150,55 @@ impl MemoryStore {
     /// The implicit shared-cue membership is rebuilt from current live traces.
     pub(crate) fn sparse_cue_neighbors(&self, id: &str, cap: usize) -> Vec<String> {
         use std::collections::BTreeSet;
-        let Some(trace) = self.traces.get(id) else { return Vec::new() };
+        let Some(trace) = self.traces.get(id) else {
+            return Vec::new();
+        };
         let mut index = self.index.lock().unwrap();
         index.sync(&self.traces);
         let mut out = BTreeSet::new();
         for cue in &trace.cues {
             if let Some(members) = index.cue_members(&cue.to_ascii_lowercase()) {
-                out.extend(members.iter().filter(|other| other.as_str() != id
-                    && self.traces.get(*other).is_some_and(|t| !t.suppressed
-                        && t.status != crate::TraceStatus::Latent
-                        && (trace.schema.is_none() || trace.schema != t.schema)))
-                    .take(cap).cloned());
+                out.extend(
+                    members
+                        .iter()
+                        .filter(|other| {
+                            other.as_str() != id
+                                && self.traces.get(*other).is_some_and(|t| {
+                                    !t.suppressed
+                                        && t.status != crate::TraceStatus::Latent
+                                        && (trace.schema.is_none() || trace.schema != t.schema)
+                                })
+                        })
+                        .take(cap)
+                        .cloned(),
+                );
             }
         }
         out.into_iter().take(cap).collect()
     }
 
-    pub(crate) fn rewrite_candidates(&self, id: &str, query: &str, embedding: &[f32]) -> Vec<String> {
+    pub(crate) fn rewrite_candidates(
+        &self,
+        id: &str,
+        query: &str,
+        embedding: &[f32],
+    ) -> Vec<String> {
         let quota = self.scalability.candidates_per_lane.clamp(1, 4096);
         let mut candidates: std::collections::BTreeSet<_> = self
-            .indexed_candidates(query, embedding).into_iter().collect();
+            .indexed_candidates(query, embedding)
+            .into_iter()
+            .collect();
         if let Some(schema) = self.traces.get(id).and_then(|t| t.schema.as_deref()) {
             let mut index = self.index.lock().unwrap();
             index.sync(&self.traces);
             if let Some(members) = index.schema_members(schema) {
-                candidates.extend(members.iter().filter(|n| n.as_str() != id).take(quota).cloned());
+                candidates.extend(
+                    members
+                        .iter()
+                        .filter(|n| n.as_str() != id)
+                        .take(quota)
+                        .cloned(),
+                );
             }
         }
         candidates.into_iter().collect()
@@ -165,34 +207,58 @@ impl MemoryStore {
     pub(crate) fn indexed_schema_ids(&self, schema: &str) -> Vec<String> {
         let mut index = self.index.lock().unwrap();
         index.sync(&self.traces);
-        index.schema_members(schema).map(|ids| ids.iter().cloned().collect()).unwrap_or_default()
+        index
+            .schema_members(schema)
+            .map(|ids| ids.iter().cloned().collect())
+            .unwrap_or_default()
     }
 
     pub(crate) fn propositions(&self) -> impl Iterator<Item = &MemoryTrace> {
-        self.traces.resident().filter_map(|(_,t)| (t.personal.role != crate::SelfRole::Episode).then_some(t))
-            .chain(self.traces.page_headers().filter(|(_,h)| h.proposition)
-                .filter_map(move |(id,_)| self.traces.get(id)))
+        self.traces
+            .resident()
+            .filter_map(|(_, t)| (t.personal.role != crate::SelfRole::Episode).then_some(t))
+            .chain(
+                self.traces
+                    .page_headers()
+                    .filter(|(_, h)| h.proposition)
+                    .filter_map(move |(id, _)| self.traces.get(id)),
+            )
     }
 
     pub(crate) fn latent_traces(&self) -> impl Iterator<Item = &MemoryTrace> {
-        self.traces.resident().filter_map(|(_,t)| (t.status == crate::TraceStatus::Latent).then_some(t))
-            .chain(self.traces.page_headers().filter(|(_,h)| h.status == Some(crate::TraceStatus::Latent))
-                .filter_map(move |(id,_)| self.traces.get(id)))
+        self.traces
+            .resident()
+            .filter_map(|(_, t)| (t.status == crate::TraceStatus::Latent).then_some(t))
+            .chain(
+                self.traces
+                    .page_headers()
+                    .filter(|(_, h)| h.status == Some(crate::TraceStatus::Latent))
+                    .filter_map(move |(id, _)| self.traces.get(id)),
+            )
     }
 
     /// Oldest due trace first. Persisted consolidation timestamps allow resume.
     pub(crate) fn weather_ids(&self, now: u64) -> Vec<String> {
-        if self.scalability.weather_budget == 0 { return self.active_ids(); }
+        if self.scalability.weather_budget == 0 {
+            return self.active_ids();
+        }
         let mut ids = self.weather_due_ids(now);
         ids.truncate(self.scalability.weather_budget);
         ids
     }
 
     pub(crate) fn weather_due_ids(&self, now: u64) -> Vec<String> {
-        let mut due: Vec<_> = self.traces.resident().map(|(id,t)| (id,t.created_at,t.last_consolidated_at))
-            .chain(self.traces.page_headers().map(|(id,h)| (id,h.created,h.consolidated)))
-            .filter(|(_,_,at)| at.map_or(true, |v| now.saturating_sub(v) >= 86_400))
-            .map(|(id,created,at)| (at.unwrap_or(created.saturating_sub(86_400)), id))
+        let mut due: Vec<_> = self
+            .traces
+            .resident()
+            .map(|(id, t)| (id, t.created_at, t.last_consolidated_at))
+            .chain(
+                self.traces
+                    .page_headers()
+                    .map(|(id, h)| (id, h.created, h.consolidated)),
+            )
+            .filter(|(_, _, at)| at.map_or(true, |v| now.saturating_sub(v) >= 86_400))
+            .map(|(id, created, at)| (at.unwrap_or(created.saturating_sub(86_400)), id))
             .collect();
         due.sort_unstable();
         due.into_iter().map(|(_, id)| id.clone()).collect()
@@ -282,9 +348,16 @@ impl MemoryStore {
             return hours;
         }
         let since = self.last_deep_at.unwrap_or(0);
-        let mut hours: Vec<&MemoryTrace> = self.traces.resident().map(|(_,t)| t)
-            .chain(self.traces.page_headers().filter(|(_,h)| h.created > since)
-                .filter_map(move |(id,_)| self.traces.get(id)))
+        let mut hours: Vec<&MemoryTrace> = self
+            .traces
+            .resident()
+            .map(|(_, t)| t)
+            .chain(
+                self.traces
+                    .page_headers()
+                    .filter(|(_, h)| h.created > since)
+                    .filter_map(move |(id, _)| self.traces.get(id)),
+            )
             .filter(|t| t.channel == Channel::Selfhood && t.created_at > since)
             .collect();
         hours.sort_by(|a, b| a.id.cmp(&b.id));
@@ -330,7 +403,9 @@ impl MemoryStore {
             let mut index = self.index.lock().unwrap();
             index.sync(&self.traces);
             Some(index)
-        } else { None };
+        } else {
+            None
+        };
         let mut seen_schemas = HashSet::new();
         let mut seen_cues = HashSet::new();
         while let Some(id) = q.pop_front() {
@@ -461,10 +536,16 @@ impl MemoryStore {
         self.normative.remove(id);
         self.associations.remove_trace(id);
         self.edges.remove(id);
-        let neighbors: Vec<_> = self.edges.iter()
-            .filter(|(_, links)| links.contains(id)).map(|(key, _)| key.clone()).collect();
+        let neighbors: Vec<_> = self
+            .edges
+            .iter()
+            .filter(|(_, links)| links.contains(id))
+            .map(|(key, _)| key.clone())
+            .collect();
         for key in neighbors {
-            if let Some(links) = self.edges.get_mut(&key) { links.remove(id); }
+            if let Some(links) = self.edges.get_mut(&key) {
+                links.remove(id);
+            }
         }
         if let Some(aid) = trace.archive_id.clone() {
             let still = self
@@ -490,11 +571,20 @@ impl MemoryStore {
             let aid = t.archive_id.as_ref()?;
             return self.archives.get(aid).map(|a| a.verbatim.as_str());
         }
-        if let Some(a) = self.archives.get(trace_id) { return Some(a.verbatim.as_str()); }
-        let id = self.archives.resident().find(|(_,a)| a.released_from.as_deref() == Some(trace_id))
-            .map(|(id,_)| id)
-            .or_else(|| self.archives.page_headers()
-                .find(|(_,h)| h.released_from.as_deref() == Some(trace_id)).map(|(id,_)| id))?;
+        if let Some(a) = self.archives.get(trace_id) {
+            return Some(a.verbatim.as_str());
+        }
+        let id = self
+            .archives
+            .resident()
+            .find(|(_, a)| a.released_from.as_deref() == Some(trace_id))
+            .map(|(id, _)| id)
+            .or_else(|| {
+                self.archives
+                    .page_headers()
+                    .find(|(_, h)| h.released_from.as_deref() == Some(trace_id))
+                    .map(|(id, _)| id)
+            })?;
         self.archives.get(id).map(|a| a.verbatim.as_str())
     }
 }

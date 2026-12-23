@@ -1,5 +1,6 @@
 pub mod association;
 pub mod evidence;
+pub mod index;
 pub mod model;
 pub mod profile;
 pub mod self_model;
@@ -7,4 +8,3 @@ pub mod source_passages;
 pub mod store;
 pub mod talk;
 pub mod tracked;
-pub mod index;

@@ -3,7 +3,7 @@
 use crate::core::model::{new_id, now_secs, AxiomLayer, IdentityAxiom, MemoryTrace, TraceStatus};
 use crate::core::store::MemoryStore;
 use crate::recall::narrator::Narrator;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 
 // Strings make semantic categories ordered without changing public enum APIs.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -88,37 +88,61 @@ pub fn run(store: &mut MemoryStore, _narrator: &dyn Narrator) -> Vec<IdentityAxi
     axioms
 }
 fn rust_unused(store: &mut MemoryStore, prior: &[String]) {
-    let spoken: HashMap<_, _> = store
-        .traces
-        .iter()
-        .map(|(id, t)| (id.clone(), t.rehearsals > 0))
-        .collect();
     for id in prior {
+        rust_one(store, id);
+    }
+}
+
+pub(crate) fn rust_one(store: &mut MemoryStore, id: &str) {
+    let unused = store.axioms.get(id).is_some_and(|ax| {
+        !ax.support_trace_ids
+            .iter()
+            .any(|id| store.traces.get(id).is_some_and(|t| t.rehearsals > 0))
+    });
+    if unused {
         if let Some(ax) = store.axioms.get_mut(id) {
-            if !ax
-                .support_trace_ids
-                .iter()
-                .any(|id| spoken.get(id).copied().unwrap_or(false))
-            {
-                ax.strength = (ax.strength - 0.05).max(ax.layer.strength_floor());
-            }
+            ax.strength = (ax.strength - 0.05).max(ax.layer.strength_floor());
         }
     }
 }
+
+fn eligible(t: &MemoryTrace) -> bool {
+    !t.suppressed
+        && t.personal.role == crate::SelfRole::Episode
+        && !t.channel.verbatim()
+        && matches!(
+            t.status,
+            TraceStatus::Active | TraceStatus::Cold | TraceStatus::Myth
+        )
+}
+
+pub(crate) fn family_key(t: &MemoryTrace) -> Option<String> {
+    eligible(t).then(|| format!("family:{:?}", family(t)))
+}
+
+pub(crate) fn run_family(store: &mut MemoryStore, ids: &[String]) -> Vec<IdentityAxiom> {
+    let mut groups = BTreeMap::<Family, Vec<String>>::new();
+    for t in ids
+        .iter()
+        .filter_map(|id| store.traces.get(id))
+        .filter(|t| eligible(t))
+    {
+        groups.entry(family(t)).or_default().push(t.id.clone());
+    }
+    extract_groups(store, groups)
+}
 fn extract_axioms(store: &mut MemoryStore) -> Vec<IdentityAxiom> {
     let mut groups: BTreeMap<Family, Vec<String>> = BTreeMap::new();
-    for t in store.traces.values() {
-        if !t.suppressed
-            && t.personal.role == crate::SelfRole::Episode
-            && !t.channel.verbatim()
-            && matches!(
-                t.status,
-                TraceStatus::Active | TraceStatus::Cold | TraceStatus::Myth
-            )
-        {
-            groups.entry(family(t)).or_default().push(t.id.clone());
-        }
+    for t in store.traces.values().filter(|t| eligible(t)) {
+        groups.entry(family(t)).or_default().push(t.id.clone());
     }
+    extract_groups(store, groups)
+}
+
+fn extract_groups(
+    store: &mut MemoryStore,
+    groups: BTreeMap<Family, Vec<String>>,
+) -> Vec<IdentityAxiom> {
     let mut created = Vec::new();
     for (key, ids) in groups {
         let mut support = independent(store, &ids);
@@ -134,9 +158,14 @@ fn extract_axioms(store: &mut MemoryStore) -> Vec<IdentityAxiom> {
             continue;
         }
         let prev = store
-            .living_axioms()
-            .into_iter()
-            .filter(|a| a.layer != AxiomLayer::Trait && compatible_axiom(store, a, &key))
+            .axioms
+            .values()
+            .filter(|a| {
+                a.layer != AxiomLayer::Trait
+                    && a.superseded_by.is_none()
+                    && compatible_axiom(store, a, &key)
+                    && store.axiom_available(a)
+            })
             .min_by(|a, b| a.created_at.cmp(&b.created_at).then(a.id.cmp(&b.id)))
             .cloned();
         let mut mean_v = weighted_valence(store, &support);
@@ -290,6 +319,18 @@ fn sign(valence: f32) -> i8 {
     }
 }
 
+// Use catalog schema metadata to reject unrelated beliefs before reading a
+// single support. Check the actual support context afterward as before.
+fn support_schema_matches(store: &MemoryStore, id: &str, schema: &str) -> bool {
+    if let Some(header) = store.traces.page_header(id) {
+        return header.schema.as_deref().unwrap_or("self") == schema;
+    }
+    store
+        .traces
+        .get(id)
+        .is_some_and(|t| t.schema.as_deref().unwrap_or("self") == schema)
+}
+
 // Check the derivation against current belief versions. Suppression and
 // forgetting can make a trait unavailable before another deep night.
 pub(crate) fn contextual_trait_available(store: &MemoryStore, axiom: &IdentityAxiom) -> bool {
@@ -299,7 +340,15 @@ pub(crate) fn contextual_trait_available(store: &MemoryStore, axiom: &IdentityAx
     let parents = store
         .axioms
         .values()
-        .filter(|belief| live_belief_context(store, belief).as_ref() == Some(&ctx))
+        .filter(|belief| {
+            belief.layer == AxiomLayer::Belief
+                && belief.strength >= 0.45
+                && belief
+                    .support_trace_ids
+                    .first()
+                    .is_some_and(|id| support_schema_matches(store, id, &ctx.schema))
+                && live_belief_context(store, belief).as_ref() == Some(&ctx)
+        })
         .collect::<Vec<_>>();
     if parents
         .iter()
@@ -321,6 +370,21 @@ pub(crate) fn contextual_trait_available(store: &MemoryStore, axiom: &IdentityAx
             .all(|id| parents.iter().any(|p| p.support_trace_ids.contains(id)))
 }
 
+pub(crate) fn trait_key(store: &MemoryStore, axiom_id: &str) -> Option<String> {
+    let axiom = store.axioms.get(axiom_id)?;
+    live_belief_context(store, axiom).map(|ctx| format!("trait:{ctx:?}"))
+}
+
+pub(crate) fn run_trait_group(store: &mut MemoryStore, ids: &[String]) -> Vec<IdentityAxiom> {
+    let mut groups = BTreeMap::<Context, Vec<IdentityAxiom>>::new();
+    for axiom in ids.iter().filter_map(|id| store.axioms.get(id)) {
+        if let Some(ctx) = live_belief_context(store, axiom) {
+            groups.entry(ctx).or_default().push(axiom.clone());
+        }
+    }
+    promote_groups(store, groups)
+}
+
 fn promote_traits(store: &mut MemoryStore) -> Vec<IdentityAxiom> {
     let mut groups: BTreeMap<Context, Vec<IdentityAxiom>> = BTreeMap::new();
     for axiom in store.axioms.values() {
@@ -328,6 +392,13 @@ fn promote_traits(store: &mut MemoryStore) -> Vec<IdentityAxiom> {
             groups.entry(ctx).or_default().push(axiom.clone());
         }
     }
+    promote_groups(store, groups)
+}
+
+fn promote_groups(
+    store: &mut MemoryStore,
+    groups: BTreeMap<Context, Vec<IdentityAxiom>>,
+) -> Vec<IdentityAxiom> {
     let mut out = Vec::new();
     for (ctx, mut beliefs) in groups {
         if beliefs.len() < 2
@@ -369,6 +440,7 @@ fn promote_traits(store: &mut MemoryStore) -> Vec<IdentityAxiom> {
             .filter(|a| {
                 is_contextual_trait(a)
                     && a.superseded_by.is_none()
+                    && a.schema.as_deref() == Some(schema.as_str())
                     && trait_context(store, a).as_ref() == Some(&ctx)
             })
             .map(|a| a.id.clone())

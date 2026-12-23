@@ -14,7 +14,8 @@ pub fn run(store: &mut MemoryStore, previously_latent: &std::collections::HashSe
         .filter(|a| a.superseded_by.is_none())
         .flat_map(|a| a.support_trace_ids.iter().cloned())
         .collect();
-    let drop: Vec<String> = previously_latent.iter()
+    let drop: Vec<String> = previously_latent
+        .iter()
         .filter_map(|id| store.traces.get(id))
         .filter(|t| {
             t.personal.protected_until <= crate::now_secs()

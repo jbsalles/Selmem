@@ -109,7 +109,8 @@ pub(crate) fn appraise_choice(
     {
         return;
     }
-    let mut priors: Vec<_> = store.propositions()
+    let mut priors: Vec<_> = store
+        .propositions()
         .filter(|trace| {
             trace.source == "self-consolidation"
                 && trace.personal.role == SelfRole::Belief
@@ -158,6 +159,16 @@ pub(super) fn consolidate(
     embedder: &dyn Embedder,
     profile: Option<&EntityProfile>,
 ) {
+    consolidate_ids(store, episodes, embedder, profile, None);
+}
+
+pub(super) fn consolidate_ids(
+    store: &mut MemoryStore,
+    episodes: &[MemoryTrace],
+    embedder: &dyn Embedder,
+    profile: Option<&EntityProfile>,
+    selected: Option<&[String]>,
+) {
     let mut trials = BTreeMap::<_, Vec<_>>::new();
     let mut choices = BTreeMap::<_, Choices<'_>>::new();
     let mut episodes: Vec<_> = episodes.iter().collect();
@@ -176,7 +187,7 @@ pub(super) fn consolidate(
     }
     let mut boundaries = Vec::new();
     let mut preferences = BTreeMap::new();
-    for trace in store.traces.values() {
+    for trace in consolidation::selected_props(store, selected) {
         if let ActionLearning::Preference { benefit, cost } = &trace.personal.action_learning {
             preferences
                 .entry(choice_key(trace, benefit, cost))
@@ -386,7 +397,8 @@ pub(crate) fn recall(
     evidence: &BTreeMap<String, TransferEvidence>,
 ) -> PracticeRecall {
     let mut result = PracticeRecall::default();
-    for belief in store.propositions()
+    for belief in store
+        .propositions()
         .filter(|t| t.personal.role == SelfRole::Belief && available(t) && !t.personal.retired)
     {
         let personal = &belief.personal;

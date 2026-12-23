@@ -1,7 +1,7 @@
 pub mod centers;
-pub mod incremental;
 pub mod confab;
 pub mod drift;
+pub mod incremental;
 pub mod ladder;
 pub mod merge;
 pub mod night;

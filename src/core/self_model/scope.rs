@@ -1,11 +1,13 @@
 //! Context qualification, contradiction and belief recovery.
 use super::*;
-fn propose_scope(
+pub(super) fn propose_scope(
     store: &mut MemoryStore,
     episodes: &[MemoryTrace],
     embedder: &dyn Embedder,
     scorer: &dyn PropositionScorer,
-) {
+    selected: Option<&[String]>,
+    capacity_override: Option<usize>,
+) -> usize {
     let active = |t: &&MemoryTrace| {
         !t.personal.retired
             && t.personal.scope_parent.is_some()
@@ -14,13 +16,12 @@ fn propose_scope(
                 ScopeStatus::Candidate | ScopeStatus::Conditional | ScopeStatus::Conflicted
             )
     };
-    let mut capacity = 32usize.saturating_sub(store.traces.values().filter(active).count());
+    let mut capacity = capacity_override
+        .unwrap_or_else(|| 32usize.saturating_sub(store.propositions().filter(active).count()));
     if capacity < 2 {
-        return;
+        return 0;
     }
-    let mut parents = store
-        .traces
-        .values()
+    let mut parents = consolidation::selected_props(store, selected)
         .filter(|t| {
             t.personal.role == SelfRole::Belief
                 && t.personal.action_effect.is_none()
@@ -39,11 +40,11 @@ fn propose_scope(
         let p = &parent.personal;
         if p.scope_parent.is_some() || p.expectation.trim().is_empty()
             || p.expectation.to_lowercase().contains("prefer")
-            || store.traces.values().any(|t| t.personal.scope_parent.as_deref() == Some(parent.id.as_str())
+            || consolidation::selected_props(store, selected).any(|t| t.personal.scope_parent.as_deref() == Some(parent.id.as_str())
                 && !t.personal.retired && t.personal.scope_status != ScopeStatus::Superseded)
             // Legacy v2 snapshots have no recovery checkpoint; old evidence cannot
             // be safely reused to recreate a completed family.
-            || (p.scope_epoch.is_none() && store.traces.values().any(|t|
+            || (p.scope_epoch.is_none() && consolidation::selected_props(store, selected).any(|t|
                 t.personal.scope_parent.as_deref() == Some(parent.id.as_str()) && t.personal.retired))
         {
             continue;
@@ -88,6 +89,7 @@ fn propose_scope(
         ));
         capacity -= 2;
     }
+    let mut created = 0;
     for (id, dimension, left, right, a, b, claim) in plans {
         let Some(parent) = store.traces.get(&id).cloned() else {
             continue;
@@ -111,14 +113,19 @@ fn propose_scope(
         }
         store.add_trace(x);
         store.add_trace(y);
+        created += 2;
     }
+    created
 }
-fn update_scope(store: &mut MemoryStore, episodes: &[MemoryTrace], scorer: &dyn PropositionScorer) {
+pub(super) fn update_scope(
+    store: &mut MemoryStore,
+    episodes: &[MemoryTrace],
+    scorer: &dyn PropositionScorer,
+    selected: Option<&[String]>,
+) {
     // Process candidate AND mature children so every later observation is
     // consumed exactly once, including contradictory and unknown labels.
-    let mut ids = store
-        .traces
-        .values()
+    let mut ids = consolidation::selected_props(store, selected)
         .filter(|t| {
             !t.personal.retired
                 && matches!(
@@ -164,7 +171,7 @@ fn update_scope(store: &mut MemoryStore, episodes: &[MemoryTrace], scorer: &dyn 
         }
     }
     let mut families = BTreeMap::<String, Vec<String>>::new();
-    for t in store.traces.values().filter(|t| {
+    for t in consolidation::selected_props(store, selected).filter(|t| {
         t.personal.scope_parent.is_some()
             && !t.personal.retired
             && matches!(
@@ -247,13 +254,14 @@ fn update_scope(store: &mut MemoryStore, episodes: &[MemoryTrace], scorer: &dyn 
         }
     }
 }
-fn recover_scope(
+pub(super) fn recover_scope(
     store: &mut MemoryStore,
     episodes: &[MemoryTrace],
     scorer: &dyn PropositionScorer,
+    selected: Option<&[String]>,
 ) {
     let mut families = BTreeMap::<String, Vec<String>>::new();
-    for t in store.traces.values().filter(|t| {
+    for t in consolidation::selected_props(store, selected).filter(|t| {
         t.personal.scope_parent.is_some()
             && !t.personal.retired
             && matches!(
@@ -385,7 +393,7 @@ pub(super) fn differentiate(
     if !store.contextual_scope.enabled {
         return;
     }
-    update_scope(store, episodes, scorer);
-    recover_scope(store, episodes, scorer);
-    propose_scope(store, episodes, embedder, scorer);
+    update_scope(store, episodes, scorer, None);
+    recover_scope(store, episodes, scorer, None);
+    propose_scope(store, episodes, embedder, scorer, None, None);
 }

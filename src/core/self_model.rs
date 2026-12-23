@@ -619,7 +619,8 @@ pub(crate) fn scoped_beliefs<'a>(
     observed: &[ContextFacet],
     profile: Option<&EntityProfile>,
 ) -> Vec<(&'a MemoryTrace, BeliefReadout)> {
-    let mut xs: Vec<_> = store.propositions()
+    let mut xs: Vec<_> = store
+        .propositions()
         .filter(|t| {
             available(t)
                 && t.personal.role != SelfRole::Episode
@@ -915,6 +916,7 @@ use scope::differentiate;
 
 mod action_effect;
 mod consolidation;
+pub(crate) mod incremental;
 pub(crate) use consolidation::consolidate_at;
 pub use consolidation::{consolidate, consolidate_with_scorer};
 

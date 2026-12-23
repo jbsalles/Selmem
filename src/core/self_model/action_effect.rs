@@ -204,6 +204,17 @@ pub(super) fn consolidate(
     embedder: &dyn Embedder,
     profile: Option<&EntityProfile>,
 ) {
+    consolidate_ids(store, episodes, embedder, profile, None);
+}
+
+pub(super) fn consolidate_ids(
+    store: &mut MemoryStore,
+    episodes: &[MemoryTrace],
+    embedder: &dyn Embedder,
+    profile: Option<&EntityProfile>,
+    selected: Option<&[String]>,
+) -> Vec<String> {
+    let mut created = Vec::new();
     let mut scopes: BTreeMap<Scope<'_>, BTreeMap<String, &MemoryTrace>> = BTreeMap::new();
     let mut new_counters = BTreeSet::new();
     for trace in episodes
@@ -218,9 +229,7 @@ pub(super) fn consolidate(
             .or_insert(trace);
     }
     for (key, trials) in scopes {
-        let matching = store
-            .traces
-            .values()
+        let matching = consolidation::selected_props(store, selected)
             .filter(|t| t.personal.role == SelfRole::Belief && scope(t) == Some(key))
             .collect::<Vec<_>>();
         if let Some(active) = matching
@@ -323,13 +332,16 @@ pub(super) fn consolidate(
             }
             .into(),
         });
-        store.add_trace(consolidation::belief_trace(
+        created.push(store.add_trace(consolidation::belief_trace(
             support[0], statement, personal, embedder,
-        ));
+        )));
     }
-    let evaluations: Vec<_> = store
-        .traces
-        .values()
+    let selected_all = selected.map(|ids| {
+        let mut all = ids.to_vec();
+        all.extend(created.iter().cloned());
+        all
+    });
+    let evaluations: Vec<_> = consolidation::selected_props(store, selected_all.as_deref())
         .filter(|t| {
             t.personal.role == SelfRole::Belief
                 && t.personal.action_effect.is_some()
@@ -351,6 +363,7 @@ pub(super) fn consolidate(
             trace.personal.retired = true;
         }
     }
+    created
 }
 
 fn revise(
