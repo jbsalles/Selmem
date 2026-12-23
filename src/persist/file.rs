@@ -27,6 +27,11 @@ pub fn save(
     clock_origin: u64,
     cut: &crate::core::model::OrganCut,
 ) -> io::Result<()> {
+    if store.sleep_progress.as_ref().is_some_and(|p| p.scheduled) {
+        return Err(io::Error::other(
+            "complete scheduled SQLite sleep before exporting a file snapshot",
+        ));
+    }
     if let Some(parent) = path.parent() {
         if !parent.as_os_str().is_empty() {
             fs::create_dir_all(parent)?;

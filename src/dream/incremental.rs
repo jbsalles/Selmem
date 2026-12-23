@@ -5,7 +5,11 @@ use crate::core::self_model::incremental::{self as self_work, WorkGroups};
 use crate::encode::embed::Embedder;
 use crate::recall::{narrator::Narrator, PropositionScorer};
 use crate::{EntityProfile, MemoryStore, OrganCut, TraceStatus};
+use std::collections::{BTreeMap, BTreeSet};
 use std::io;
+use std::sync::Mutex;
+
+const AUTONOMOUS_DEEP_SECS: u64 = 7 * 86_400;
 
 const PHASES: [&str; 10] = [
     "self-model",
@@ -37,28 +41,40 @@ const LADDER_STAGES: [&str; 6] = [
     "ladder-decay",
 ];
 
-#[derive(Debug)]
-pub(crate) struct SleepProgress {
-    deep: bool,
-    started: u64,
-    phase: usize,
-    stage: usize,
-    offset: usize,
-    queue: Vec<String>,
-    latent: Vec<String>,
-    pending: Vec<String>,
-    groups: WorkGroups,
-    scope_count: usize,
+#[derive(Debug, Default)]
+pub(crate) struct CheckpointDelta {
+    pub full: bool,
+    pub queue: bool,
+    pub clear_groups: bool,
+    // The first unsaved member offset of each changed group. Empty marker
+    // groups also have an entry. Appends never rewrite existing members.
+    pub appends: BTreeMap<String, usize>,
 }
 
-fn invalid() -> io::Error {
+#[derive(Debug)]
+pub(crate) struct SleepProgress {
+    pub(crate) deep: bool,
+    pub(crate) started: u64,
+    pub(crate) phase: usize,
+    pub(crate) stage: usize,
+    pub(crate) offset: usize,
+    pub(crate) queue: Vec<String>,
+    pub(crate) latent: Vec<String>,
+    pub(crate) pending: Vec<String>,
+    pub(crate) groups: WorkGroups,
+    pub(crate) scope_count: usize,
+    pub(crate) scheduled: bool,
+    pub(crate) delta: Mutex<CheckpointDelta>,
+}
+
+pub(crate) fn invalid() -> io::Error {
     io::Error::new(
         io::ErrorKind::InvalidData,
         "invalid incremental sleep checkpoint",
     )
 }
 
-fn encode_list(xs: &[String]) -> String {
+pub(crate) fn encode_list(xs: &[String]) -> String {
     xs.iter()
         .map(|x| {
             let mut out = String::from("x");
@@ -72,7 +88,7 @@ fn encode_list(xs: &[String]) -> String {
         .join(",")
 }
 
-fn decode_list(s: &str) -> io::Result<Vec<String>> {
+pub(crate) fn decode_list(s: &str) -> io::Result<Vec<String>> {
     if s.is_empty() {
         return Ok(Vec::new());
     }
@@ -125,6 +141,83 @@ fn decode_groups(s: &str) -> io::Result<WorkGroups> {
 }
 
 impl SleepProgress {
+    pub(crate) fn header(&self) -> String {
+        format!(
+            "3\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+            self.deep as u8,
+            self.started,
+            self.phase,
+            self.stage,
+            self.offset,
+            self.scope_count,
+            self.scheduled as u8
+        )
+    }
+
+    pub(crate) fn from_header(
+        header: &str,
+        queue: Vec<String>,
+        latent: Vec<String>,
+        pending: Vec<String>,
+        groups: WorkGroups,
+    ) -> io::Result<Self> {
+        let v: Vec<_> = header.split('\t').collect();
+        if v.len() != 8 || v[0] != "3" || !matches!(v[1], "0" | "1") || !matches!(v[7], "0" | "1") {
+            return Err(invalid());
+        }
+        let state = Self {
+            deep: v[1] == "1",
+            started: v[2].parse().map_err(|_| invalid())?,
+            phase: v[3].parse().map_err(|_| invalid())?,
+            stage: v[4].parse().map_err(|_| invalid())?,
+            offset: v[5].parse().map_err(|_| invalid())?,
+            scope_count: v[6].parse().map_err(|_| invalid())?,
+            scheduled: v[7] == "1",
+            queue,
+            latent,
+            pending,
+            groups,
+            delta: Mutex::new(CheckpointDelta::default()),
+        };
+        if state.phase >= PHASES.len()
+            || state.offset > state.queue.len()
+            || state.stage >= stage_count(state.phase)
+        {
+            return Err(invalid());
+        }
+        Ok(state)
+    }
+
+    fn set_queue(&mut self, queue: Vec<String>) {
+        self.queue = queue;
+        self.delta.get_mut().unwrap().queue = true;
+    }
+
+    fn append_group(&mut self, key: String, ids: Vec<String>) {
+        let already = self.groups.contains_key(&key);
+        let group = self.groups.entry(key.clone()).or_default();
+        if !already || !ids.is_empty() {
+            self.delta
+                .get_mut()
+                .unwrap()
+                .appends
+                .entry(key)
+                .or_insert(group.len());
+            group.extend(ids);
+        }
+    }
+
+    fn clear_groups(&mut self) {
+        self.groups.clear();
+        let delta = self.delta.get_mut().unwrap();
+        delta.clear_groups = true;
+        delta.appends.clear();
+    }
+
+    pub(crate) fn saved(&self) {
+        *self.delta.lock().unwrap() = CheckpointDelta::default();
+    }
+
     pub(crate) fn encode(&self) -> String {
         format!(
             "2\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
@@ -173,6 +266,11 @@ impl SleepProgress {
             } else {
                 decode_groups(v[10])?
             },
+            scheduled: false,
+            delta: Mutex::new(CheckpointDelta {
+                full: true,
+                ..Default::default()
+            }),
         };
         if x.phase >= PHASES.len() || x.offset > x.queue.len() || x.stage >= stage_count(x.phase) {
             return Err(invalid());
@@ -281,6 +379,68 @@ fn queue(store: &MemoryStore, state: &SleepProgress, cut: OrganCut) -> Vec<Strin
     }
 }
 
+// A queue selection consumes dirt atomically with the persisted queue. Changes
+// after selection are re-enqueued by the map journal. Scope siblings stay
+// together across update, recovery and proposal.
+fn prepare_queue(store: &MemoryStore, state: &mut SleepProgress, cut: OrganCut) -> Vec<String> {
+    if !state.scheduled {
+        return queue(store, state, cut);
+    }
+    let mut guard = store.family_catalog.lock().unwrap();
+    let catalog = guard.as_mut().expect("scheduled family catalog");
+    match (state.phase, state.stage) {
+        (0, 0) => {
+            if catalog.ready {
+                Vec::new()
+            } else {
+                keys(store)
+            }
+        }
+        (0, _) if !store.self_policy.consolidation => Vec::new(),
+        (0, 1) => catalog.select("revision:"),
+        (0, 2) => catalog.select("action:"),
+        (0, 3) if store.contextual_scope.enabled => {
+            let selected = catalog.select("scope:");
+            for key in &selected {
+                state.append_group(key.clone(), Vec::new());
+            }
+            selected
+        }
+        (0, 3..=5) => groups_with(state, "scope:"),
+        (0, 6) => catalog.select("bootstrap:"),
+        (3, _) if !cut.ladder => Vec::new(),
+        (3, 0) => {
+            for key in catalog.select("family:") {
+                state.append_group(key, Vec::new());
+            }
+            let mut ids = BTreeSet::new();
+            for key in catalog.select("interpretation:") {
+                ids.extend(catalog.members(&key));
+            }
+            ids.into_iter().collect()
+        }
+        (3, 3) => {
+            let mut ids = BTreeSet::new();
+            for key in catalog.select("trait:") {
+                ids.extend(catalog.axiom_members(&key));
+                state.append_group(key, Vec::new());
+            }
+            ids.into_iter().collect()
+        }
+        (4, _) => catalog
+            .select("center:")
+            .into_iter()
+            .map(|k| k.strip_prefix("center:").unwrap().to_owned())
+            .collect(),
+        (7, _) => catalog
+            .select("merge:")
+            .into_iter()
+            .map(|k| k.strip_prefix("merge:").unwrap().to_owned())
+            .collect(),
+        _ => queue(store, state, cut),
+    }
+}
+
 pub(crate) fn step(
     store: &mut MemoryStore,
     profile: &EntityProfile,
@@ -292,7 +452,37 @@ pub(crate) fn step(
     force_deep: bool,
 ) -> SleepStep {
     let mut state = store.sleep_progress.take().unwrap_or_else(|| {
-        let deep = force_deep || super::evaluate_budget(store, profile).kind == NightKind::Deep;
+        let now = crate::now_secs();
+        // A quiescent organ still has occasional deep nights. This is separate
+        // from the evidence-driven trigger and does not change legacy sleep().
+        let last = store.last_deep_at.or_else(|| {
+            store
+                .traces
+                .resident()
+                .map(|(_, t)| t.created_at)
+                .chain(store.traces.page_headers().map(|(_, h)| h.created))
+                .min()
+        });
+        let autonomous = !store.traces.is_empty()
+            && last.is_some_and(|last| now.saturating_sub(last) >= AUTONOMOUS_DEEP_SECS);
+        let deep = force_deep
+            || autonomous
+            || super::evaluate_budget(store, profile).kind == NightKind::Deep;
+        {
+            let mut guard = store.family_catalog.lock().unwrap();
+            let catalog = guard.get_or_insert_with(Default::default);
+            catalog.set_policy(format!(
+                "{}|{cut:?}|{:?}|{}|{}|{}",
+                crate::persist::snapshot::profile_params_line(profile),
+                store.self_policy,
+                store.contextual_scope.enabled,
+                scorer.name(),
+                store.observation_evidence.enabled
+            ));
+            if catalog.ready {
+                catalog.mark_time_due(&store.weather_due_ids(now));
+            }
+        }
         let mut latent: Vec<_> = store
             .traces
             .resident()
@@ -319,15 +509,27 @@ pub(crate) fn step(
             pending: store.pending_night.clone(),
             groups: WorkGroups::new(),
             scope_count: 0,
+            scheduled: true,
+            delta: Mutex::new(CheckpointDelta {
+                full: true,
+                ..Default::default()
+            }),
         };
-        state.queue = queue(store, &state, cut);
+        let next = prepare_queue(store, &mut state, cut);
+        state.set_queue(next);
         state
     });
     let (phase, stage) = (state.phase, state.stage);
     // Version 1 saved empty queues before the atomic self/ladder passes.
     // They now initialize a real scan without replaying an already finished pass.
-    if matches!(phase, 0 | 3) && stage == 0 && state.queue.is_empty() && state.offset == 0 {
-        state.queue = queue(store, &state, cut);
+    if !state.scheduled
+        && matches!(phase, 0 | 3)
+        && stage == 0
+        && state.queue.is_empty()
+        && state.offset == 0
+    {
+        let next = queue(store, &state, cut);
+        state.set_queue(next);
     }
     let kind = if state.deep {
         NightKind::Deep
@@ -361,17 +563,49 @@ pub(crate) fn step(
             let scoped = store.contextual_scope.enabled;
             for id in &batch {
                 if let Some(t) = store.traces.get(id) {
-                    self_work::index_trace(&mut state.groups, t, scoped);
+                    if state.scheduled {
+                        store
+                            .family_catalog
+                            .lock()
+                            .unwrap()
+                            .as_mut()
+                            .unwrap()
+                            .index_trace(t);
+                    } else {
+                        let mut local = WorkGroups::new();
+                        self_work::index_trace(&mut local, t, scoped);
+                        for (key, ids) in local {
+                            state.append_group(key, ids);
+                        }
+                    }
+                }
+            }
+            if state.scheduled && end == state.queue.len() {
+                let mut guard = store.family_catalog.lock().unwrap();
+                let catalog = guard.as_mut().unwrap();
+                if !catalog.ready {
+                    catalog.index_axioms(store);
+                    catalog.ready = true;
                 }
             }
         }
         (0, 1..=6) => {
             for key in &batch {
+                let local = if state.scheduled {
+                    let guard = store.family_catalog.lock().unwrap();
+                    let catalog = guard.as_ref().unwrap();
+                    if stage == 5 {
+                        state.scope_count = catalog.scope_count();
+                    }
+                    Some(catalog.self_groups(store, key))
+                } else {
+                    None
+                };
                 self_work::process(
                     store,
                     key,
                     stage,
-                    &state.groups,
+                    local.as_ref().unwrap_or(&state.groups),
                     profile,
                     narrator,
                     embedder,
@@ -398,9 +632,11 @@ pub(crate) fn step(
         }
         (3, 0) => {
             crate::recall::interpretation::consolidate_ids(store, &batch);
-            for id in &batch {
-                if let Some(key) = store.traces.get(id).and_then(ladder::family_key) {
-                    state.groups.entry(key).or_default().push(id.clone());
+            if !state.scheduled {
+                for id in &batch {
+                    if let Some(key) = store.traces.get(id).and_then(ladder::family_key) {
+                        state.append_group(key, vec![id.clone()]);
+                    }
                 }
             }
         }
@@ -411,13 +647,22 @@ pub(crate) fn step(
                     .get(id)
                     .is_some_and(|a| store.axiom_available(a))
                 {
-                    state.groups.entry(format!("decay:{id}")).or_default();
+                    state.append_group(format!("decay:{id}"), Vec::new());
                 }
             }
         }
         (3, 2) => {
             for key in &batch {
-                if let Some(ids) = state.groups.get(key) {
+                if state.scheduled {
+                    let ids = store
+                        .family_catalog
+                        .lock()
+                        .unwrap()
+                        .as_ref()
+                        .unwrap()
+                        .members(key);
+                    ladder::run_family(store, &ids);
+                } else if let Some(ids) = state.groups.get(key) {
                     ladder::run_family(store, ids);
                 }
             }
@@ -425,7 +670,9 @@ pub(crate) fn step(
         (3, 3) => {
             for id in &batch {
                 if let Some(key) = ladder::trait_key(store, id) {
-                    state.groups.entry(key).or_default().push(id.clone());
+                    if !state.scheduled || state.groups.contains_key(&key) {
+                        state.append_group(key, vec![id.clone()]);
+                    }
                 }
             }
         }
@@ -479,7 +726,7 @@ pub(crate) fn step(
         if stage + 1 < stage_count(phase) {
             state.stage += 1;
         } else {
-            state.groups.clear();
+            state.clear_groups();
             state.scope_count = 0;
             state.stage = 0;
             state.phase = if phase == 1 && !state.deep {
@@ -497,7 +744,11 @@ pub(crate) fn step(
             }
             report.completed = true;
         } else {
-            state.queue = queue(store, &state, cut);
+            if state.scheduled {
+                store.sync_family_catalog();
+            }
+            let next = prepare_queue(store, &mut state, cut);
+            state.set_queue(next);
         }
     }
     if !report.completed {
@@ -523,6 +774,8 @@ mod tests {
             pending: vec!["new".into()],
             groups: WorkGroups::new(),
             scope_count: 2,
+            scheduled: false,
+            delta: Mutex::new(CheckpointDelta::default()),
         };
         state
             .groups

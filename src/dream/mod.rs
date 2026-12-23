@@ -1,6 +1,7 @@
 pub mod centers;
 pub mod confab;
 pub mod drift;
+pub(crate) mod families;
 pub mod incremental;
 pub mod ladder;
 pub mod merge;

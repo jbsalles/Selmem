@@ -13,6 +13,10 @@ fn facet_key(facet: &ContextFacet) -> String {
     format!("facet:{facet:?}")
 }
 
+pub(crate) fn episode_eligible(t: &MemoryTrace) -> bool {
+    consolidation::eligible_episode(t)
+}
+
 fn bootstrap_candidate(t: &MemoryTrace) -> bool {
     t.personal.action_effect.is_none()
         && t.attribution == Attribution::Internal

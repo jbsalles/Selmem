@@ -51,6 +51,7 @@ pub struct MemoryStore {
     pub scalability: ScalabilityOptions,
     pub(crate) index: Mutex<TraceIndex>,
     pub(crate) rewrite_cursor: Option<String>,
+    pub(crate) family_catalog: Mutex<Option<crate::dream::families::FamilyCatalog>>,
     pub(crate) sleep_progress: Option<crate::dream::incremental::SleepProgress>,
     pub(crate) sqlite_state: Mutex<Option<crate::persist::sqlite::SaveCursor>>,
     pub(crate) page_source: Option<std::sync::Arc<crate::persist::sqlite::PageSource>>,
@@ -60,6 +61,20 @@ impl MemoryStore {
     /// Switch search/sleep policy without changing trace data. Runtime-only.
     pub fn set_scalability(&mut self, options: ScalabilityOptions) {
         self.scalability = options;
+    }
+
+    /// Re-evaluate structural families after changing runtime scorer or narrator
+    /// configuration without changing the trace data.
+    pub fn invalidate_family_schedule(&self) {
+        if let Some(catalog) = self.family_catalog.lock().unwrap().as_mut() {
+            catalog.invalidate();
+        }
+    }
+
+    pub(crate) fn sync_family_catalog(&self) {
+        if let Some(catalog) = self.family_catalog.lock().unwrap().as_mut() {
+            catalog.sync(self);
+        }
     }
 
     pub(crate) fn indexed_has_subject(&self, contains: impl Fn(&str) -> bool) -> bool {

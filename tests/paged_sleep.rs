@@ -146,7 +146,8 @@ fn deep_sleep_resumes_after_each_checkpoint_and_marks_completion_once() {
         phases.iter().filter(|p| **p == "self-index").count(),
         ids.len()
     );
-    assert!(phases.iter().filter(|p| **p == "ladder-index").count() > 1);
+    // World-only traces need weather but have no identity interpretation work.
+    assert_eq!(phases.iter().filter(|p| **p == "ladder-index").count(), 1);
     assert!(phases.contains(&"ladder-family"));
     assert!(phases.contains(&"ladder-trait"));
     assert!(m.store.last_deep_at.is_some());
@@ -294,4 +295,160 @@ fn incremental_ladder_matches_complete_families_and_trait_promotion() {
         }
     }
     panic!("ladder stages did not drain");
+}
+
+#[test]
+fn no_new_experiences_still_produce_autonomous_deep_sleep_and_rumination() {
+    struct CountNarrator(std::sync::Arc<AtomicU64>);
+    impl selmem::Narrator for CountNarrator {
+        fn reconstruct(&self, t: &selmem::MemoryTrace, _: &selmem::Mood, _: &str) -> String {
+            t.gist.clone()
+        }
+        fn distill_axiom(&self, _: &[&selmem::MemoryTrace]) -> Option<String> {
+            None
+        }
+        fn rewrite(
+            &self,
+            _: &selmem::MemoryTrace,
+            _: &[&selmem::MemoryTrace],
+            _: &selmem::EntityProfile,
+        ) -> Option<String> {
+            self.0.fetch_add(1, Ordering::Relaxed);
+            None
+        }
+    }
+
+    let dir = Fixture::new();
+    let path = dir.db();
+    let calls = std::sync::Arc::new(AtomicU64::new(0));
+    let mut m = SelectiveMemory::open_paged(&path, profile())
+        .unwrap()
+        .detach_clock()
+        .with_narrator(Box::new(CountNarrator(calls.clone())));
+    m.profile.encode_threshold = 0.0;
+    let mut ids = Vec::new();
+    for i in 0..5 {
+        let text = format!("I inspected notebook number {i}.");
+        let mut input = EncodeInput::new(&text);
+        input.schema = Some(format!("notebook-{i}"));
+        input.permanence = 0.7;
+        let id = m.live_with(input).trace_id.unwrap();
+        let t = m.store.traces.get_mut(&id).unwrap();
+        // Make an ordinary, rewritable trace rather than a protected anchor.
+        t.channel = Channel::Selfhood;
+        t.attribution = selmem::Attribution::None;
+        t.anchor = 0.0;
+        t.valence = 0.0;
+        t.self_relevance = 0.2;
+        t.permanence = 0.7;
+        t.status = TraceStatus::Cold;
+        ids.push(id);
+    }
+    for _ in 0..200 {
+        if m.sleep_step(16, true).unwrap().completed {
+            break;
+        }
+    }
+    assert!(!m.sleep_in_progress());
+    let last = m.store.last_deep_at.unwrap();
+    let initial_calls = calls.load(Ordering::Relaxed);
+    assert!(initial_calls > 0);
+    assert!(m.store.pending_night.is_empty());
+    drop(m);
+
+    let mut m = SelectiveMemory::open_paged(&path, profile())
+        .unwrap()
+        .with_narrator(Box::new(CountNarrator(calls.clone())));
+    m.advance_hours(8.0 * 24.0);
+    let mut weather = 0;
+    let mut rewrite = 0;
+    let mut completed = false;
+    for _ in 0..200 {
+        let report = m.sleep_step(16, false).unwrap();
+        assert_eq!(report.kind, selmem::dream::NightKind::Deep);
+        if report.phase == "self-index" {
+            // The persistent catalog survived reopening: no full trace re-index.
+            assert_eq!(report.processed, 0);
+        }
+        if report.phase == "weather" {
+            weather += report.processed;
+        }
+        if report.phase == "rewrite" {
+            rewrite += report.processed;
+        }
+        if report.completed {
+            completed = true;
+            break;
+        }
+    }
+    assert!(completed);
+    assert_eq!(weather, ids.len());
+    assert_eq!(rewrite, ids.len());
+    assert!(calls.load(Ordering::Relaxed) > initial_calls);
+    assert!(m.store.last_deep_at.unwrap() > last);
+}
+
+#[test]
+fn one_changed_proposition_does_not_rescan_every_self_family() {
+    use selmem::{Attribution, SelfMemory, SelfRole};
+    let dir = Fixture::new();
+    let path = dir.db();
+    let mut m = SelectiveMemory::open_paged(&path, profile())
+        .unwrap()
+        .detach_clock();
+    m.profile.encode_threshold = 0.0;
+    let mut ids = Vec::new();
+    for i in 0..8 {
+        let context = format!("context-{i}");
+        let statement = format!("I expect observation {i} to recur.");
+        let mut input = EncodeInput::new(&statement);
+        input.schema = Some(context.clone());
+        input.attribution = Attribution::Internal;
+        input.permanence = 1.0;
+        input.personal = SelfMemory {
+            role: SelfRole::Belief,
+            context,
+            expectation: statement.clone(),
+            certainty: 0.6,
+            importance: 0.5,
+            ..SelfMemory::default()
+        };
+        ids.push(m.live_with(input).trace_id.unwrap());
+    }
+    for _ in 0..300 {
+        if m.sleep_step(64, true).unwrap().completed {
+            break;
+        }
+    }
+    assert!(!m.sleep_in_progress());
+    m.store
+        .traces
+        .get_mut(&ids[7])
+        .unwrap()
+        .personal
+        .expectation = "An updated expectation.".into();
+    m.checkpoint_paged().unwrap();
+    drop(m);
+    let mut m = SelectiveMemory::open_paged(&path, profile()).unwrap();
+    let mut revised = 0;
+    let mut finished = false;
+    for _ in 0..100 {
+        let step = m.sleep_step(16, false).unwrap();
+        if step.phase == "self-index" {
+            assert_eq!(step.processed, 0);
+        }
+        if step.phase == "self-revise" {
+            revised += step.processed;
+        }
+        if step.phase == "self-bootstrap" && step.remaining == 0 {
+            finished = true;
+            break;
+        }
+    }
+    assert!(finished);
+    // One invalidated proposition, plus the two autonomous audit slots.
+    assert!(
+        (1..=3).contains(&revised),
+        "revised {revised} of 8 families"
+    );
 }

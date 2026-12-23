@@ -1,3 +1,5 @@
+mod sleep;
+
 use std::ffi::{CStr, CString};
 use std::io;
 use std::os::raw::{c_char, c_int, c_void};
@@ -399,6 +401,7 @@ pub fn save(
     migrate(&db)?;
     db.exec("BEGIN IMMEDIATE;")?;
     let _transaction = Transaction(&db);
+    sleep::ensure_tables(&db)?;
     // Index child ownership for incremental deletes. Existing schema/data remain compatible.
     db.exec(
         "CREATE INDEX IF NOT EXISTS selmem_cues_parent ON cues(trace_id);
@@ -446,7 +449,13 @@ pub fn save(
     if matches!(&changes[1], Changes::All) && store.traces.has_pages() {
         for _ in store.traces.values() {}
     }
-    db.exec("DELETE FROM meta;")?;
+    // Derived membership and dirty flags are journaled before the trace rows.
+    // On failure neither the cursor nor the family write journal is advanced.
+    store.sync_family_catalog();
+    let catalog = store.family_catalog.lock().unwrap();
+    let full = valid.is_none();
+    sleep::save_catalog(&db, catalog.as_ref(), full)?;
+    sleep::save_progress(&db, store.sleep_progress.as_ref(), full)?;
     delete_changed(&db, &changes[0], &[("archives", "id")])?;
     delete_changed(
         &db,
@@ -468,7 +477,10 @@ pub fn save(
     delete_changed(&db, &changes[4], &[("edges", "a")])?;
 
     {
-        let st = db.prepare("INSERT INTO meta(k,v) VALUES (?1,?2)")?;
+        let st = db.prepare(
+            "INSERT INTO meta(k,v) VALUES (?1,?2)
+             ON CONFLICT(k) DO UPDATE SET v=excluded.v WHERE meta.v IS NOT excluded.v",
+        )?;
         let deep = store
             .last_deep_at
             .map(|ts| ts.to_string())
@@ -480,9 +492,10 @@ pub fn save(
                 &store
                     .sleep_progress
                     .as_ref()
-                    .map(|p| p.encode())
+                    .map(|p| p.header())
                     .unwrap_or_default(),
             ),
+            ("family_catalog", &sleep::catalog_header(catalog.as_ref())),
             (
                 "rewrite_cursor",
                 store.rewrite_cursor.as_deref().unwrap_or(""),
@@ -698,6 +711,14 @@ pub fn save(
         }
     }
     db.exec("COMMIT;")?;
+    if let Some(progress) = &store.sleep_progress {
+        progress.saved();
+    }
+    if let Some(catalog) = catalog.as_ref() {
+        catalog.records.saved();
+        catalog.dirty.saved();
+    }
+    drop(catalog);
     store.archives.saved();
     store.traces.saved();
     store.axioms.saved();
@@ -791,6 +812,7 @@ fn load_impl(path: &Path, paged: bool) -> io::Result<Snapshot> {
         None
     };
     let mut sleep_progress = None;
+    let mut family_catalog = None;
     let mut rewrite_cursor = None;
     let mut embedding_space = None;
     let mut name = String::new();
@@ -810,9 +832,8 @@ fn load_impl(path: &Path, paged: bool) -> io::Result<Snapshot> {
             continue;
         }
         match row[0].as_str() {
-            "sleep_progress" => {
-                sleep_progress = crate::dream::incremental::SleepProgress::decode(&row[1])?
-            }
+            "sleep_progress" => sleep_progress = sleep::load_progress(&db, &row[1])?,
+            "family_catalog" => family_catalog = sleep::load_catalog(&db, &row[1])?,
             "rewrite_cursor" => rewrite_cursor = empty_none(&row[1]),
             "embedding_space" => embedding_space = empty_none(&row[1]),
             "name" => name = row[1].clone(),
@@ -834,7 +855,11 @@ fn load_impl(path: &Path, paged: bool) -> io::Result<Snapshot> {
     let mood = parse_mood(&mood_s)?;
     let mut store = MemoryStore::new();
     store.embedding_space = embedding_space;
+    if sleep_progress.as_ref().is_some_and(|p| p.scheduled) && family_catalog.is_none() {
+        return Err(crate::dream::incremental::invalid());
+    }
     store.sleep_progress = sleep_progress;
+    *store.family_catalog.get_mut().unwrap() = family_catalog;
     store.rewrite_cursor = rewrite_cursor;
     if !normative_s.is_empty() {
         store.normative = crate::normative::NormativeMemory::unpack(&normative_s)

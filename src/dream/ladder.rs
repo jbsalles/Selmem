@@ -116,6 +116,10 @@ fn eligible(t: &MemoryTrace) -> bool {
         )
 }
 
+pub(crate) fn trace_trait_key(t: &MemoryTrace) -> String {
+    format!("trait:{:?}", context(t))
+}
+
 pub(crate) fn family_key(t: &MemoryTrace) -> Option<String> {
     eligible(t).then(|| format!("family:{:?}", family(t)))
 }

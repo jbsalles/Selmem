@@ -155,41 +155,76 @@ phase. An unfinished night cannot be overlapped by the legacy `sleep` or
 from the last committed state. Do not change the profile, cut, embedder or
 narrator mid-cycle if reproducibility matters.
 
-Weather, confabulation, gravitational rewriting, narrative rewriting,
-release and final anchors run in trace batches. Center refresh and merge
-run complete schema families, never arbitrary partial evidence groups.
-Self-model consolidation now indexes evidence IDs in trace batches, then
-revises individual propositions with all appraisal-linked observations,
-learns action outcomes and preferences by complete context, updates,
-recovers and proposes scope-belief families, and bootstraps by context.
-Scope recovery includes observations of the relevant facets, even across
-schemas. New scope children share the existing global capacity limit.
+### Dirty structural families and independent temporal evolution
 
-The identity ladder indexes interpretations and complete observation
-families, records the pre-existing living axioms, extracts/revises motifs
-and beliefs by family, promotes contextual traits from all their parent
-beliefs, and decays each prior axiom once. Each reduction processes one
-complete dependency group per checkpoint. The `SleepStep.phase` names
-expose these subphases. Version 2 checkpoints persist the group catalog,
-stage and scope capacity counter alongside existing state; version 1
-checkpoints remain readable.
+The first incremental night builds a dependency catalog in trace batches.
+Later nights maintain it from the existing trace/axiom mutation journals,
+including direct edits, suppression, release, merges and changes caused by
+sleep itself. The catalog retains only family keys, IDs and lane-specific
+signatures; it never includes sealed archive text. A clock timestamp alone
+does not invalidate a self belief.
 
-These are dependency-bounded, not fixed-size, reductions: a large family
+A family is scheduled when its membership or relevant evidence changes.
+Revisions follow the original appraisal links, scoped recovery follows
+shared facets across schemas, and amendments or loss of supporting
+observations invalidate dependent propositions and axioms. Action groups
+also respond to time-due evidence and changes in the bounded co-recall
+graph. Complete dependency groups are loaded, not truncated samples.
+Centers and merging use separately consumed schema dirt. Identity extraction
+and contextual trait promotion use their respective family queues;
+pre-existing living axioms still rust every deep night. Scope siblings
+share the original global capacity limit, including clean families.
+
+Dirty scheduling is not a gate on drift. Weather still visits all due
+traces, and confabulation, gravitational rewriting, narrative rewriting,
+release and final anchors retain their independent trace queues. A deeply
+idle organ is eligible for a deep night after seven simulated days, even
+without new experiences; the host must still call `sleep_step`.
+Each structural lane also revisits two clean families per night via a
+persistent round-robin cursor, so a clean family is never permanently
+excluded. These two scheduling constants are exploratory defaults, not
+calibrated biological parameters. Runtime profile, organ cut, contextual
+scope and scorer-name changes invalidate the catalog; use
+`store.invalidate_family_schedule()` after changing a custom narrator or
+same-name scorer's behavior. Reapply runtime policy consistently on reopen.
+
+### Normalized, transactional checkpoints
+
+SQLite checkpoint version 3 stores the phase and offset in a scalar header;
+the queue, original latent/pending lists, and temporary group members live
+in separate rows. A queue is written only on entry to a new stage. Changed
+groups append only new members; existing rows are not rewritten per step.
+Persistent family owner records and dirty flags are written by changed
+key. The selection that consumes dirty flags, its scheduled queue, trace
+and axiom effects, and the checkpoint cursor commit in the same SQLite
+transaction. On a failed checkpoint reopen the original database rather
+than retrying the in-memory mutated book.
+
+Version 1 and 2 checkpoint blobs are read and upgraded into rows on the
+next save; an already-running legacy night finishes in its original
+mode. The schema migration is additive. Complete a scheduled SQLite
+night before exporting to the file snapshot backend. Exhaustive
+`sleep` and `sleep_deep` retain their existing research semantics.
+
+### Scaling limits
+
+This is dependency-bounded, not fixed-size, work: a very large family
 or high-fan-out evidence group may still materialize many traces. First
-index construction is a linear scan; the catalog, postings, associations
-and sleep queue have linear (or graph-dependent) memory cost. The compact
-sleep catalog is currently serialized at every checkpoint, so checkpoint
-I/O is not constant. Exact retrieval, bulk mutation and reindexing may
-also load the book. This is not a hard RAM cap or a claim of constant-time
-sleep. Keep the book quiescent throughout a resumable night; ingest new
-events after it completes. Incremental bootstrap visits all eligible
-contexts over the night, whereas exhaustive mode keeps its legacy
-128-context cap. Ordering and elapsed time can differ from a single
-exhaustive night; retain exhaustive mode for historical experiment
-reproduction.
+catalog construction and reopening its compact metadata are linear;
+postings, associations and queues retain linear or graph-dependent
+memory cost. Temporal weather and deep rumination still have independent
+book-wide scheduling. Other metadata (observation evidence, association
+graph, pending-night list) still has its existing serialization cost,
+although unchanged metadata rows are no longer rewritten. Exact retrieval,
+bulk mutation and reindexing may also load the book. This is not a hard
+RAM cap or a claim of constant-time sleep. Keep the book quiescent
+throughout a resumable night; ingest new events after it completes.
+Incremental bootstrap can revisit all eligible contexts over successive
+nights, while exhaustive mode retains its legacy per-night cap. Retain
+exhaustive mode for historical experiment reproduction.
 
 Regression checks: `cargo fmt --all -- --check`,
-`cargo test --test paged_sleep --test contextual_beliefs --test organ_invariants`,
+`cargo test --lib --test paged_sleep --test contextual_beliefs --test organ_invariants`,
 followed by `cargo test --all-targets`. Measure logical count,
 `resident_len`, RSS, cold-start index cost, first/repeated recall and
 phase checkpoint latency separately before claiming a scaling improvement.
