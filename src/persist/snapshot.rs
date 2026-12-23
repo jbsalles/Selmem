@@ -304,7 +304,7 @@ pub fn parse_layer_token(s: &str) -> AxiomLayer {
 /// Existing explicit context, traits, missing or mixed support are left untouched.
 pub(crate) fn recover_legacy_axiom_context(
     a: &mut IdentityAxiom,
-    traces: &std::collections::HashMap<String, MemoryTrace>,
+    traces: &crate::core::tracked::TrackedMap<MemoryTrace>,
 ) {
     if a.layer == AxiomLayer::Trait
         || a.stake_kind != StakeKind::None

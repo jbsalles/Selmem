@@ -13,8 +13,20 @@ pub fn run(
     embedder: &dyn crate::encode::embed::Embedder,
     veto: bool,
 ) -> u32 {
+    run_ids(store, profile, embedder, veto, None)
+}
+
+/// Process a complete schema family, not a truncated sample of its evidence.
+pub(crate) fn run_ids(
+    store: &mut MemoryStore, profile: &EntityProfile,
+    embedder: &dyn crate::encode::embed::Embedder, veto: bool, selected: Option<&[String]>,
+) -> u32 {
     let mut groups: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    for t in store.traces.values() {
+    let traces: Box<dyn Iterator<Item = &crate::MemoryTrace>> = match selected {
+        Some(ids) => Box::new(ids.iter().filter_map(|id| store.traces.get(id))),
+        None => Box::new(store.traces.values()),
+    };
+    for t in traces {
         if t.suppressed
             || t.status == TraceStatus::Latent
             || t.channel != Channel::Selfhood

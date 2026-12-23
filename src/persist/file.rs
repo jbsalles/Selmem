@@ -109,6 +109,12 @@ pub fn save(
         for id in &store.pending_night {
             writeln!(w, "pend {id}")?;
         }
+        if let Some(progress) = &store.sleep_progress {
+            writeln!(w, "sleep-progress {}", progress.encode())?;
+        }
+        if let Some(cursor) = &store.rewrite_cursor {
+            writeln!(w, "rewrite-cursor {cursor}")?;
+        }
         writeln!(
             w,
             "clock {clock_jump} {clock_scale} {} {clock_origin}",
@@ -269,7 +275,11 @@ pub fn load(path: &Path) -> io::Result<Snapshot> {
     loop {
         match read_line(&mut r) {
             Ok(line) => {
-                if let Some(rest) = line.strip_prefix("clock ") {
+                if let Some(rest) = line.strip_prefix("sleep-progress ") {
+                    store.sleep_progress = crate::dream::incremental::SleepProgress::decode(rest)?;
+                } else if let Some(rest) = line.strip_prefix("rewrite-cursor ") {
+                    store.rewrite_cursor = Some(rest.to_string());
+                } else if let Some(rest) = line.strip_prefix("clock ") {
                     let p: Vec<&str> = rest.split_whitespace().collect();
                     if p.len() >= 3 {
                         clock_jump = p[0].parse().unwrap_or(0);

@@ -302,12 +302,14 @@ pub(super) fn subject_matcher(
         let name = words(subject);
         !name.is_empty() && q.windows(name.len()).any(|p| p == name)
     };
-    let named = store
-        .traces
-        .values()
-        .filter(|t| !t.suppressed && t.status != crate::TraceStatus::Latent)
-        .filter_map(|t| subject_claim(t, factual).and_then(crate::encode::core::reported_speech))
-        .any(|(subject, _)| contains(subject));
+    let named = if !factual && store.scalability.candidates_per_lane > 0 {
+        store.indexed_has_subject(&contains)
+    } else {
+        store.traces.values()
+            .filter(|t| !t.suppressed && t.status != crate::TraceStatus::Latent)
+            .filter_map(|t| subject_claim(t, factual).and_then(crate::encode::core::reported_speech))
+            .any(|(subject, _)| contains(subject))
+    };
     move |trace| {
         !named
             || subject_claim(trace, factual)

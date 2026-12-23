@@ -109,9 +109,7 @@ pub(crate) fn appraise_choice(
     {
         return;
     }
-    let mut priors: Vec<_> = store
-        .traces
-        .values()
+    let mut priors: Vec<_> = store.propositions()
         .filter(|trace| {
             trace.source == "self-consolidation"
                 && trace.personal.role == SelfRole::Belief
@@ -388,9 +386,7 @@ pub(crate) fn recall(
     evidence: &BTreeMap<String, TransferEvidence>,
 ) -> PracticeRecall {
     let mut result = PracticeRecall::default();
-    for belief in store
-        .traces
-        .values()
+    for belief in store.propositions()
         .filter(|t| t.personal.role == SelfRole::Belief && available(t) && !t.personal.retired)
     {
         let personal = &belief.personal;

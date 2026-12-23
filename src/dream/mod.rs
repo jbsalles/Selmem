@@ -1,4 +1,5 @@
 pub mod centers;
+pub mod incremental;
 pub mod confab;
 pub mod drift;
 pub mod ladder;

@@ -12,10 +12,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let count: usize = value("--count").unwrap_or("10000").parse()?;
     let samples: usize = value("--samples").unwrap_or("5").parse()?;
     let mode = value("--mode").unwrap_or("adaptive");
-    if count == 0 || samples == 0 || !matches!(mode, "exact" | "adaptive") {
-        return Err("usage: selmem-scale --count N --samples N --mode exact|adaptive [--db NEW.db] [--sleep]".into());
+    if count == 0 || samples == 0 || !matches!(mode, "exact" | "adaptive" | "paged") {
+        return Err("usage: selmem-scale --count N --samples N --mode exact|adaptive|paged [--db NEW.db] [--sleep]".into());
     }
     let path = value("--db").map(PathBuf::from);
+    if mode == "paged" && path.is_none() { return Err("paged mode requires --db NEW.db".into()); }
     if path.as_ref().is_some_and(|p| p.exists()) {
         return Err("--db must name a new file".into());
     }
@@ -23,7 +24,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Err("--db must have a SQLite extension".into());
     }
     let mut memory = SelectiveMemory::new(EntityProfile::new("scale")).detach_clock();
-    if mode == "adaptive" { memory.set_scalability(ScalabilityOptions::adaptive()); }
+    if mode != "exact" { memory.set_scalability(ScalabilityOptions::adaptive()); }
     let mut event = EncodeInput::new("Gallery specimen benchmark.");
     event.channel = Channel::World;
     event.permanence = 1.0;
@@ -45,6 +46,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         trace.embedding = HashEmbedder.embed(&text);
         trace.cues = vec![format!("token{i:09}")];
         trace.schema = Some("benchmark".into());
+        if mode == "paged" { trace.status = selmem::TraceStatus::Cold; }
         trace.archive_id = None;
         trace.observation_id = None;
         trace.operations.clear();
@@ -52,6 +54,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         memory.store.traces.insert(trace.id.clone(), trace);
     }
     println!("mode={mode} traces={count} seed_ms={}", start.elapsed().as_millis());
+    if mode == "paged" {
+        let path = path.as_ref().unwrap();
+        memory.path = Some(path.clone());
+        memory.checkpoint_paged()?;
+        drop(memory);
+        let start = Instant::now();
+        memory = SelectiveMemory::open_paged(path, EntityProfile::new("scale"))?;
+        println!("paged_open_ms={} resident={} logical={}", start.elapsed().as_millis(),
+            memory.store.traces.resident_len(), memory.store.traces.len());
+    }
     for i in 0..samples {
         let index = count - 1 - i % count;
         let query = format!("token{index:09}");
@@ -80,7 +92,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         memory.save()?;
         println!("delta_save_ms={} bytes={}", start.elapsed().as_millis(), std::fs::metadata(&path)?.len());
     }
-    if args.iter().any(|a| a == "--sleep") {
+    if args.iter().any(|a| a == "--sleep") && mode == "paged" {
+        loop {
+            let start = Instant::now();
+            let step = memory.sleep_step(256, true)?;
+            println!("phase={} ms={} processed={} remaining={} resident={} complete={}",
+                step.phase, start.elapsed().as_millis(), step.processed, step.remaining,
+                memory.store.traces.resident_len(), step.completed);
+            if step.completed { break; }
+        }
+    } else if args.iter().any(|a| a == "--sleep") {
         let start = Instant::now();
         let report = memory.sleep();
         println!("sleep_ms={} faded={} rewritten={} merged={}", start.elapsed().as_millis(),

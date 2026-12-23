@@ -619,9 +619,7 @@ pub(crate) fn scoped_beliefs<'a>(
     observed: &[ContextFacet],
     profile: Option<&EntityProfile>,
 ) -> Vec<(&'a MemoryTrace, BeliefReadout)> {
-    let mut xs: Vec<_> = store
-        .traces
-        .values()
+    let mut xs: Vec<_> = store.propositions()
         .filter(|t| {
             available(t)
                 && t.personal.role != SelfRole::Episode

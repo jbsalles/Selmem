@@ -36,13 +36,21 @@ pub fn run_report(
     ground: bool,
     scorer: &dyn crate::recall::PropositionScorer,
 ) -> RewriteReport {
+    run_report_ids(store, profile, narrator, embedder, ground, scorer, None)
+}
+
+pub(crate) fn run_report_ids(
+    store: &mut MemoryStore, profile: &EntityProfile, narrator: &dyn Narrator,
+    embedder: &dyn Embedder, ground: bool, scorer: &dyn crate::recall::PropositionScorer,
+    selected: Option<&[String]>,
+) -> RewriteReport {
     let mut report = RewriteReport::default();
-    if narrator.rewrite_is_noop(profile) {
-        return report;
-    }
+    if narrator.rewrite_is_noop(profile) { return report; }
     let adaptive = store.scalability.candidates_per_lane > 0;
-    let mut ids = store.active_ids();
-    if adaptive {
+    let mut ids = if let Some(ids) = selected { ids.to_vec() }
+        else if adaptive { store.traces.keys().cloned().collect() }
+        else { store.active_ids() };
+    if adaptive && selected.is_none() {
         ids.sort();
         if let Some(cursor) = &store.rewrite_cursor {
             let next = ids.partition_point(|id| id <= cursor);
@@ -57,7 +65,7 @@ pub fn run_report(
         if budget == 0 || (adaptive && attempts >= 6) {
             break;
         }
-        if adaptive { store.rewrite_cursor = Some(id.clone()); }
+        if adaptive && selected.is_none() { store.rewrite_cursor = Some(id.clone()); }
         let (channel, _anchor, schema, embedding, status) = {
             let Some(t) = store.traces.get(&id) else {
                 continue;

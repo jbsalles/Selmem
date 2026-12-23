@@ -51,13 +51,21 @@ pub struct MemoryStore {
     pub scalability: ScalabilityOptions,
     pub(crate) index: Mutex<TraceIndex>,
     pub(crate) rewrite_cursor: Option<String>,
+    pub(crate) sleep_progress: Option<crate::dream::incremental::SleepProgress>,
     pub(crate) sqlite_state: Mutex<Option<crate::persist::sqlite::SaveCursor>>,
+    pub(crate) page_source: Option<std::sync::Arc<crate::persist::sqlite::PageSource>>,
 }
 
 impl MemoryStore {
     /// Switch search/sleep policy without changing trace data. Runtime-only.
     pub fn set_scalability(&mut self, options: ScalabilityOptions) {
         self.scalability = options;
+    }
+
+    pub(crate) fn indexed_has_subject(&self, contains: impl Fn(&str) -> bool) -> bool {
+        let mut index = self.index.lock().unwrap();
+        index.sync(&self.traces);
+        index.has_subject(contains)
     }
 
     pub(crate) fn indexed_novelty(&self, query: &str) -> f32 {
@@ -72,8 +80,7 @@ impl MemoryStore {
         let mut index = self.index.lock().unwrap();
         index.sync(&self.traces);
         let seeds = index.candidates(&self.traces, query, embedding, quota);
-        let visible = |id: &str| self.traces.get(id).is_some_and(|t|
-            !t.suppressed && t.status != crate::TraceStatus::Latent);
+        let visible = |id: &str| index.live(id);
         let mut related = BTreeSet::new();
         let now = crate::now_secs();
         let mut learned = Vec::new();
@@ -100,8 +107,7 @@ impl MemoryStore {
                         if let Some(members) = index.cue_members(&cue.to_ascii_lowercase()) {
                             related.extend(members.iter().filter(|n| {
                                 !out.contains(*n) && visible(n)
-                                    && self.traces.get(*n).is_some_and(|o|
-                                        trace.schema.is_none() || o.schema != trace.schema)
+                                    && (trace.schema.is_none() || index.schema_of(n) != trace.schema.as_deref())
                             }).take(quota).cloned());
                         }
                     }
@@ -156,15 +162,40 @@ impl MemoryStore {
         candidates.into_iter().collect()
     }
 
+    pub(crate) fn indexed_schema_ids(&self, schema: &str) -> Vec<String> {
+        let mut index = self.index.lock().unwrap();
+        index.sync(&self.traces);
+        index.schema_members(schema).map(|ids| ids.iter().cloned().collect()).unwrap_or_default()
+    }
+
+    pub(crate) fn propositions(&self) -> impl Iterator<Item = &MemoryTrace> {
+        self.traces.resident().filter_map(|(_,t)| (t.personal.role != crate::SelfRole::Episode).then_some(t))
+            .chain(self.traces.page_headers().filter(|(_,h)| h.proposition)
+                .filter_map(move |(id,_)| self.traces.get(id)))
+    }
+
+    pub(crate) fn latent_traces(&self) -> impl Iterator<Item = &MemoryTrace> {
+        self.traces.resident().filter_map(|(_,t)| (t.status == crate::TraceStatus::Latent).then_some(t))
+            .chain(self.traces.page_headers().filter(|(_,h)| h.status == Some(crate::TraceStatus::Latent))
+                .filter_map(move |(id,_)| self.traces.get(id)))
+    }
+
     /// Oldest due trace first. Persisted consolidation timestamps allow resume.
     pub(crate) fn weather_ids(&self, now: u64) -> Vec<String> {
         if self.scalability.weather_budget == 0 { return self.active_ids(); }
-        let mut due: Vec<_> = self.traces.values()
-            .filter(|t| t.last_consolidated_at.map_or(true, |at| now.saturating_sub(at) >= 86_400))
-            .map(|t| (t.last_consolidated_at.unwrap_or(t.created_at.saturating_sub(86_400)), &t.id))
+        let mut ids = self.weather_due_ids(now);
+        ids.truncate(self.scalability.weather_budget);
+        ids
+    }
+
+    pub(crate) fn weather_due_ids(&self, now: u64) -> Vec<String> {
+        let mut due: Vec<_> = self.traces.resident().map(|(id,t)| (id,t.created_at,t.last_consolidated_at))
+            .chain(self.traces.page_headers().map(|(id,h)| (id,h.created,h.consolidated)))
+            .filter(|(_,_,at)| at.map_or(true, |v| now.saturating_sub(v) >= 86_400))
+            .map(|(id,created,at)| (at.unwrap_or(created.saturating_sub(86_400)), id))
             .collect();
         due.sort_unstable();
-        due.into_iter().take(self.scalability.weather_budget).map(|(_, id)| id.clone()).collect()
+        due.into_iter().map(|(_, id)| id.clone()).collect()
     }
 
     pub fn new() -> Self {
@@ -251,9 +282,9 @@ impl MemoryStore {
             return hours;
         }
         let since = self.last_deep_at.unwrap_or(0);
-        let mut hours: Vec<&MemoryTrace> = self
-            .traces
-            .values()
+        let mut hours: Vec<&MemoryTrace> = self.traces.resident().map(|(_,t)| t)
+            .chain(self.traces.page_headers().filter(|(_,h)| h.created > since)
+                .filter_map(move |(id,_)| self.traces.get(id)))
             .filter(|t| t.channel == Channel::Selfhood && t.created_at > since)
             .collect();
         hours.sort_by(|a, b| a.id.cmp(&b.id));
@@ -459,9 +490,11 @@ impl MemoryStore {
             let aid = t.archive_id.as_ref()?;
             return self.archives.get(aid).map(|a| a.verbatim.as_str());
         }
-        self.archives
-            .values()
-            .find(|a| a.released_from.as_deref() == Some(trace_id) || a.id == trace_id)
-            .map(|a| a.verbatim.as_str())
+        if let Some(a) = self.archives.get(trace_id) { return Some(a.verbatim.as_str()); }
+        let id = self.archives.resident().find(|(_,a)| a.released_from.as_deref() == Some(trace_id))
+            .map(|(id,_)| id)
+            .or_else(|| self.archives.page_headers()
+                .find(|(_,h)| h.released_from.as_deref() == Some(trace_id)).map(|(id,_)| id))?;
+        self.archives.get(id).map(|a| a.verbatim.as_str())
     }
 }

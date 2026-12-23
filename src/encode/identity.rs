@@ -87,9 +87,7 @@ pub fn measure_congruence(store: &MemoryStore, schema: Option<&str>, valence: f3
 fn paint_latent(store: &mut MemoryStore, input: &mut EncodeInput<'_>) {
     use crate::core::model::TraceStatus;
     let event = input.event.to_lowercase();
-    let mut related: Vec<_> = store
-        .traces
-        .values()
+    let mut related: Vec<_> = store.latent_traces()
         .filter(|t| {
             if t.suppressed
                 || t.channel.verbatim()
@@ -135,9 +133,7 @@ pub(crate) fn reactivate_latent(
     {
         return;
     }
-    let related = store
-        .traces
-        .values()
+    let related = store.latent_traces()
         .filter_map(|t| {
             if t.suppressed
                 || t.channel.verbatim()

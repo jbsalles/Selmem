@@ -208,11 +208,19 @@ pub(crate) fn age_anchors(store: &mut MemoryStore) {
 }
 
 pub(crate) fn age_anchors_selected(store: &mut MemoryStore, ids: &[String]) {
+    update_anchors_selected(store, ids, true);
+}
+
+pub(crate) fn update_anchors_selected(store: &mut MemoryStore, ids: &[String], age: bool) {
     let axioms: Vec<IdentityAxiom> = store.living_axioms().into_iter().cloned().collect();
     let refs: Vec<&IdentityAxiom> = axioms.iter().collect();
     let now = crate::now_secs();
     for id in ids {
-        if let Some(t) = store.traces.get_mut(id) { update_anchor(t, &refs, true, now); }
+        let changed = store.traces.get(id).is_some_and(|t|
+            age || next_anchor(t, &refs, false, now) != t.anchor);
+        if changed {
+            if let Some(t) = store.traces.get_mut(id) { update_anchor(t, &refs, age, now); }
+        }
     }
 }
 

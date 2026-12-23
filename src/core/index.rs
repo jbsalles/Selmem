@@ -4,7 +4,7 @@
 use super::model::{MemoryTrace, TraceStatus};
 use super::tracked::{Changes, TrackedMap};
 use crate::encode::embed::cosine;
-use crate::encode::scoring::{event_content, lexical_similarity, token_set};
+use crate::encode::scoring::{event_content, token_similarity, token_set};
 use std::collections::{BTreeSet, HashMap};
 
 /// Runtime-only scaling policy. The default retains exhaustive research recall.
@@ -64,6 +64,9 @@ fn visible(trace: &MemoryTrace) -> bool {
 #[derive(Default)]
 struct Entry {
     words: Vec<String>,
+    gist_words: Vec<String>,
+    subject: Option<String>,
+    live: bool,
     cues: Vec<String>,
     schema: Option<String>,
     vectors: Vec<(usize, usize, u16)>,
@@ -117,6 +120,11 @@ impl TraceIndex {
         let cues: BTreeSet<_> = trace.cues.iter().map(|c| c.to_ascii_lowercase()).collect();
         let entry = Entry {
             words: words.into_iter().collect(),
+            gist_words: token_set(event_content(&trace.gist)),
+            subject: if trace.status != TraceStatus::Latent {
+                crate::encode::core::reported_speech(&trace.core).map(|(s,_)| s.to_string())
+            } else { None },
+            live: trace.status != TraceStatus::Latent,
             cues: cues.into_iter().collect(),
             schema: trace.schema.clone(),
             vectors: if visible(trace) { signatures(&trace.embedding) } else { Vec::new() },
@@ -138,7 +146,7 @@ impl TraceIndex {
         let changes = traces.take_index_changes();
         if self.generation != traces.generation() || matches!(&changes, Changes::All) {
             *self = Self { generation: traces.generation(), ..Self::default() };
-            for (id, trace) in traces { self.insert(id, trace); }
+            traces.visit_index(|id, trace| self.insert(id, trace));
         } else if let Changes::Keys(keys) = changes {
             for id in keys {
                 self.remove(&id);
@@ -160,11 +168,12 @@ impl TraceIndex {
 
     /// The lexical novelty result is exact for unsuppressed traces; unrelated
     /// postings cannot have nonzero Jaccard similarity.
-    pub(crate) fn novelty(&self, traces: &TrackedMap<MemoryTrace>, query: &str) -> f32 {
+    pub(crate) fn novelty(&self, _traces: &TrackedMap<MemoryTrace>, query: &str) -> f32 {
         let query = event_content(query);
+        let tokens = token_set(query);
         1.0 - self.lexical_matches(query).keys()
-            .filter_map(|id| traces.get(*id))
-            .map(|t| lexical_similarity(query, event_content(&t.gist)))
+            .filter_map(|id| self.entries.get(*id))
+            .map(|e| token_similarity(&tokens, &e.gist_words))
             .fold(0.0_f32, f32::max)
     }
 
@@ -174,21 +183,26 @@ impl TraceIndex {
                              embedding: &[f32], quota: usize) -> BTreeSet<String> {
         let mut out = BTreeSet::new();
         let mut lexical: Vec<_> = self.lexical_matches(query).into_iter()
-            .filter(|(id, _)| traces.get(*id).is_some_and(visible)).collect();
+            .filter(|(id, _)| self.entries.get(*id).is_some_and(|e| e.salience.is_some())).collect();
         lexical.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(b.0)));
         out.extend(lexical.into_iter().take(quota).map(|(id, _)| id.to_owned()));
 
-        let mut vector_ids = BTreeSet::new();
+        let mut vector_ids = HashMap::<&str, usize>::new();
         for (dim, table, signature) in signatures(embedding) {
             // Search the exact signature and its one-bit neighbors.
             for code in std::iter::once(signature).chain((0..BITS).map(|bit| signature ^ (1 << bit))) {
                 if let Some(ids) = self.vectors.get(&(dim, table, code)) {
-                    vector_ids.extend(ids.iter().map(String::as_str));
+                    for id in ids { *vector_ids.entry(id.as_str()).or_default() += 1; }
                 }
             }
         }
+        let mut vector_ids: Vec<_> = vector_ids.into_iter().collect();
+        if traces.has_pages() {
+            vector_ids.sort_by(|a,b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
+            vector_ids.truncate(quota.saturating_mul(4));
+        }
         let mut semantic: Vec<_> = vector_ids.into_iter()
-            .filter_map(|id| traces.get(id).filter(|t| visible(t))
+            .filter_map(|(id,_)| traces.get(id).filter(|t| visible(t))
                 .map(|t| (id, cosine(embedding, &t.embedding))))
             .filter(|(_, score)| *score > 0.0).collect();
         semantic.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(b.0)));
@@ -197,6 +211,15 @@ impl TraceIndex {
         out
     }
 
+    pub(crate) fn live(&self, id: &str) -> bool {
+        self.entries.get(id).is_some_and(|e| e.live)
+    }
+    pub(crate) fn schema_of(&self, id: &str) -> Option<&str> {
+        self.entries.get(id).and_then(|e| e.schema.as_deref())
+    }
+    pub(crate) fn has_subject(&self, contains: impl Fn(&str) -> bool) -> bool {
+        self.entries.values().filter_map(|e| e.subject.as_deref()).any(contains)
+    }
     pub(crate) fn schema_members(&self, schema: &str) -> Option<&BTreeSet<String>> {
         self.schemas.get(schema)
     }

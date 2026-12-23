@@ -340,6 +340,11 @@ pub fn save(
             std::fs::create_dir_all(parent)?;
         }
     }
+    if let Some(source) = &store.page_source {
+        if !path.is_file() || path.canonicalize()? != source.path {
+            return Err(io::Error::other("paged save requires the original database path"));
+        }
+    }
     let mut state = store.sqlite_state.lock().map_err(|_| io::Error::other("save cursor poisoned"))?;
     let db = Db::open(path)?;
     let version = query(&db, "PRAGMA user_version")?[0][0]
@@ -384,6 +389,12 @@ pub fn save(
         CREATE INDEX IF NOT EXISTS selmem_operations_parent ON operations(trace_id);
         CREATE INDEX IF NOT EXISTS selmem_support_parent ON axiom_support(axiom_id);
         CREATE INDEX IF NOT EXISTS selmem_edges_parent ON edges(a);")?;
+    if let Some(source) = &store.page_source {
+        if path.canonicalize()? != source.path {
+            return Err(io::Error::other("paged save requires the original database path"));
+        }
+        source.check(&db)?;
+    }
     let previous = query(&db, "SELECT v FROM meta WHERE k='_selmem_generation'")?;
     let token = query(&db, "SELECT lower(hex(randomblob(16)))")?[0][0].clone();
     let generations = revisions(store);
@@ -398,6 +409,12 @@ pub fn save(
         if valid.is_some_and(|cursor| cursor.generations[i] == generations[i]) { change }
         else { Changes::All }
     }).collect();
+    if matches!(&changes[0], Changes::All) && store.archives.has_pages() {
+        for _ in store.archives.values() {}
+    }
+    if matches!(&changes[1], Changes::All) && store.traces.has_pages() {
+        for _ in store.traces.values() {}
+    }
     db.exec("DELETE FROM meta;")?;
     delete_changed(&db, &changes[0], &[("archives", "id")])?;
     delete_changed(&db, &changes[1], &[("cues", "trace_id"), ("drifts", "trace_id"),
@@ -416,6 +433,8 @@ pub fn save(
             .unwrap_or_else(|| "-".into());
         for (k, v) in [
             ("_selmem_generation", token.as_str()),
+            ("sleep_progress", &store.sleep_progress.as_ref().map(|p| p.encode()).unwrap_or_default()),
+            ("rewrite_cursor", store.rewrite_cursor.as_deref().unwrap_or("")),
             (
                 "embedding_space",
                 store.embedding_space.as_deref().unwrap_or(""),
@@ -632,6 +651,7 @@ pub fn save(
     store.axioms.saved();
     store.centers.saved();
     store.edges.saved();
+    if let Some(source) = &store.page_source { *source.token.lock().unwrap() = token.clone(); }
     *state = Some(SaveCursor { path: path.to_path_buf(), token, generations });
     Ok(())
 }
@@ -688,10 +708,20 @@ fn query(db: &Db, sql: &str) -> io::Result<Vec<Vec<String>>> {
     Ok(rows.cells)
 }
 
-pub fn load(path: &Path) -> io::Result<Snapshot> {
+pub fn load(path: &Path) -> io::Result<Snapshot> { load_impl(path, false) }
+pub fn load_paged(path: &Path) -> io::Result<Snapshot> { load_impl(path, true) }
+fn load_impl(path: &Path, paged: bool) -> io::Result<Snapshot> {
     let db = Db::open(path)?;
     migrate(&db)?;
+    db.exec("BEGIN")?;
     let meta = query(&db, "SELECT k,v FROM meta")?;
+    let source = if paged {
+        let token = meta.iter().find(|r| r[0] == "_selmem_generation")
+            .map(|r| r[1].clone()).ok_or_else(|| io::Error::other("open and save legacy database before paging"))?;
+        Some(Arc::new(PageSource { path: path.canonicalize()?, token: Mutex::new(token) }))
+    } else { None };
+    let mut sleep_progress = None;
+    let mut rewrite_cursor = None;
     let mut embedding_space = None;
     let mut name = String::new();
     let mut params_s = String::new();
@@ -710,6 +740,8 @@ pub fn load(path: &Path) -> io::Result<Snapshot> {
             continue;
         }
         match row[0].as_str() {
+            "sleep_progress" => sleep_progress = crate::dream::incremental::SleepProgress::decode(&row[1])?,
+            "rewrite_cursor" => rewrite_cursor = empty_none(&row[1]),
             "embedding_space" => embedding_space = empty_none(&row[1]),
             "name" => name = row[1].clone(),
             "params" => params_s = row[1].clone(),
@@ -730,6 +762,8 @@ pub fn load(path: &Path) -> io::Result<Snapshot> {
     let mood = parse_mood(&mood_s)?;
     let mut store = MemoryStore::new();
     store.embedding_space = embedding_space;
+    store.sleep_progress = sleep_progress;
+    store.rewrite_cursor = rewrite_cursor;
     if !normative_s.is_empty() {
         store.normative = crate::normative::NormativeMemory::unpack(&normative_s)
             .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
@@ -765,9 +799,157 @@ pub fn load(path: &Path) -> io::Result<Snapshot> {
         }
     }
 
+    if let Some(source) = &source {
+        let tl = trace_loader(source.clone(), false);
+        let projection = trace_loader(source.clone(), true);
+        let al = archive_loader(source.clone());
+        for row in query(&db, "SELECT id,released_from FROM archives")? {
+            store.archives.add_page(row[0].clone(), PageHeader {
+                released_from: empty_none(&row[1]), ..PageHeader::default()
+            }, al.clone(), None);
+        }
+        for row in query(&db, "SELECT id,status,archive_id,created,last_consolidated,schema,substr(personal,1,20) FROM traces WHERE status IN ('cold','myth','latent')")? {
+            store.traces.add_page(row[0].clone(), PageHeader {
+                status: Some(parse_st(&row[1])), archive_id: empty_none(&row[2]),
+                created: row[3].parse().unwrap_or(0), consolidated: parse_opt_u64(&row[4]),
+                schema: empty_none(&row[5]), proposition: !row[6].is_empty()
+                    && !row[6].get(3..).is_some_and(|s| s.starts_with("7:episode")),
+                ..PageHeader::default()
+            }, tl.clone(), Some(projection.clone()));
+        }
+        let hot = "status NOT IN ('cold','myth','latent') OR status IS NULL";
+        load_traces(&db, &mut store, &format!("WHERE {hot}"),
+            &format!("WHERE trace_id IN (SELECT id FROM traces WHERE {hot})"), false)?;
+    } else {
+        load_archives(&db, &mut store, "")?;
+        load_traces(&db, &mut store, "", "", false)?;
+    }
+    let mut legacy_axioms = std::collections::HashSet::new();
     for row in query(
         &db,
-        "SELECT id,created,source,verbatim,released_from,released_at,core FROM archives",
+        "SELECT id,statement,valence,strength,created,superseded_by,schema,layer,stake_kind,bearer,loss_kind,stake_mark FROM axioms",
+    )? {
+        if row.len() < 6 {
+            continue;
+        }
+        let mut a = assemble_axiom(
+            row[0].clone(),
+            row[1].clone(),
+            row[2].parse().unwrap_or(0.0),
+            row[3].parse().unwrap_or(0.0),
+            row[4].parse().unwrap_or(0),
+            empty_none(&row[5]),
+            row.get(6).and_then(|s| empty_none(s)),
+            parse_layer_token(row.get(7).map(|s| s.as_str()).unwrap_or("belief")),
+            Vec::new(),
+        );
+        if row[8].is_empty(){legacy_axioms.insert(a.id.clone());}
+        a.stake_kind=crate::core::model::StakeKind::parse(&row[8]);
+        a.bearer=if row[9].is_empty(){crate::core::model::Bearer::World}else{crate::core::model::Bearer::parse(&row[9])};
+        a.loss_kind=crate::core::model::LossKind::parse(&row[10]);
+        a.stake_mark=row[11].clone();
+        store.axioms.insert(a.id.clone(), a);
+    }
+    for row in query(&db, "SELECT axiom_id,trace_id FROM axiom_support")? {
+        if row.len() < 2 {
+            continue;
+        }
+        if let Some(a) = store.axioms.get_mut(&row[0]) {
+            a.support_trace_ids.push(row[1].clone());
+        }
+    }
+    for a in store.axioms.values_mut() {
+        if legacy_axioms.contains(&a.id) {
+            crate::persist::snapshot::recover_legacy_axiom_context(a, &store.traces);
+        }
+    }
+    for row in query(
+        &db,
+        "SELECT schema,core,valence,weight,hub_id,axiom_id FROM centers",
+    )? {
+        if row.len() < 4 {
+            continue;
+        }
+        let c = SchemaCenter {
+            schema: row[0].clone(),
+            core: row[1].clone(),
+            valence: row[2].parse().unwrap_or(0.0),
+            weight: row[3].parse().unwrap_or(0.0),
+            hub_id: row.get(4).and_then(|s| empty_none(s)),
+            axiom_id: row.get(5).and_then(|s| empty_none(s)),
+        };
+        if !c.schema.is_empty() {
+            store.centers.insert(c.schema.clone(), c);
+        }
+    }
+    for row in query(&db, "SELECT a,b FROM edges")? {
+        if row.len() < 2 {
+            continue;
+        }
+        store.link(&row[0], &row[1]);
+    }
+
+    if let Some(source) = source {
+        store.archives.saved(); store.traces.saved(); store.centers.saved(); store.edges.saved();
+        if legacy_axioms.is_empty() { store.axioms.saved(); }
+        let token = source.token.lock().unwrap().clone();
+        *store.sqlite_state.lock().unwrap() = Some(SaveCursor {
+            path: path.to_path_buf(), token, generations: revisions(&store)
+        });
+        store.page_source = Some(source);
+    }
+    crate::persist::prune_orphaned_archives(&mut store);
+    crate::persist::bump_id_counter(&store);
+    Ok(Snapshot {
+        profile,
+        mood,
+        store,
+        clock_jump: clock_s
+            .split_whitespace()
+            .nth(0)
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(0),
+        clock_scale: clock_s
+            .split_whitespace()
+            .nth(1)
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(24),
+        clock_detached: clock_s.split_whitespace().nth(2) == Some("1"),
+        clock_origin: clock_s
+            .split_whitespace()
+            .nth(3)
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(0),
+        cut: {
+            let p: Vec<&str> = cut_s.split_whitespace().collect();
+            let mut cut = crate::core::model::OrganCut::full();
+            if p.len() >= 6 {
+                cut.reconsolidate = p[0] == "1";
+                cut.ground = p[1] == "1";
+                cut.ladder = p[2] == "1";
+                cut.reconstruct = p[3] == "1";
+                cut.util_to_strength = p[4] == "1";
+                cut.merge_support_veto = p[5] == "1";
+                if let Some(v) = p.get(6) {
+                    cut.support_signal = *v == "1";
+                }
+                if let Some(v) = p.get(7) {
+                    cut.schema_prototype = *v == "1";
+                }
+                if let Some(v) = p.get(8) {
+                    cut.self_cues = *v == "1";
+                }
+            }
+            cut
+        },
+    })
+}
+
+
+fn load_archives(db: &Db, store: &mut MemoryStore, filter: &str) -> io::Result<()> {
+    for row in query(
+        db,
+        &format!("SELECT id,created,source,verbatim,released_from,released_at,core FROM archives {filter}"),
     )? {
         if row.len() < 4 {
             continue;
@@ -790,10 +972,13 @@ pub fn load(path: &Path) -> io::Result<Snapshot> {
         store.archives.insert(a.id.clone(), a);
     }
 
+    Ok(())
+}
+fn load_traces(db: &Db, store: &mut MemoryStore, parent: &str, children: &str, projection: bool) -> io::Result<()> {
     let mut legacy_interpretations = Vec::new();
     for row in query(
-        &db,
-        "SELECT id,gist,core,valence,arousal,disgust,self_relevance,schema,channel,archive_id,created,last_recalled,last_consolidated,fidelity,permanence,rehearsals,access,status,salience,embedding,anchor,detach_strikes,attribution,self_congruence,confidence,suppressed,observation_id,semantic_claim,semantic_entities,semantic_actions,semantic_polarity,semantic_confidence,reality_claim,reality_verifiable,source,stake_kind,bearer,loss_kind,stake_mark,absence,interpretation_statement,interpretation_valence,interpretation_confidence,personal,source_passages FROM traces",
+        db,
+        &format!("SELECT id,gist,core,valence,arousal,disgust,self_relevance,schema,channel,archive_id,created,last_recalled,last_consolidated,fidelity,permanence,rehearsals,access,status,salience,embedding,anchor,detach_strikes,attribution,self_congruence,confidence,suppressed,observation_id,semantic_claim,semantic_entities,semantic_actions,semantic_polarity,semantic_confidence,reality_claim,reality_verifiable,source,stake_kind,bearer,loss_kind,stake_mark,absence,interpretation_statement,interpretation_valence,interpretation_confidence,personal,source_passages FROM traces {parent}"),
     )? {
         if row.len() < 20 {
             continue;
@@ -910,9 +1095,10 @@ pub fn load(path: &Path) -> io::Result<Snapshot> {
             .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
         store.traces.insert(t.id.clone(), t);
     }
+    if !projection || !legacy_interpretations.is_empty() {
     for row in query(
-        &db,
-        "SELECT trace_id,kind,at,confidence,origin,center,before,after,source_traces,source_axioms FROM operations ORDER BY rowid",
+        db,
+        &format!("SELECT trace_id,kind,at,confidence,origin,center,before,after,source_traces,source_axioms FROM operations {children} ORDER BY rowid"),
     )? {
         if row.len() < 10 {
             continue;
@@ -940,6 +1126,7 @@ pub fn load(path: &Path) -> io::Result<Snapshot> {
         }
     }
 
+    }
     for id in legacy_interpretations {
         let t = store.traces.get_mut(&id).unwrap();
         if let Some(op) = t
@@ -952,7 +1139,7 @@ pub fn load(path: &Path) -> io::Result<Snapshot> {
             t.interpretation.confidence = op.confidence;
         }
     }
-    for row in query(&db, "SELECT trace_id,cue FROM cues")? {
+    for row in query(db, &format!("SELECT trace_id,cue FROM cues {children}"))? {
         if row.len() < 2 {
             continue;
         }
@@ -960,9 +1147,10 @@ pub fn load(path: &Path) -> io::Result<Snapshot> {
             t.cues.push(row[1].clone());
         }
     }
+    if !projection {
     for row in query(
-        &db,
-        "SELECT trace_id,kind,at,note,fidelity_delta,valence_delta,disgust_delta FROM drifts",
+        db,
+        &format!("SELECT trace_id,kind,at,note,fidelity_delta,valence_delta,disgust_delta FROM drifts {children}"),
     )? {
         if row.len() < 7 {
             continue;
@@ -978,116 +1166,85 @@ pub fn load(path: &Path) -> io::Result<Snapshot> {
             ));
         }
     }
-    let mut legacy_axioms = std::collections::HashSet::new();
-    for row in query(
-        &db,
-        "SELECT id,statement,valence,strength,created,superseded_by,schema,layer,stake_kind,bearer,loss_kind,stake_mark FROM axioms",
-    )? {
-        if row.len() < 6 {
-            continue;
-        }
-        let mut a = assemble_axiom(
-            row[0].clone(),
-            row[1].clone(),
-            row[2].parse().unwrap_or(0.0),
-            row[3].parse().unwrap_or(0.0),
-            row[4].parse().unwrap_or(0),
-            empty_none(&row[5]),
-            row.get(6).and_then(|s| empty_none(s)),
-            parse_layer_token(row.get(7).map(|s| s.as_str()).unwrap_or("belief")),
-            Vec::new(),
-        );
-        if row[8].is_empty(){legacy_axioms.insert(a.id.clone());}
-        a.stake_kind=crate::core::model::StakeKind::parse(&row[8]);
-        a.bearer=if row[9].is_empty(){crate::core::model::Bearer::World}else{crate::core::model::Bearer::parse(&row[9])};
-        a.loss_kind=crate::core::model::LossKind::parse(&row[10]);
-        a.stake_mark=row[11].clone();
-        store.axioms.insert(a.id.clone(), a);
     }
-    for row in query(&db, "SELECT axiom_id,trace_id FROM axiom_support")? {
-        if row.len() < 2 {
-            continue;
-        }
-        if let Some(a) = store.axioms.get_mut(&row[0]) {
-            a.support_trace_ids.push(row[1].clone());
-        }
-    }
-    for a in store.axioms.values_mut() {
-        if legacy_axioms.contains(&a.id) {
-            crate::persist::snapshot::recover_legacy_axiom_context(a, &store.traces);
-        }
-    }
-    for row in query(
-        &db,
-        "SELECT schema,core,valence,weight,hub_id,axiom_id FROM centers",
-    )? {
-        if row.len() < 4 {
-            continue;
-        }
-        let c = SchemaCenter {
-            schema: row[0].clone(),
-            core: row[1].clone(),
-            valence: row[2].parse().unwrap_or(0.0),
-            weight: row[3].parse().unwrap_or(0.0),
-            hub_id: row.get(4).and_then(|s| empty_none(s)),
-            axiom_id: row.get(5).and_then(|s| empty_none(s)),
-        };
-        if !c.schema.is_empty() {
-            store.centers.insert(c.schema.clone(), c);
-        }
-    }
-    for row in query(&db, "SELECT a,b FROM edges")? {
-        if row.len() < 2 {
-            continue;
-        }
-        store.link(&row[0], &row[1]);
-    }
+    Ok(())
+}
 
-    crate::persist::prune_orphaned_archives(&mut store);
-    crate::persist::bump_id_counter(&store);
-    Ok(Snapshot {
-        profile,
-        mood,
-        store,
-        clock_jump: clock_s
-            .split_whitespace()
-            .nth(0)
-            .and_then(|s| s.parse().ok())
-            .unwrap_or(0),
-        clock_scale: clock_s
-            .split_whitespace()
-            .nth(1)
-            .and_then(|s| s.parse().ok())
-            .unwrap_or(24),
-        clock_detached: clock_s.split_whitespace().nth(2) == Some("1"),
-        clock_origin: clock_s
-            .split_whitespace()
-            .nth(3)
-            .and_then(|s| s.parse().ok())
-            .unwrap_or(0),
-        cut: {
-            let p: Vec<&str> = cut_s.split_whitespace().collect();
-            let mut cut = crate::core::model::OrganCut::full();
-            if p.len() >= 6 {
-                cut.reconsolidate = p[0] == "1";
-                cut.ground = p[1] == "1";
-                cut.ladder = p[2] == "1";
-                cut.reconstruct = p[3] == "1";
-                cut.util_to_strength = p[4] == "1";
-                cut.merge_support_veto = p[5] == "1";
-                if let Some(v) = p.get(6) {
-                    cut.support_signal = *v == "1";
-                }
-                if let Some(v) = p.get(7) {
-                    cut.schema_prototype = *v == "1";
-                }
-                if let Some(v) = p.get(8) {
-                    cut.self_cues = *v == "1";
-                }
-            }
-            cut
-        },
+use std::sync::{Arc, Mutex};
+use crate::core::tracked::{Loader, PageHeader};
+
+/// A paged book is tied to one committed database generation. Refuse an
+/// external writer rather than mixing records from different generations.
+pub(crate) struct PageSource {
+    path: std::path::PathBuf,
+    token: Mutex<String>,
+}
+impl PageSource {
+    fn open_read(&self) -> io::Result<Db> {
+        if !self.path.is_file() {
+            return Err(io::Error::new(io::ErrorKind::NotFound, "paged database disappeared"));
+        }
+        let db = Db::open(&self.path)?;
+        db.exec("BEGIN")?;
+        self.check(&db)?;
+        Ok(db)
+    }
+    fn check(&self, db: &Db) -> io::Result<()> {
+        let token = self.token.lock().unwrap();
+        let actual = query(db, "SELECT v FROM meta WHERE k='_selmem_generation'")?;
+        if actual.first().and_then(|r| r.first()) != Some(&*token) {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "paged database changed outside this memory"));
+        }
+        Ok(())
+    }
+}
+fn literal(id: &str) -> String { format!("'{}'", id.replace('\'', "''")) }
+fn missing(id: &str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, format!("missing disk record {id}"))
+}
+fn trace_loader(source: Arc<PageSource>, projection: bool) -> Loader<crate::MemoryTrace> {
+    Arc::new(move |id| {
+        let db = source.open_read()?;
+        let mut book = MemoryStore::new();
+        let arg = literal(id);
+        load_traces(&db, &mut book, &format!("WHERE id={arg}"), &format!("WHERE trace_id={arg}"), projection)?;
+        book.traces.remove(id).ok_or_else(|| missing(id))
     })
+}
+fn archive_loader(source: Arc<PageSource>) -> Loader<crate::core::model::ArchiveRecord> {
+    Arc::new(move |id| {
+        let db = source.open_read()?;
+        let mut book = MemoryStore::new();
+        load_archives(&db, &mut book, &format!("WHERE id={}", literal(id)))?;
+        book.archives.remove(id).ok_or_else(|| missing(id))
+    })
+}
+fn trace_header(t: &crate::MemoryTrace) -> PageHeader {
+    PageHeader { status: Some(t.status), archive_id: t.archive_id.clone(), created: t.created_at,
+        consolidated: t.last_consolidated_at, schema: t.schema.clone(),
+        proposition: t.personal.role != crate::SelfRole::Episode, ..PageHeader::default() }
+}
+/// Re-page only after save() committed; borrowed-read caches cannot be evicted
+/// through &self, so this is an explicit exclusive checkpoint.
+pub(crate) fn page_committed(store: &mut MemoryStore, path: &Path) -> io::Result<()> {
+    let source = if let Some(source) = &store.page_source { source.clone() } else {
+        let cursor = store.sqlite_state.lock().unwrap();
+        let cursor = cursor.as_ref().ok_or_else(|| io::Error::other("save before paging"))?;
+        Arc::new(PageSource { path: path.canonicalize()?, token: Mutex::new(cursor.token.clone()) })
+    };
+    let traces: Vec<_> = store.traces.resident().filter(|(_,t)| t.status != TraceStatus::Active)
+        .map(|(id,t)| (id.clone(),trace_header(t))).collect();
+    let archives: Vec<_> = store.archives.resident().map(|(id,a)|
+        (id.clone(), PageHeader { released_from: a.released_from.clone(), ..PageHeader::default() })).collect();
+    let tl = trace_loader(source.clone(), false);
+    let projection = trace_loader(source.clone(), true);
+    let al = archive_loader(source.clone());
+    for (id,h) in traces { store.traces.add_page(id,h,tl.clone(),Some(projection.clone())); }
+    for (id,h) in archives { store.archives.add_page(id,h,al.clone(),None); }
+    store.traces.evict_reads();
+    store.archives.evict_reads();
+    store.page_source = Some(source);
+    Ok(())
 }
 
 fn parse_profile(name: &str, rest: &str) -> io::Result<EntityProfile> {

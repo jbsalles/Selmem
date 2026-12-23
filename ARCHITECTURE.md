@@ -98,3 +98,83 @@ Read-only recall scaling can be measured with
 Report p50/p95 latency alongside stored trace/axiom counts and score hashes. A benchmark
 is not evidence of an optimization until a baseline and after-run agree on
 fixtures, memory counts and selected core fingerprints.
+
+## Cold SQLite pages and resumable sleep
+
+The live book still contains all logical IDs. In paged mode an active trace
+is resident; Cold, Myth and Latent traces have a compact catalog entry and a
+lazy SQLite locator. Sealed archives also use lazy locators and are never
+part of the search index. A read hydrates the complete trace (including its
+operations, drifts, cues and factual passages) only when needed. A mutation
+promotes it into the resident dirty book. The existing per-key SQLite journal
+writes that record atomically; a successful checkpoint then makes clean
+cold records eligible for eviction. Missing or externally modified disk
+records are errors, never negative evidence. The opt-in mode assumes one
+writer and checks the database generation on page faults and commits.
+
+The derived index initially scans cold trace projections (not the drift or
+operation history, except legacy interpretation recovery). Projections
+never enter the lived book or the archive. They include lexical tokens,
+reported subjects, approximate vector signatures and group membership.
+Paged vector lookup limits the signature shortlist before exact cosine
+reranking; the final SelMem ranker still judges the actual trace. Factual
+and intervention retrieval stay exhaustive. Lexical novelty uses exact
+token sets, not approximate nearest-neighbor recall.
+
+Use the Rust API (no external crate or service):
+
+```rust
+use selmem::{EntityProfile, SelectiveMemory};
+
+let mut organ = SelectiveMemory::open_paged("memory.db", EntityProfile::new("Claire"))?;
+organ.live("A curator returned an invaluable sketch.");
+organ.checkpoint_paged()?; // transaction, then evict cold values
+let _memories = organ.remember("the sketch");
+loop {
+    let step = organ.sleep_step(256, true)?; // force deep only when starting
+    if step.completed { break; }
+}
+# Ok::<(), std::io::Error>(())
+```
+
+For remote embedding spaces use `open_paged_with_embedder` with the same
+backend; a coordinate-space change still necessarily reindexes the book.
+Reapply the desired narrator, scorer and runtime policy before resuming.
+Legacy SQLite files without a commit token must be opened and saved once
+in the normal mode before being opened paged. File snapshots remain
+supported; paging itself is SQLite-only. `TrackedMap::try_get` exposes
+fallible page reads; legacy borrowed getters fail-stop on I/O errors.
+`resident_len` reports materialized records, not the logical key count.
+
+A night is now explicitly resumable through `sleep_step`. The current
+phase, queue, offset, initial latent set and pending-night IDs are saved in
+the same SQLite commit as the changes. Reopen and call again to continue.
+The deep timestamp and consumed pending IDs advance only after the final
+phase. An unfinished night cannot be overlapped by the legacy `sleep` or
+`sleep_deep` calls. On a checkpoint error reopen the database to resume
+from the last committed state. Do not change the profile, cut, embedder or
+narrator mid-cycle if reproducibility matters.
+
+Weather, confabulation, gravitational rewriting, narrative rewriting,
+release and final anchors run in trace batches. Center refresh and merge
+run complete schema families, never arbitrary partial evidence groups.
+Self-model consolidation and ladder remain full-evidence barriers; they
+run once, not once per batch. A huge schema or one of these barriers can still
+materialize much of the book. First index construction is a linear scan;
+the catalog, postings, associations and sleep queue have linear (or
+graph-dependent) memory cost. Exact retrieval, bulk mutation and
+reindexing may also load the book. This is not a hard RAM cap or a
+claim of constant-time sleep. Incremental ordering and elapsed time can
+differ from a single exhaustive night; retain exhaustive mode for
+historical experiment reproduction.
+
+Regression checks: `cargo test --test paged_sleep`, followed by
+`cargo test --all-targets`. Measure logical count, `resident_len`, RSS,
+cold-start index cost, first/repeated recall and phase checkpoint latency
+separately before claiming a scaling improvement.
+
+An offline synthetic cold-storage probe is available with
+`cargo run --release --bin selmem-scale -- --mode paged --count 10000 --samples 5 --db /tmp/selmem-paged-probe.db --sleep`.
+Use a fresh filename. It prints per-phase resident counts and elapsed
+times. Its process peak RSS includes fixture seeding; use a separate
+reopen process to measure cold-open peak memory alone.
