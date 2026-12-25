@@ -103,8 +103,8 @@ pub use encode::{
 };
 #[doc(inline)]
 pub use engine::{SelectiveMemory, SleepProfile};
-pub use recall::retrieve::{CreativeAudit, CreativeRoute, RecallPass};
 pub use net::api;
+pub use recall::retrieve::{CreativeAudit, CreativeMode, CreativeRoute, RecallPass};
 pub use recall::stance::{charged_mood, is_charged, isolated_stance, query_hits_episode};
 pub use recall::{
     CreativePairDecision, FailurePolicy, HttpNarrator, HttpScorer, LlmCallLog, Narrator,

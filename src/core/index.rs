@@ -78,6 +78,7 @@ fn visible(trace: &MemoryTrace) -> bool {
 
 #[derive(Default)]
 struct Entry {
+    shape: Option<EpisodeShape>,
     words: Vec<String>,
     gist_words: Vec<String>,
     subject: Option<String>,
@@ -86,6 +87,47 @@ struct Entry {
     schema: Option<String>,
     vectors: Vec<(usize, usize, u16)>,
     salience: Option<u32>,
+}
+
+// Compact secondary cues. Never use words, schema names or hash embeddings
+// to discover these neighbors, even when the primary search was lexical.
+struct EpisodeShape {
+    stake: super::model::StakeKind,
+    bearer: super::model::Bearer,
+    loss: super::model::LossKind,
+    absence: Option<super::model::AbsenceKind>,
+    valence: f32,
+    arousal: f32,
+    created: u64,
+}
+
+impl EpisodeShape {
+    fn link(&self, seed: &MemoryTrace) -> Option<(&'static str, f32)> {
+        use super::model::{LossKind, StakeKind};
+        if self.bearer != seed.bearer {
+            return None;
+        }
+        if self.absence.is_some() && self.absence == seed.absence {
+            return Some(("absence_pattern", 0.60));
+        }
+        if self.stake != StakeKind::None && self.stake == seed.stake_kind {
+            if self.loss != LossKind::None && self.loss == seed.loss_kind {
+                return Some(("stake_and_loss", 0.65));
+            }
+            if self.valence * seed.valence < -0.09 {
+                return Some(("stake_reversal", 0.55));
+            }
+        }
+        // A distant emotional counterpoint, never a factual inference.
+        if self.created.abs_diff(seed.created_at) >= 7 * 86400
+            && self.valence * seed.valence < -0.16
+            && self.arousal.min(seed.arousal) >= 0.35
+            && (self.arousal - seed.arousal).abs() <= 0.10
+        {
+            return Some(("affective_reversal", 0.35));
+        }
+        None
+    }
 }
 
 #[derive(Default)]
@@ -155,6 +197,15 @@ impl TraceIndex {
         }
         let cues: BTreeSet<_> = trace.cues.iter().map(|c| c.to_ascii_lowercase()).collect();
         let entry = Entry {
+            shape: (visible(trace) && !trace.channel.verbatim()).then_some(EpisodeShape {
+                stake: trace.stake_kind,
+                bearer: trace.bearer,
+                loss: trace.loss_kind,
+                absence: trace.absence,
+                valence: trace.valence,
+                arousal: trace.arousal,
+                created: trace.created_at,
+            }),
             words: words.into_iter().collect(),
             gist_words: token_set(event_content(&trace.gist)),
             subject: if trace.status != TraceStatus::Latent {
@@ -306,6 +357,23 @@ impl TraceIndex {
         out
     }
 
+    pub(crate) fn analogues(&self, seed: &MemoryTrace) -> Vec<(String, &'static str, f32)> {
+        let mut hits = Vec::new();
+        for (id, entry) in &self.entries {
+            if id == &seed.id {
+                continue;
+            }
+            if let Some((reason, weight)) = entry.shape.as_ref().and_then(|s| s.link(seed)) {
+                hits.push((id, reason, weight, entry.salience));
+            }
+        }
+        hits.sort_by(|a, b| b.2.total_cmp(&a.2).then(b.3.cmp(&a.3)).then(a.0.cmp(b.0)));
+        hits.into_iter()
+            .take(32)
+            .map(|(id, reason, weight, _)| (id.clone(), reason, weight))
+            .collect()
+    }
+
     pub(crate) fn live(&self, id: &str) -> bool {
         self.entries.get(id).is_some_and(|e| e.live)
     }
@@ -328,7 +396,6 @@ impl TraceIndex {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use crate::{Channel, EncodeInput, EntityProfile, SelectiveMemory};
 
     #[test]

@@ -3,7 +3,7 @@
 use super::{now_secs, transfer_terms, MemoryStore, OrganCut, ScoredTrace, TraceStatus};
 use crate::encode::scoring::{event_content, token_set, token_similarity};
 use crate::{AxiomLayer, MemoryTrace};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 #[derive(Debug, Default)]
 pub struct RecallPass {
@@ -16,8 +16,16 @@ pub struct RecallPass {
 impl RecallPass {
     pub fn from_ranked(rows: &[ScoredTrace]) -> Self {
         let eligible = rows.iter().filter(|r| r.is_eligible()).count();
-        let latent = rows.iter().filter(|r| r.status == TraceStatus::Latent).count();
-        Self { ranked: rows.len(), eligible, latent, below_gate: rows.len() - eligible - latent }
+        let latent = rows
+            .iter()
+            .filter(|r| r.status == TraceStatus::Latent)
+            .count();
+        Self {
+            ranked: rows.len(),
+            eligible,
+            latent,
+            below_gate: rows.len() - eligible - latent,
+        }
     }
 }
 
@@ -36,10 +44,12 @@ pub struct CreativeAudit {
     pub stop: &'static str,
 }
 
-fn terms(t: &MemoryTrace) -> Vec<String> {
+pub(super) fn terms(t: &MemoryTrace) -> Vec<String> {
     let core = event_content(&t.core);
     // Drop the transport envelope of attributed correspondence.
-    let body = core.split_once(": ").filter(|(h, _)| h.contains(" to "))
+    let body = core
+        .split_once(": ")
+        .filter(|(h, _)| h.contains(" to "))
         .map_or(core, |(_, body)| body);
     token_set(&transfer_terms(body))
 }
@@ -59,7 +69,8 @@ fn relation(
     overlap: usize,
     support: &BTreeSet<String>,
 ) -> Option<(&'static str, f32)> {
-    if cut.reconstruct && store.associations.reconstruct
+    if cut.reconstruct
+        && store.associations.reconstruct
         && store.associations.weight(&seed.id, &other.id, now_secs()) >= 0.05
     {
         return Some(("co_recall", 0.12));
@@ -99,10 +110,16 @@ pub(super) fn select(
     audit.direct = RecallPass::from_ranked(ranked);
     let mut chosen = super::select_transfer(ranked, store, cap, false);
     audit.routes.extend(chosen.iter().map(|id| CreativeRoute {
-        trace_id: id.clone(), via: None, reason: "direct",
+        trace_id: id.clone(),
+        via: None,
+        reason: "direct",
     }));
     if chosen.is_empty() || chosen.len() >= cap {
-        audit.stop = if chosen.len() >= cap { "limit" } else { "no_seed" };
+        audit.stop = if chosen.len() >= cap {
+            "limit"
+        } else {
+            "no_seed"
+        };
         return chosen;
     }
 
@@ -112,9 +129,11 @@ pub(super) fn select(
     for id in chosen.iter().take(6) {
         let t = &store.traces[id];
         let words = terms(t);
-        let mut detail: Vec<_> = words.iter()
+        let mut detail: Vec<_> = words
+            .iter()
             .filter(|w| w.len() >= 5 && original.binary_search(w).is_err())
-            .cloned().collect();
+            .cloned()
+            .collect();
         // Prefer specific words. Ties are lexical because token_set is sorted.
         detail.sort_by_key(|s| std::cmp::Reverse(s.len()));
         cues.extend(detail.into_iter().take(4));
@@ -152,17 +171,34 @@ pub(super) fn select(
         if words.is_empty() {
             continue;
         }
-        let best = seeds.iter().filter_map(|(seed, original, support)| {
-            let hits = words.iter().filter(|w| original.binary_search(w).is_ok()).count();
-            let (reason, bonus) = relation(store, cut, seed, t, hits, support)?;
-            Some((&seed.id, reason, bonus))
-        }).max_by(|a, b| a.2.total_cmp(&b.2));
-        let Some((via, reason, bonus)) = best else { continue };
-        let redundancy = seen.iter().map(|s| token_similarity(s, &words)).fold(0.0, f32::max);
+        let best = seeds
+            .iter()
+            .filter_map(|(seed, original, support)| {
+                let hits = words
+                    .iter()
+                    .filter(|w| original.binary_search(w).is_ok())
+                    .count();
+                let (reason, bonus) = relation(store, cut, seed, t, hits, support)?;
+                Some((&seed.id, reason, bonus))
+            })
+            .max_by(|a, b| a.2.total_cmp(&b.2));
+        let Some((via, reason, bonus)) = best else {
+            continue;
+        };
+        let redundancy = seen
+            .iter()
+            .map(|s| token_similarity(s, &words))
+            .fold(0.0, f32::max);
         pool.push(Candidate {
-            route: CreativeRoute { trace_id: t.id.clone(), via: Some(via.clone()), reason },
+            route: CreativeRoute {
+                trace_id: t.id.clone(),
+                via: Some(via.clone()),
+                reason,
+            },
             words,
-            value: r.score + bonus + 0.05 * t.arousal.clamp(0.0, 1.0)
+            value: r.score
+                + bonus
+                + 0.05 * t.arousal.clamp(0.0, 1.0)
                 + 0.05 * t.self_relevance.clamp(0.0, 1.0),
             redundancy,
         });
@@ -171,8 +207,12 @@ pub(super) fn select(
     let gain = |c: &Candidate| c.value * (1.0 - c.redundancy);
     while chosen.len() < cap {
         let Some((i, best)) = pool.iter().enumerate().max_by(|(_, a), (_, b)| {
-            gain(a).total_cmp(&gain(b)).then(b.route.trace_id.cmp(&a.route.trace_id))
-        }) else { break };
+            gain(a)
+                .total_cmp(&gain(b))
+                .then(b.route.trace_id.cmp(&a.route.trace_id))
+        }) else {
+            break;
+        };
         if gain(best) < 0.10 {
             audit.stop = "low_novelty";
             break;
@@ -183,9 +223,9 @@ pub(super) fn select(
             continue;
         }
         for remaining in &mut pool {
-            remaining.redundancy = remaining.redundancy.max(
-                token_similarity(&next.words, &remaining.words),
-            );
+            remaining.redundancy = remaining
+                .redundancy
+                .max(token_similarity(&next.words, &remaining.words));
         }
         chosen.push(next.route.trace_id.clone());
         audit.routes.push(next.route);
@@ -214,7 +254,11 @@ mod tests {
         assert_eq!(audit.routes[1].via.as_ref(), Some(&items[0].trace_id));
         assert!(items[1].narrative.contains("orchard"));
         assert_eq!(book.profile.max_recall, before);
-        assert!(book.store.traces.values().all(|t| t.last_recalled_at.is_none()));
+        assert!(book
+            .store
+            .traces
+            .values()
+            .all(|t| t.last_recalled_at.is_none()));
         assert!(book.store.associations.pairs.is_empty());
         assert_eq!(book.remember_creative_adaptive("station", 1).0.len(), 1);
         assert!(book.remember_creative_adaptive("station", 0).0.is_empty());

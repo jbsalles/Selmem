@@ -138,6 +138,8 @@ pub fn recall_cut(
 
 mod adaptive;
 pub use adaptive::{CreativeAudit, CreativeRoute, RecallPass};
+mod associative;
+pub use associative::CreativeMode;
 mod pipeline;
 mod ranking;
 mod selection;

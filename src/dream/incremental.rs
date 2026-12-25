@@ -450,6 +450,7 @@ pub(crate) fn step(
     scorer: &dyn PropositionScorer,
     units: usize,
     force_deep: bool,
+    batch_ladder: bool,
 ) -> SleepStep {
     let mut state = store.sleep_progress.take().unwrap_or_else(|| {
         let now = crate::now_secs();
@@ -548,9 +549,11 @@ pub(crate) fn step(
         merged: 0,
         released: 0,
     };
-    // Index scans take trace-sized budgets; reducers take one complete
-    // dependency family, not a truncated sample or an arbitrary ID slice.
+    // Keep family keys whole and in queue order. Never cross a stage boundary.
+    // Each decay key changes only its own axiom, with immutable trace support.
     let limit = match (phase, stage) {
+        (3, 5) if batch_ladder => units.min(256),
+        (3, 2 | 4) if batch_ladder => units.min(32),
         (0, 1..=6) | (3, 2 | 4 | 5) | (4 | 7, _) => 1,
         (6, _) => units.min(6),
         _ => units,
@@ -747,7 +750,13 @@ pub(crate) fn step(
             if state.scheduled {
                 store.sync_family_catalog();
             }
-            let next = prepare_queue(store, &mut state, cut);
+            // Preserve a durable empty phase marker. Never replace an already
+            // checkpointed queue, including one resumed from an older build.
+            let next = if batch_ladder && state.phase == 6 && narrator.rewrite_is_noop(profile) {
+                Vec::new()
+            } else {
+                prepare_queue(store, &mut state, cut)
+            };
             state.set_queue(next);
         }
     }
@@ -760,6 +769,66 @@ pub(crate) fn step(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn batched_decay_reopens_mid_queue_without_skipping_or_repeating() -> io::Result<()> {
+        use crate::{AxiomLayer, IdentityAxiom, SelectiveMemory};
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!("selmem-decay-{nonce}.sqlite"));
+        let open = || SelectiveMemory::open_paged(&path, EntityProfile::new("batch"));
+        let mut book = open()?;
+        let id = book.live_log("copper lantern").trace_id.unwrap();
+        for n in 0..5 {
+            book.store.add_axiom(IdentityAxiom {
+                id: format!("motif_{n}"),
+                statement: format!("motif {n}"),
+                support_trace_ids: vec![id.clone()],
+                valence: 0.0,
+                strength: 0.40,
+                created_at: book.clock.now(),
+                superseded_by: None,
+                schema: None,
+                layer: AxiomLayer::Motif,
+                stake_kind: Default::default(),
+                bearer: Default::default(),
+                loss_kind: Default::default(),
+                stake_mark: String::new(),
+            });
+        }
+        loop {
+            let step = book.sleep_step(3, true)?;
+            assert!(!step.completed);
+            if step.phase == "ladder-decay" {
+                assert_eq!((step.processed, step.remaining), (3, 2));
+                break;
+            }
+        }
+        drop(book);
+        let mut book = open()?;
+        let next = book.sleep_step(3, false)?;
+        assert_eq!(next.phase, "ladder-decay");
+        assert_eq!((next.processed, next.remaining), (2, 0));
+        let mut skipped = false;
+        while book.sleep_in_progress() {
+            let step = book.sleep_step(3, false)?;
+            if step.phase == "rewrite" {
+                assert_eq!(step.processed, 0);
+                skipped = true;
+            }
+        }
+        assert!(skipped);
+        drop(book);
+        let book = open()?;
+        for n in 0..5 {
+            let strength = book.store.axioms[&format!("motif_{n}")].strength;
+            assert!((strength - 0.35).abs() < 0.0001);
+        }
+        drop(book);
+        std::fs::remove_file(path)
+    }
 
     #[test]
     fn version_two_roundtrip_preserves_cross_context_catalog() {

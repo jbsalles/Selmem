@@ -114,7 +114,7 @@ pub(crate) fn recall_impl(
     marked: &[String],
     scorer: &dyn crate::recall::PropositionScorer,
     delivery: RecallDelivery<'_>,
-    adaptive: Option<&mut CreativeAudit>,
+    adaptive: Option<(&mut CreativeAudit, CreativeMode)>,
 ) -> RecallOutcome {
     let evidence_only = delivery.intent.is_some_and(RecallIntent::evidence_only);
     let bias = if delivery.intent == Some(RecallIntent::Creative) {
@@ -127,15 +127,37 @@ pub(crate) fn recall_impl(
     let mut ranked = rank_candidates(
         store, profile, embedder, main_query, mood, cut, bias, delivery,
     );
-    let mut chosen_ids = if let Some(audit) = adaptive {
+    let mut chosen_ids = if let Some((audit, mode)) = adaptive {
         debug_assert_eq!(write, RecallWrite::ReadOnly);
         debug_assert_eq!(bias, RecallBias::Transfer);
-        super::adaptive::select(store, &ranked, main_query, profile.max_recall, cut, audit, |cue| {
-            rank_candidates(store, profile, embedder, cue, mood, cut, bias, delivery)
-        })
+        let cap = profile.max_recall;
+        let mut ids = if mode == CreativeMode::Associative {
+            audit.direct = RecallPass::from_ranked(&ranked);
+            let direct = select_transfer(&ranked, store, cap, false);
+            audit.routes.extend(direct.iter().map(|id| CreativeRoute {
+                trace_id: id.clone(),
+                via: None,
+                reason: "direct",
+            }));
+            direct
+        } else {
+            super::adaptive::select(store, &ranked, main_query, cap, cut, audit, |cue| {
+                rank_candidates(store, profile, embedder, cue, mood, cut, bias, delivery)
+            })
+        };
+        if mode != CreativeMode::Lexical {
+            super::associative::extend(store, profile, cut, &mut ids, audit);
+        }
+        ids
     } else {
         choose_trace_ids(
-            &ranked, store, profile, main_query, bias, marked, delivery.transfer_evidence.is_some(),
+            &ranked,
+            store,
+            profile,
+            main_query,
+            bias,
+            marked,
+            delivery.transfer_evidence.is_some(),
         )
     };
     let mut analogy_source = None;

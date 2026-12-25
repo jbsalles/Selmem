@@ -66,10 +66,20 @@ fn parse(input: &str, bpe: &CoreBPE) -> Result<Vec<Row>> {
             period: e.period,
             tokens: bpe.encode_ordinary(&e.text).len(),
             missing_attribution: sender.is_empty() || recipient.is_empty(),
-            document: format!("{} to {}: {}",
-                if sender.is_empty() { "[unknown sender]" } else { sender },
-                if recipient.is_empty() { "[unknown recipient]" } else { recipient },
-                e.text),
+            document: format!(
+                "{} to {}: {}",
+                if sender.is_empty() {
+                    "[unknown sender]"
+                } else {
+                    sender
+                },
+                if recipient.is_empty() {
+                    "[unknown recipient]"
+                } else {
+                    recipient
+                },
+                e.text
+            ),
         });
     }
     if rows.is_empty() {
@@ -98,9 +108,14 @@ fn atomic(path: &Path, value: &impl Serialize) -> Result<()> {
 }
 
 fn kib(field: &str) -> Option<u64> {
-    fs::read_to_string("/proc/self/status").ok()?.lines()
+    fs::read_to_string("/proc/self/status")
+        .ok()?
+        .lines()
         .find_map(|s| s.strip_prefix(field))?
-        .split_whitespace().next()?.parse().ok()
+        .split_whitespace()
+        .next()?
+        .parse()
+        .ok()
 }
 
 // Encode each ranked item once. Verify the whole joined block because BPE
@@ -110,31 +125,47 @@ fn contexts<'a>(
     ranked: impl IntoIterator<Item = &'a str>,
     budgets: &[usize],
 ) -> Vec<Value> {
-    let items: Vec<_> = ranked.into_iter().filter(|s| !s.trim().is_empty())
-        .map(|s| (s, bpe.encode_ordinary(s).len())).collect();
+    let items: Vec<_> = ranked
+        .into_iter()
+        .filter(|s| !s.trim().is_empty())
+        .map(|s| (s, bpe.encode_ordinary(s).len()))
+        .collect();
     let separator = bpe.encode_ordinary("\n\n").len();
-    budgets.iter().map(|&cap| {
-        let mut selected = Vec::new();
-        let mut used = 0;
-        for &(s, n) in &items {
-            let cost = if selected.is_empty() { n } else { n + separator };
-            if used + cost <= cap {
-                selected.push(s);
-                used += cost;
+    budgets
+        .iter()
+        .map(|&cap| {
+            let mut selected = Vec::new();
+            let mut used = 0;
+            for &(s, n) in &items {
+                let cost = if selected.is_empty() {
+                    n
+                } else {
+                    n + separator
+                };
+                if used + cost <= cap {
+                    selected.push(s);
+                    used += cost;
+                }
             }
-        }
-        loop {
-            let block = selected.join("\n\n");
-            let tokens = bpe.encode_ordinary(&block).len();
-            if tokens <= cap {
-                break json!({"cap":cap,"tokens":tokens,"items":selected.len(),"memory":block});
+            loop {
+                let block = selected.join("\n\n");
+                let tokens = bpe.encode_ordinary(&block).len();
+                if tokens <= cap {
+                    break json!({"cap":cap,"tokens":tokens,"items":selected.len(),"memory":block});
+                }
+                selected.pop();
             }
-            selected.pop();
-        }
-    }).collect()
+        })
+        .collect()
 }
 
-fn probe(out: &Path, rows: &[Row], memory: &mut SelectiveMemory, bpe: &CoreBPE, stage: &str) -> Result<()> {
+fn probe(
+    out: &Path,
+    rows: &[Row],
+    memory: &mut SelectiveMemory,
+    bpe: &CoreBPE,
+    stage: &str,
+) -> Result<()> {
     let dir = out.join(format!("{}-{stage}", rows.len()));
     fs::create_dir_all(&dir)?;
     let start = Instant::now();
@@ -145,29 +176,41 @@ fn probe(out: &Path, rows: &[Row], memory: &mut SelectiveMemory, bpe: &CoreBPE, 
     let mut metrics = Vec::new();
     for (i, query) in QUESTIONS.iter().enumerate() {
         let start = Instant::now();
-        let recalled = memory.remember_with(query, RecallWrite::ReadOnly, RecallBias::Transfer, &[]).0;
+        let recalled = memory
+            .remember_with(query, RecallWrite::ReadOnly, RecallBias::Transfer, &[])
+            .0;
         let recall_us = start.elapsed().as_micros() as u64;
         memory.evict_cold_reads();
         let start = Instant::now();
         let ranked = raw.ranked(query);
         let rank_us = start.elapsed().as_micros() as u64;
         for (arm, us, blocks) in [
-            ("selmem", recall_us, contexts(bpe, recalled.iter().map(|m| m.narrative.as_str()), &BUDGETS)),
+            (
+                "selmem",
+                recall_us,
+                contexts(bpe, recalled.iter().map(|m| m.narrative.as_str()), &BUDGETS),
+            ),
             ("raw_bm25", rank_us, contexts(bpe, ranked, &BUDGETS)),
         ] {
             for block in blocks {
                 let name = format!("q{}-{arm}-{}.json", i + 1, block["cap"]);
                 metrics.push(json!({"file":name,"arm":arm,"query":i+1,"retrieval_us":us,
                     "tokens":block["tokens"],"cap":block["cap"],"items":block["items"]}));
-                atomic(&dir.join(name), &json!({"query":query,"arm":arm,"context":block}))?;
+                atomic(
+                    &dir.join(name),
+                    &json!({"query":query,"arm":arm,"context":block}),
+                )?;
             }
         }
     }
     memory.profile.max_recall = original;
-    atomic(&dir.join("metrics.json"), &json!({"stage":stage,"events":rows.len(),
+    atomic(
+        &dir.join("metrics.json"),
+        &json!({"stage":stage,"events":rows.len(),
         "period":rows.last().unwrap().period,"body_tokens":rows.iter().map(|r|r.tokens).sum::<usize>(),
         "stored_traces":memory.store.traces.len(),"bm25_build_us":build_us,
-        "process_peak_kib":kib("VmHWM:"),"contexts":metrics}))
+        "process_peak_kib":kib("VmHWM:"),"contexts":metrics}),
+    )
 }
 
 #[derive(Serialize, Deserialize)]
@@ -180,11 +223,21 @@ struct Intake {
     probe_ms: u64,
 }
 
-fn ingest(rows: &[Row], from: usize, end: usize, memory: &mut SelectiveMemory,
-          out: &Path, bpe: &CoreBPE) -> Result<Intake> {
+fn ingest(
+    rows: &[Row],
+    from: usize,
+    end: usize,
+    memory: &mut SelectiveMemory,
+    out: &Path,
+    bpe: &CoreBPE,
+) -> Result<Intake> {
     let mut stats = Intake {
-        period: rows[from].period, events: end, admitted: 0, body_tokens: 0,
-        intake_us: 0, probe_ms: 0,
+        period: rows[from].period,
+        events: end,
+        admitted: 0,
+        body_tokens: 0,
+        intake_us: 0,
+        probe_ms: 0,
     };
     for (i, row) in rows.iter().enumerate().take(end).skip(from) {
         let start = Instant::now();
@@ -220,7 +273,8 @@ fn open_book(path: &Path) -> Result<SelectiveMemory> {
         File::open(path.parent().unwrap())?.sync_all()?;
     }
     let book = SelectiveMemory::open_paged(path, profile())?;
-    if book.clock.origin_real != EPOCH || book.clock.jump % DAY != 0
+    if book.clock.origin_real != EPOCH
+        || !book.clock.jump.is_multiple_of(DAY)
         || book.clock.now() != EPOCH + book.clock.jump
     {
         return Err("unexpected replay clock".into());
@@ -265,15 +319,21 @@ fn replay(rows: &[Row], out: &Path, bpe: &CoreBPE) -> Result<()> {
     let mut interrupted = 0;
     let mut peak = None::<u64>;
     for period in 1..=total {
-        let end = from + rows[from..].iter().take_while(|r| r.period == period).count();
+        let end = from
+            + rows[from..]
+                .iter()
+                .take_while(|r| r.period == period)
+                .count();
         let log = nights.join(format!("{period:04}.json"));
         let plan = nights.join(format!("{period:04}-intake.json"));
         let witness = nights.join(format!("{period:04}-started.json"));
         let stats: Intake = if period <= committed {
             read(&plan)?
         } else {
-            if book.sleep_in_progress() || book.clock.jump != (period - 1) as u64 * DAY
-                || log.exists() || witness.exists()
+            if book.sleep_in_progress()
+                || book.clock.jump != (period - 1) as u64 * DAY
+                || log.exists()
+                || witness.exists()
             {
                 return Err(format!("inconsistent replay at period {period}").into());
             }
@@ -295,26 +355,35 @@ fn replay(rows: &[Row], out: &Path, bpe: &CoreBPE) -> Result<()> {
             let start = Instant::now();
             finish_night(&mut book, &witness)?;
             let elapsed = start.elapsed().as_millis() as u64;
-            atomic(&log, &json!({
-                "period":period, "events":end, "admitted":admitted, "body_tokens":body_tokens,
-                "stored_traces":book.store.traces.len(), "axioms":book.store.axioms.len(),
-                "archives":book.store.archives.len(), "sqlite_bytes":fs::metadata(&db)?.len(),
-                "rss_kib":kib("VmRSS:"), "process_peak_kib":kib("VmHWM:"),
-                "intake_us":stats.intake_us, "probe_ms":stats.probe_ms,
-                "sleep_and_checkpoint_ms":elapsed, "resumed_night":period == committed
-            }))?;
-            if period % 10 == 0 || period == total || CUTS.iter().any(|&n| from < n && n <= end) {
+            atomic(
+                &log,
+                &json!({
+                    "period":period, "events":end, "admitted":admitted, "body_tokens":body_tokens,
+                    "stored_traces":book.store.traces.len(), "axioms":book.store.axioms.len(),
+                    "archives":book.store.archives.len(), "sqlite_bytes":fs::metadata(&db)?.len(),
+                    "rss_kib":kib("VmRSS:"), "process_peak_kib":kib("VmHWM:"),
+                    "intake_us":stats.intake_us, "probe_ms":stats.probe_ms,
+                    "sleep_and_checkpoint_ms":elapsed, "resumed_night":period == committed
+                }),
+            )?;
+            if period.is_multiple_of(10)
+                || period == total
+                || CUTS.iter().any(|&n| from < n && n <= end)
+            {
                 eprintln!("Night {period}/{total} | {end} events | {admitted} admitted | {} traces | {elapsed} ms sleep + SQLite",
                     book.store.traces.len());
             }
         }
         let record: Value = read(&log)?;
-        if record["events"] != end || record["admitted"] != admitted
+        if record["events"] != end
+            || record["admitted"] != admitted
             || (period == committed && book.sleep_in_progress())
         {
             return Err(format!("night mismatch at period {period}").into());
         }
-        sleep_ms += record["sleep_and_checkpoint_ms"].as_u64().ok_or("missing duration")?;
+        sleep_ms += record["sleep_and_checkpoint_ms"]
+            .as_u64()
+            .ok_or("missing duration")?;
         if record["resumed_night"] == true {
             interrupted += 1;
         }
@@ -350,21 +419,31 @@ fn main() -> Result<()> {
     let manifest: Value = read(&corpus.join("manifest.json"))?;
     let text = fs::read_to_string(corpus.join("stream-mixed.jsonl"))?;
     let hash = digest(text.as_bytes());
-    if manifest["mode"] != "available" || manifest["seed"] != 42
-        || manifest["selected_letters"] != 903 || manifest["files"]["stream-mixed.jsonl"] != hash
+    if manifest["mode"] != "available"
+        || manifest["seed"] != 42
+        || manifest["selected_letters"] != 903
+        || manifest["files"]["stream-mixed.jsonl"] != hash
     {
-        return Err("expected the pinned available-mode corpus, seed 42, 903 letters and matching SHA-256".into());
+        return Err(
+            "expected the pinned available-mode corpus, seed 42, 903 letters and matching SHA-256"
+                .into(),
+        );
     }
     let bpe = cl100k_base()?;
     let rows = parse(&text, &bpe)?;
     let tokens: usize = rows.iter().map(|r| r.tokens).sum();
-    if rows.len() < 10000 || rows.last().unwrap().period != 903
+    if rows.len() < 10000
+        || rows.last().unwrap().period != 903
         || manifest["source_tokens"].as_u64().ok_or("source tokens")?
-            + manifest["noise_tokens"].as_u64().ok_or("noise tokens")? != tokens as u64
+            + manifest["noise_tokens"].as_u64().ok_or("noise tokens")?
+            != tokens as u64
     {
         return Err("incomplete corpus or inconsistent token accounting".into());
     }
-    eprintln!("{} events, {tokens} body tokens, 903 periods. No model calls.", rows.len());
+    eprintln!(
+        "{} events, {tokens} body tokens, 903 periods. No model calls.",
+        rows.len()
+    );
     fs::create_dir_all(out)?;
     let id = out.join("identity.json");
     let identity = json!({"protocol":"lifetime-v1","stream_sha256":hash,
@@ -395,7 +474,8 @@ mod tests {
     #[test]
     fn rejects_gaps_and_empty_bodies() -> Result<()> {
         let bpe = cl100k_base()?;
-        let row = r#"{"event_id":"e00000001","period":1,"sender":"A","recipient":"B","text":"ink"}"#;
+        let row =
+            r#"{"event_id":"e00000001","period":1,"sender":"A","recipient":"B","text":"ink"}"#;
         assert_eq!(parse(row, &bpe)?[0].document, "A to B: ink");
         let missing = parse(&row.replace("\"B\"", "\"\""), &bpe)?;
         assert!(missing[0].missing_attribution);
@@ -422,9 +502,13 @@ mod tests {
 
     #[test]
     fn reopens_preflight_pending_and_finished_nights() -> Result<()> {
-        let dir = std::env::temp_dir().join(format!("selmem-lifetime-{}-{}",
-            std::process::id(), std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)?.as_nanos()));
+        let dir = std::env::temp_dir().join(format!(
+            "selmem-lifetime-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)?
+                .as_nanos()
+        ));
         fs::create_dir(&dir)?;
         let db = dir.join("memory.sqlite");
         let marker = dir.join("started.json");

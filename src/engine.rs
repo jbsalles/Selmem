@@ -789,6 +789,16 @@ impl SelectiveMemory {
         query: &str,
         max_episodes: usize,
     ) -> (Vec<RecalledMemory>, crate::CreativeAudit) {
+        self.remember_creative_with(query, max_episodes, crate::CreativeMode::Lexical)
+    }
+
+    /// Direct seeds are always selected first. Only the optional second hop changes.
+    pub fn remember_creative_with(
+        &mut self,
+        query: &str,
+        max_episodes: usize,
+        mode: crate::CreativeMode,
+    ) -> (Vec<RecalledMemory>, crate::CreativeAudit) {
         let _clock = self.enter_clock();
         let mut profile = self.profile.clone();
         profile.max_recall = max_episodes;
@@ -809,7 +819,7 @@ impl SelectiveMemory {
                 inline_interpretation: true,
                 ..RecallDelivery::default()
             },
-            Some(&mut audit),
+            Some((&mut audit, mode)),
         );
         self.evict_cold_reads();
         (outcome.memories, audit)
@@ -892,6 +902,25 @@ impl SelectiveMemory {
         units: usize,
         force_deep: bool,
     ) -> std::io::Result<SleepProfile> {
+        self.run_sleep_step(units, force_deep, true)
+    }
+
+    /// Reference schedule for paired experiments on independent snapshots.
+    #[doc(hidden)]
+    pub fn sleep_step_reference(
+        &mut self,
+        units: usize,
+        force_deep: bool,
+    ) -> std::io::Result<SleepProfile> {
+        self.run_sleep_step(units, force_deep, false)
+    }
+
+    fn run_sleep_step(
+        &mut self,
+        units: usize,
+        force_deep: bool,
+        batch: bool,
+    ) -> std::io::Result<SleepProfile> {
         use std::time::Instant;
         let start = Instant::now();
         if units == 0 {
@@ -924,12 +953,19 @@ impl SelectiveMemory {
             scorer.as_deref().unwrap_or(&crate::recall::NullScorer),
             units,
             force_deep,
+            batch,
         );
         self.scorer = scorer;
         let compute = t.elapsed();
         let (post_save, post_page) = self.timed_checkpoint(&path)?;
         Ok(SleepProfile {
-            step: report, setup, pre_save, pre_page, compute, post_save, post_page,
+            step: report,
+            setup,
+            pre_save,
+            pre_page,
+            compute,
+            post_save,
+            post_page,
             total: start.elapsed(),
         })
     }
