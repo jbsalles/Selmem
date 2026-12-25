@@ -95,6 +95,27 @@ pub(crate) fn recall_with_delivery(
     scorer: &dyn crate::recall::PropositionScorer,
     delivery: RecallDelivery<'_>,
 ) -> RecallOutcome {
+    recall_impl(
+        store, profile, narrator, embedder, query, mood, cut, write, bias, marked, scorer,
+        delivery, None,
+    )
+}
+
+pub(crate) fn recall_impl(
+    store: &mut MemoryStore,
+    profile: &EntityProfile,
+    narrator: &dyn Narrator,
+    embedder: &dyn Embedder,
+    query: &str,
+    mood: &Mood,
+    cut: OrganCut,
+    write: RecallWrite,
+    bias: RecallBias,
+    marked: &[String],
+    scorer: &dyn crate::recall::PropositionScorer,
+    delivery: RecallDelivery<'_>,
+    adaptive: Option<&mut CreativeAudit>,
+) -> RecallOutcome {
     let evidence_only = delivery.intent.is_some_and(RecallIntent::evidence_only);
     let bias = if delivery.intent == Some(RecallIntent::Creative) {
         RecallBias::Transfer
@@ -106,15 +127,17 @@ pub(crate) fn recall_with_delivery(
     let mut ranked = rank_candidates(
         store, profile, embedder, main_query, mood, cut, bias, delivery,
     );
-    let mut chosen_ids = choose_trace_ids(
-        &ranked,
-        store,
-        profile,
-        main_query,
-        bias,
-        marked,
-        delivery.transfer_evidence.is_some(),
-    );
+    let mut chosen_ids = if let Some(audit) = adaptive {
+        debug_assert_eq!(write, RecallWrite::ReadOnly);
+        debug_assert_eq!(bias, RecallBias::Transfer);
+        super::adaptive::select(store, &ranked, main_query, profile.max_recall, cut, audit, |cue| {
+            rank_candidates(store, profile, embedder, cue, mood, cut, bias, delivery)
+        })
+    } else {
+        choose_trace_ids(
+            &ranked, store, profile, main_query, bias, marked, delivery.transfer_evidence.is_some(),
+        )
+    };
     let mut analogy_source = None;
     let mut analogy_boundary = None;
     let mut contrast = None;

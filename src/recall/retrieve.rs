@@ -136,11 +136,13 @@ pub fn recall_cut(
     .memories
 }
 
+mod adaptive;
+pub use adaptive::{CreativeAudit, CreativeRoute, RecallPass};
 mod pipeline;
 mod ranking;
 mod selection;
 pub use pipeline::recall_with;
-pub(crate) use pipeline::{recall_with_delivery, RecallDelivery};
+pub(crate) use pipeline::{recall_impl, recall_with_delivery, RecallDelivery};
 use ranking::rank_candidates;
 use selection::choose_trace_ids;
 

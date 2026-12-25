@@ -26,6 +26,19 @@ mod ingest;
 #[path = "engine/mouth.rs"]
 mod mouth;
 
+/// Wall time for one incremental step. Both commits keep their original order.
+#[derive(Debug)]
+pub struct SleepProfile {
+    pub step: crate::SleepStep,
+    pub setup: std::time::Duration,
+    pub pre_save: std::time::Duration,
+    pub pre_page: std::time::Duration,
+    pub compute: std::time::Duration,
+    pub post_save: std::time::Duration,
+    pub post_page: std::time::Duration,
+    pub total: std::time::Duration,
+}
+
 /// The organ. Encode, reconstruct, sleep. The vault is a dump, not the memory.
 pub struct SelectiveMemory {
     pub profile: EntityProfile,
@@ -480,8 +493,19 @@ impl SelectiveMemory {
         ) {
             return Err(std::io::Error::other("cold paging requires SQLite"));
         }
+        self.timed_checkpoint(&path).map(|_| ())
+    }
+
+    fn timed_checkpoint(
+        &mut self,
+        path: &Path,
+    ) -> std::io::Result<(std::time::Duration, std::time::Duration)> {
+        let t = std::time::Instant::now();
         self.save()?;
-        persist::sqlite::page_committed(&mut self.store, &path)
+        let save = t.elapsed();
+        let t = std::time::Instant::now();
+        persist::sqlite::page_committed(&mut self.store, path)?;
+        Ok((save, t.elapsed()))
     }
 
     /// Drop only immutable read caches; dirty promoted records remain resident.
@@ -758,6 +782,39 @@ impl SelectiveMemory {
         )
     }
 
+    /// Opt-in, read-only creative transfer. Indirect episodes are analogies.
+    /// The caller sets an episode ceiling and should apply its own token budget.
+    pub fn remember_creative_adaptive(
+        &mut self,
+        query: &str,
+        max_episodes: usize,
+    ) -> (Vec<RecalledMemory>, crate::CreativeAudit) {
+        let _clock = self.enter_clock();
+        let mut profile = self.profile.clone();
+        profile.max_recall = max_episodes;
+        let mut audit = crate::CreativeAudit::default();
+        let outcome = crate::recall::retrieve::recall_impl(
+            &mut self.store,
+            &profile,
+            self.narrator.as_ref(),
+            self.embedder.as_ref(),
+            query,
+            &self.mood,
+            self.cut,
+            RecallWrite::ReadOnly,
+            RecallBias::Transfer,
+            &[],
+            self.scorer.as_deref().unwrap_or(&crate::recall::NullScorer),
+            RecallDelivery {
+                inline_interpretation: true,
+                ..RecallDelivery::default()
+            },
+            Some(&mut audit),
+        );
+        self.evict_cold_reads();
+        (outcome.memories, audit)
+    }
+
     fn remember_inner(
         &mut self,
         query: &str,
@@ -826,6 +883,17 @@ impl SelectiveMemory {
         units: usize,
         force_deep: bool,
     ) -> std::io::Result<crate::SleepStep> {
+        Ok(self.sleep_step_profiled(units, force_deep)?.step)
+    }
+
+    /// Same durable step as sleep_step, with phase and persistence timings.
+    pub fn sleep_step_profiled(
+        &mut self,
+        units: usize,
+        force_deep: bool,
+    ) -> std::io::Result<SleepProfile> {
+        use std::time::Instant;
+        let start = Instant::now();
         if units == 0 {
             return Err(std::io::Error::other("sleep units must be positive"));
         }
@@ -843,7 +911,9 @@ impl SelectiveMemory {
         self.commit_talk();
         // Preflight persistence and commit any newly admitted work, then apply
         // the next phase. If the second commit fails, reopen to retry safely.
-        self.checkpoint_paged()?;
+        let setup = start.elapsed();
+        let (pre_save, pre_page) = self.timed_checkpoint(&path)?;
+        let t = Instant::now();
         let scorer = self.scorer.take();
         let report = crate::dream::incremental::step(
             &mut self.store,
@@ -856,8 +926,12 @@ impl SelectiveMemory {
             force_deep,
         );
         self.scorer = scorer;
-        self.checkpoint_paged()?;
-        Ok(report)
+        let compute = t.elapsed();
+        let (post_save, post_page) = self.timed_checkpoint(&path)?;
+        Ok(SleepProfile {
+            step: report, setup, pre_save, pre_page, compute, post_save, post_page,
+            total: start.elapsed(),
+        })
     }
 
     pub fn sleep_in_progress(&self) -> bool {

@@ -102,7 +102,8 @@ pub use encode::{
     parse_segment_reply, segment_facts, split_event, EncodeDecision,
 };
 #[doc(inline)]
-pub use engine::SelectiveMemory;
+pub use engine::{SelectiveMemory, SleepProfile};
+pub use recall::retrieve::{CreativeAudit, CreativeRoute, RecallPass};
 pub use net::api;
 pub use recall::stance::{charged_mood, is_charged, isolated_stance, query_hits_episode};
 pub use recall::{
