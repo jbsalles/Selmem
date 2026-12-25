@@ -67,6 +67,12 @@ The host reports observed outcomes through [`record_action_result` or `POST /exp
 
 To diagnose a missing memory, compare the ranked candidates, the selected IDs and the final context. A model can receive the right evidence and still ignore it. [Walk through the checks](https://jbsalles.github.io/Selmem/#X3).
 
+For a read-only experiment, [creative recall](ARCHITECTURE.md#creative-recall-from-direct-seeds)
+can follow structural links from a directly recalled episode. Recursive
+recall continues from newly selected episodes. Spreading activation also
+combines signals from distinct parent observations. Callers opt into these
+policies independently of the usual conversation path.
+
 ### Services and persistence
 
 A fresh Rust instance uses a local `RuleNarrator` and a 96-dimensional `HashEmbedder` based on words and character sequences. The host can supply a [semantic interpreter, embedder, narrator and proposition scorer](https://jbsalles.github.io/Selmem/#S3) independently. The default `NullScorer` abstains, which limits verification of new paraphrases.
@@ -87,6 +93,11 @@ and can resume an interrupted night. Dirty families prioritize belief,
 scope, identity and schema consolidation; autonomous weather, rumination,
 axiom decay and periodic clean-family reviews continue without new input.
 The host still initiates nights.
+
+On the [Lifetime snapshot](docs/SCALING.md#measured-checkpoint-costs),
+batching reduced three deep nights from 236–254 seconds to 50–54 seconds.
+The idle light night took 31.0 seconds instead of 28.5. All four pairs
+matched on the measured state projection after reopening.
 
 [Scaling modes, recovery and benchmark commands](docs/SCALING.md) ·
 [Review of the four scaling commits](docs/SCALING_REVIEW_68fe795.md)
@@ -227,13 +238,16 @@ These pilots leave durable individuality, a creative advantage from reconstructi
 ### Van Gogh experiments
 
 Van Gogh's correspondence gives SelMem a chronological history for testing whether
-reconstructed memories can produce a recognizable creative practice. The full
+reconstructed memories can produce a recognizable creative practice. The default
 corpus preparation uses **903 letters** (1,157,464 reference tokens) and adds
 conversational distractors to reach 10% of the final token count.
+[Lifetime 001](experiments/vangogh-realistic/LIFETIME.md) used the separate
+available-noise recipe with all LoCoMo sessions (12.56% of body tokens).
 [Corpus and preparation](experiments/vangogh-realistic/README.md).
 
 | Pilot | Observed result |
 | --- | --- |
+| [Lifetime · Grok 4.3](experiments/vangogh-realistic/GROK-56.md) | One blind AI reviewer scored 42 proposals and 14 factual controls. Recursive recall led raw BM25 on all six creative briefs (4.08 vs 3.04 out of 5) and the no-memory control on four. Adaptive recall and no memory tied for highest originality. [See the seven conditions](https://jbsalles.github.io/Selmem/experiments.html#lifetime-grok). |
 | Memory transposition | Two histories shared 67 letters and the same fictional studio observations. Different co-recall pairings made one print placement suggest gradual revelation in one history and contrast in the other. Three of four Grok 4.3 retellings passed the automated check and survived 30 nights in storage. At day 30, the rule narrator returned the factual core on all four probes. The rejected retelling blocked collection of all 72 planned proposals. [Recall audit](experiments/VANGOGH_TRANSPOSITION_RESULTS.md). |
 | Attribution | In a two-response pilot, reconstructed memory turned a technique quoted from Delacroix into a first-person recollection. The survivor summary retained the attribution. Both replies chose the same main palette. In a separate replay, changing the credit changed the first action in 2/4 briefs. Zero changed pairs met the requirement for clear feasibility on both sides in one exploratory reading. [Memory and replay results](experiments/VANGOGH_RECONSTRUCTED_RESULTS.md). |
 | Brussels shipment | Across the 4,000- and 100,000-token memory budgets, seven of eight late contexts contained confirmation of receipt. Grok correctly updated the Wheatfield's custody in 0/8 late replies. [Results and cutoffs](experiments/vangogh-realistic/BRUSSELS-100K-V3.md#recorded-first-pass). |

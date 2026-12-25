@@ -182,6 +182,33 @@ running legacy night finishes in its original scheduling mode. Schema
 migration is additive. Finish a scheduled night before exporting to the
 flat-file backend.
 
+## Measured checkpoint costs
+
+The [Lifetime lab](../experiments/vangogh-realistic/RECALL-LAB.md) reopened
+a private copy of the same 8,966-trace database for each schedule and case.
+Each trial advanced the clock by 24 hours. Durations exclude intake, copying
+and signature checks. [Exact timings in microseconds](../experiments/evidence/lifetime-grok-56/nights.csv).
+
+| Case | Reference | Batched | Steps before → after | Reference / batched |
+| --- | ---: | ---: | ---: | ---: |
+| Idle, light | 28.48 s | 31.05 s | 18 → 18 | 0.92× |
+| Idle, forced deep | 235.90 s | 49.78 s | 4,097 → 62 | 4.74× |
+| One admission, deep | 253.85 s | 54.38 s | 4,099 → 62 | 4.67× |
+| Sixteen admissions, deep | 251.71 s | 54.33 s | 4,123 → 63 | 4.63× |
+
+In the last case, saving fell from 195.11 to 11.12 seconds, accounting for
+93% of the elapsed reduction. Grouping up to 256 ordered decay keys or 32
+complete families reduces checkpoint frequency. The scheduler skips rewrite
+queue preparation only when the narrator guarantees no change. Autonomous
+aging and reviews continue. Use `sleep_step_profiled` to separate computation,
+checkpoint and paging costs.
+
+All four pairs matched on admissions, night kind and the lab's logical
+signature after reopening. The signature omits full graph topology,
+sealed text, generated identifiers and scheduling metadata. One pair per
+case gives no variance estimate. The light night was slower. These timings
+do not estimate historical replay duration or latency with a remote narrator.
+
 ## Validation and known scaling limits
 
 ```bash

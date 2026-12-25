@@ -44,6 +44,19 @@ Limits: 128 representative groups, 64 identified observations per group, eight c
 
 **Reconstructive signal (v0.5+).** Only distinct observations matching a group's primary claim produce a saturated weight `support_weight` (log1p, capped at 0.75). Contradictory claims remain recorded separately and never increase this positive weight. When `OrganCut::support_signal` is true (default), this weight modestly boosts recall score (`× (1 + 0.22·w)`) and injects a short “Support strength” line into the narrative for the mouth. Groups and the labeled count metadata are never removed by the cut; this is a pure signal lesion. The schema prototype has an independent `OrganCut::schema_prototype` switch (default true; `no_schema_prototype()` disables it). Core and gist remain untouched.
 
+## Experimental creative readout
+
+The [structural policies](ARCHITECTURE.md#following-and-pooling-links)
+use up to six parents per wave and 24, 12 and 6 new items across three
+waves. Recursive depth weights are 1, 0.8 and 0.64. Propagation attenuates
+each later parent signal by 0.8 before pooling. These are implementation
+constants. The caller supplies the episode cap.
+
+The [Lifetime actor pilot](experiments/vangogh-realistic/GROK-56.md) used
+128 or 512 candidates per lane, an episode request of at least 12,500 and
+a separate 4,000-token delivery ceiling. These experiment settings leave
+the default structured context unchanged.
+
 ## Co-recall and runtime
 
 `associations_learn` and `associations_reconstruct` are independent boolean settings. Enabling either alone is not evidence of an associative effect. Provider model, keys, requested temperature/reasoning and HTTP timeout use `.selmem`. Experimental calls cap actual HTTP attempts including retries. Keys are not written into manifests.

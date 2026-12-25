@@ -1,0 +1,9 @@
+"scenario","schedule","night","admitted","steps","compute_us","save_us","page_us","total_us","intake_us","matched_state"
+"idle","reference","shallow",0,18,18443910,9497481,542157,28483677,0,true
+"idle","batched","shallow",0,18,21357375,9159426,530837,31047782,0,true
+"idle_deep","reference","deep",0,4097,46069033,182639941,7142703,235898960,0,true
+"idle_deep","batched","deep",0,62,38292626,10523065,966283,49782462,0,true
+"one","reference","deep",1,4099,50172876,196124119,7498587,253845382,3989532,true
+"one","batched","deep",1,62,42652968,10635480,1089417,54378326,4072128,true
+"batch","reference","deep",16,4123,48945620,195114981,7597754,251709642,40966249,true
+"batch","batched","deep",16,63,42247299,11123068,962165,54333016,40888367,true

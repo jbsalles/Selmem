@@ -15,6 +15,14 @@ Pass another output root as the only argument for an independent run.
 Do not commit the results or redistribute the corpus. See
 [the corpus notes](README.md) for attribution and licensing.
 
+## After the final night
+
+Keep the original `corpus/` and `replay/` directories together. Use the
+[offline recall lab](RECALL-LAB.md) for retrieval and sleep profiling.
+The [Grok 4.3 pilot](GROK-56.md) separately compares 56 answers against
+the completed history. Neither follow-up runs the intake loop again.
+The offline replay itself still produces no model answers.
+
 ## Population and clock
 
 The standard 10% mixture stops at 9,496 events. Use the existing

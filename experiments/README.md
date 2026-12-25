@@ -6,6 +6,7 @@ The Van Gogh preparation pipeline and the reconstructed-memory audit add histori
 
 | Experiment | Purpose | Entry point |
 | --- | --- | --- |
+| Lifetime creative recall | Seven conditions on a completed SQLite history, 42 creative proposals, 14 factual controls and a separate offline sleep profile | [Grok 4.3 results](vangogh-realistic/GROK-56.md), [offline lab](vangogh-realistic/RECALL-LAB.md), [night timings](../docs/SCALING.md#measured-checkpoint-costs) |
 | Normative memory, wide context | 192 valid Grok 4.3 responses; normative 46/48, native 41/48, all anchors 40/48, scoped registry 46/48; no general alignment claim | [Results](genesis/NORMATIVE_WIDE_RESULTS.md), [protocol](genesis/NORMATIVE_PILOT_V10.md), [compact answers](evidence/normative-wide-012/answers.jsonl) |
 | Qualification and learning | Check decision competence, then compare observation support OFF/ON | [GENESIS](genesis/README.md) |
 | Contextual self | Compare admission feedback, freezing and evolution; qualify bootstrap before 128 matched choices | [Self-model v3](genesis/SELF_MODEL_PILOT_V3.md), [recorded results](genesis/SELF_MODEL_RESULTS.md) |

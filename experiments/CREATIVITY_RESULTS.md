@@ -2,7 +2,22 @@
 
 **The project has early qualitative indications consistent with creative recombination and memory-conditioned variation. It has not demonstrated a useful creativity advantage attributable to SelMem.** Interesting outputs are a reason to test the hypothesis; they are not evidence that the same model could not produce equally good answers without memory.
 
-The later [Atelier and Van Gogh pilots](ATELIER_VAN_GOGH_RESULTS.md) found
+## Lifetime creative recall, December 2026
+
+[The 56-answer comparison](vangogh-realistic/GROK-56.md) used a completed
+903-night history. Recursive recall scored 4.08/5 on six creative briefs,
+above BM25 (3.04) and no memory (3.38). Its strongest ratings concerned
+specificity, feasibility and compliance. On originality, adaptive recall and
+no memory tied at 3.67 ahead of recursion at 3.50. Only one-hop associative
+recall avoided every hard constraint violation.
+
+This pilot measures one reviewer’s preferences across single generations.
+The two factual questions stay outside the creative average.
+[Per-question scores](evidence/lifetime-grok-56/ratings.csv).
+
+## Earlier results
+
+The earlier [Atelier and Van Gogh pilots](ATELIER_VAN_GOGH_RESULTS.md) found
 fewer strict Atelier 004 transfer successes with surviving cores than with
 raw reports. The Delacroix replay changed the first action on two briefs,
 with zero feasible changed pairs. The transposition run reached the 30-night

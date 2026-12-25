@@ -266,7 +266,7 @@ h1{font-size:clamp(38px,3.8vw,60px)}
 <section class="wrap hero" id="diagram" aria-labelledby="heading">
   <div class="opening">
     <h1 id="heading">The memory organ</h1>
-    <a class="ref" href="https://github.com/jbsalles/Selmem/commit/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6">v0.5.0 &nbsp;/&nbsp; d8be1f6 &nbsp;/&nbsp; 18 Dec 2026</a>
+    <a class="ref" href="https://github.com/jbsalles/Selmem/commit/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6">v0.5.0 &nbsp;/&nbsp; Base guide d8be1f6</a>
   </div>
   <div class="subhead"><p>Three independent operations share one memory store. Select a block to see how it works.</p>
     <p class="legend"><span>Processing</span><span>Conditional path</span></p>
@@ -325,7 +325,7 @@ h1{font-size:clamp(38px,3.8vw,60px)}
       <a href="#P3"><small>P3</small><strong>Feedback from action outcomes</strong><code>record_action_result() · POST /experience</code>Verified trials return to encoding. Comparable outcomes can change a preference during sleep.</a>
     </div>
   </div>
-  <div class="mapfoot"><span>Explore the details</span><a href="#B3b">Rewrite rules</a><a href="#C3b">Creative pairing</a><a href="#C4b">Reply selection</a><a href="#X1">Examples</a><a href="#contents">Full guide ↓</a></div>
+  <div class="mapfoot"><span>Explore the details</span><a href="#B3b">Rewrite rules</a><a href="#C3b">Creative recall</a><a href="#C4b">Reply selection</a><a href="#X1">Examples</a><a href="#contents">Full guide ↓</a></div>
 </section>
 <section class="guide" id="contents" aria-labelledby="directory">
   <h2 id="directory">Guide to the diagram</h2>
@@ -358,7 +358,7 @@ h1{font-size:clamp(38px,3.8vw,60px)}
       <a href="#C1"><b>C1</b> Identify intent and scope</a>
       <a href="#C2"><b>C2</b> Rank and select</a>
       <a href="#C3"><b>C3</b> Reconstruct or retrieve facts</a>
-      <a href="#C3b"><b>C3b</b> Creative transfer and pairing</a>
+      <a href="#C3b"><b>C3b</b> Creative pairing and propagation</a>
       <a href="#C4"><b>C4</b> Build context and respond</a>
       <a href="#C4b"><b>C4b</b> Choose among three replies</a>
     </div>
@@ -659,6 +659,8 @@ h1{font-size:clamp(38px,3.8vw,60px)}
     <p><code>sleep_step(units, force_deep)</code> resumes a stored phase and queue. A nonempty idle book can become eligible for deep sleep after seven simulated days. The host still calls the API; no timer runs in the background. Adaptive mode in the daemon does not automatically select resumable sleep.</p>
   </div>
   <aside class="note">
+    <h3>What batching changes</h3>
+    <p>One incremental step can group up to 256 ordered identity decay keys or 32 complete ladder families. A narrator that guarantees no change can skip the rewrite queue. <code>sleep_step_profiled</code> separates compute, saving and paging. <a href="experiments.html#lifetime-nights">Inspect all four measured pairs</a>.</p>
     <h3>How to read new_hours</h3>
     <p>This field counts new personal entries. One new trace can trigger deep sleep after a minute. Conversely, legacy sleep after a long idle period may be light. The resumable path also checks the seven-day deep interval.</p>
   </aside>
@@ -909,7 +911,7 @@ h1{font-size:clamp(38px,3.8vw,60px)}
 <article class="article" id="C3b" aria-labelledby="C3b-title">
   <header>
     <div class="overline"><b>C3b</b> Recall and response <a href="#diagram">↑ Diagram</a></div>
-    <h2 id="C3b-title">Creative transfer and pairing</h2>
+    <h2 id="C3b-title">Creative pairing and propagation</h2>
     <h3 class="question">How can two distant experiences come together?</h3>
     <p class="intro">SelMem can retrieve an action that produced a useful effect elsewhere. It can also seek a second observation different enough to change a proposal. Both processes occur before the final answer.</p>
     <ol class="flow" aria-label="Steps"><li>Primary source</li><li>Analogy or contrast</li><li>Complete pair</li></ol>
@@ -921,10 +923,19 @@ h1{font-size:clamp(38px,3.8vw,60px)}
     <p>In structured <code>Creative</code> mode, the primary source and priority comparisons keep their places. The second source must be a distinct, available observation. Exclusions include a shared archive, the same observation, or lexical overlap of at least 0.25 with the first source.</p>
     <h3>Compare and deliver</h3>
     <p>A compatible narrator can review up to four candidates. To select one, it must quote at least two consecutive words from each source and explain how the proposed action differs from what it would do without the second detail. Truncating either episode removes the pair marker from the context.</p>
+    <h3 id="creative-probe">Follow structural links in a read-only probe</h3>
+    <p>The Rust method <code>remember_creative_with</code> offers a separate way to explore the store. Start with directly recalled episodes. A shared stake, an emotional reversal or a link through a belief can lead to another available episode with no words in common. A learned association can also contribute when enabled.</p>
+    <ol class="flow" aria-label="Structural recall"><li>Up to six parents</li><li>Check each link and target</li><li>Rank eligible neighbors</li></ol>
+    <p><code>Associative</code> stops after one hop. <code>Recursive</code> uses newly selected episodes as parents for up to two more hops. Each wave can add at most 24, 12 and 6 episodes respectively. Previously selected observations cannot return through a cycle.</p>
+    <p><code>Propagation</code> also carries activation forward. Each later hop retains 80% of parent activation before applying the edge weight and target access. Signals from different parent observations can reinforce one another. Only the strongest contribution from each parent observation counts.</p>
+    <p>The caller packs the returned narratives. A selected item can still miss the token cutoff. The operation leaves the learned graph unchanged. <a href="experiments.html#lifetime-grok">Compare the seven Grok conditions</a>.</p>
   </div>
   <aside class="note">
     <h3>An example from a gallery</h3>
     <p>One experience describes a print that changes with viewing distance. Another describes floor markings that guide foot traffic. Together they suggest marking two viewing positions on the floor. Remove the second source to test whether that idea depends on it.</p>
+    <h3>When two paths converge</h3>
+    <p>Two independent observations lead to the same trace with contributions of 0.40 and 0.35. Pooling gives <code>1 − (1 − 0.40) × (1 − 0.35) = 0.61</code>. This can move the trace ahead of a single 0.55 link. The score ranks associations. It says nothing about whether an event is true.</p>
+    <p><a href="https://github.com/jbsalles/Selmem/blob/main/src/recall/retrieve/associative.rs">Structural selection</a> · <a href="https://github.com/jbsalles/Selmem/blob/main/ARCHITECTURE.md#following-and-pooling-links">Rules and audit fields</a></p>
   </aside>
   <div class="source">
     <h3>Source code and tests</h3>

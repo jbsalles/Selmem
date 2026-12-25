@@ -2,6 +2,18 @@
 
 These files include exact proposal exports, compact decision tables and descriptive summaries from the supplied local run archives. Creative lots include original blind proposals, condition labels, a recorded result, a reduced design and original-file hashes. Decision lots identify their own exported fields and provenance. No provider credentials, raw transport dumps, caches, journals or vaults are published here.
 
+## Lifetime 001 · December 2026
+
+The [Grok-56 report](../vangogh-realistic/GROK-56.md) links two numeric
+exports. The [ratings table](lifetime-grok-56/ratings.csv) contains one row per
+question and condition. Blank cells belong to the other rubric. The
+[night profile](lifetime-grok-56/nights.csv) contains four pairs with
+separate intake timings. This release omits prompts, answers, reviewer
+text, private identifiers and source memories. It supports recalculation
+of summary statistics, but a new blind review requires the original ballot.
+
+## Earlier lots
+
 | Lot | Proposals | Meaning |
 | --- | ---: | --- |
 | creative-preview-003 | 60 | Fresh encoding and sleep, five conditions, guarded task-blind readout |

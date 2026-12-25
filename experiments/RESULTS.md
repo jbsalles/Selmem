@@ -6,6 +6,19 @@ The [Atelier 004 and Van Gogh pilot results](ATELIER_VAN_GOGH_RESULTS.md)
 record memory delivery and design transfer, the Brussels shipment update,
 and the 30-night transposition readout.
 
+## Lifetime creative recall (December 2026)
+
+[Seven conditions on a shared history](vangogh-realistic/GROK-56.md)
+produced 56 Grok 4.3 answers. One AI reviewer rated answers blind to
+condition. Recursive recall led BM25 on all six creative briefs (4.08 vs
+3.04/5) and propagation on five (4.08 vs 3.29). Originality alone was
+highest for adaptive recall and no memory. The two factual controls are
+reported separately. [Ratings](evidence/lifetime-grok-56/ratings.csv).
+
+In the independent [offline timing comparison](../docs/SCALING.md#measured-checkpoint-costs),
+the three batched deep nights were 4.63–4.74 times as fast. The light night
+was slower. All four pairs matched on the state projection checked by the lab.
+
 ## Workshop transfer (November 2026)
 
 `atelier-transfer-002` completed **96/96 Grok 4.3 proposals**. It swaps the

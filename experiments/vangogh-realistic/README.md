@@ -1,5 +1,11 @@
 # Van Gogh with 10% realistic conversational distractors
 
+For the 903-night SQLite history, start with [Lifetime 001](LIFETIME.md).
+That run uses the available-noise mixture (12.56% of body tokens).
+With a completed snapshot, run the [offline recall and sleep lab](RECALL-LAB.md)
+or the [seven-condition Grok comparison](GROK-56.md). Both reuse the final
+state. Only the actor launcher sends notes to a provider.
+
 The Brussels pilots use the same letters to study [exhibition layout](BRUSSELS-100K.md),
 [retained source passages](BRUSSELS-100K-V2.md) and [shipment state at 4k and 100k](BRUSSELS-100K-V3.md).
 The [memory transposition pilot](MEMORY-TRANSPOSITION.md) uses shared letters

@@ -1,4 +1,10 @@
 //! Offline experiments on a completed, quiescent Lifetime snapshot.
+#[path = "recall_lab/actor.rs"]
+mod actor;
+#[allow(dead_code)]
+#[path = "../bm25.rs"]
+mod bm25;
+
 use selmem::CreativeMode::{self, Associative, Combined, Lexical};
 use selmem::{EntityProfile, RecallBias, RecallPass, RecallWrite, SelectiveMemory};
 use serde_json::{json, Value};
@@ -568,8 +574,8 @@ fn night(
 
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
-    if args.len() != 3 || !matches!(args[2].as_str(), "compare" | "profile" | "all") {
-        return Err("recall-lab REPLAY_DIR FRESH_OUT compare|profile|all".into());
+    if args.len() != 3 || !matches!(args[2].as_str(), "compare" | "profile" | "all" | "prepare") {
+        return Err("recall-lab REPLAY_DIR FRESH_OUT compare|profile|all|prepare".into());
     }
     let replay = Path::new(&args[0]);
     let out = Path::new(&args[1]);
@@ -598,15 +604,21 @@ fn main() -> Result<()> {
     let copy = out.join("working.sqlite");
     if args[2] != "profile" {
         snapshot(&source, &copy, &hash)?;
-        compare(&copy, replay, out, &summary)?;
+        if args[2] == "prepare" {
+            actor::prepare(&copy, replay, out, &summary)?;
+        } else {
+            compare(&copy, replay, out, &summary)?;
+        }
         check_closed(&copy)?;
         if sha(&copy)? != hash {
             return Err("readout changed the snapshot".into());
         }
         fs::remove_file(&copy)?;
-        fs::rename(out.join("recall.json"), metrics.join("recall.json"))?;
+        if args[2] != "prepare" {
+            fs::rename(out.join("recall.json"), metrics.join("recall.json"))?;
+        }
     }
-    if args[2] != "compare" {
+    if matches!(args[2].as_str(), "all" | "profile") {
         let mut reports = Vec::new();
         for (case, offered, force) in [
             ("idle", 0, false),

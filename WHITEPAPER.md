@@ -4,6 +4,32 @@ Selective reconstructive memory for LLM entities. v0.5
 
 ---
 
+## Recursive recall and spreading activation, December 2026
+
+The [Lifetime pilot](experiments/vangogh-realistic/GROK-56.md) compared seven
+ways to supply memory to Grok 4.3 from one completed history. Six creative
+briefs and two factual controls produced 56 answers. One AI reviewer rated
+the anonymous responses before seeing the condition key.
+
+The [recursive selector](ARCHITECTURE.md#creative-recall-from-direct-seeds)
+follows accessible structural neighbors for up to three hops. The propagation
+variant also carries activation between hops and pools converging signals.
+These operations affect which episodes reach the narrator. They leave the
+saved traces and learned links unchanged.
+
+Recursive recall averaged 4.08/5 across originality, specificity, feasibility
+and compliance. Raw BM25 averaged 3.04, no memory 3.38 and propagation 3.29.
+Recursive recall led BM25 on six of six briefs while supplying 1,469 versus
+3,977 memory tokens on average. Its net gain over no memory came entirely
+from two tasks. Adaptive recall and no memory tied for highest originality
+at 3.67, ahead of recursion at 3.50.
+
+The observations motivate a test of whether retaining distant associations
+helps produce workable ideas. A single life, different delivered lengths,
+one generation per cell and one reviewer leave causal attribution open.
+A stronger test would match exposure, separate ranking from depth, repeat
+generation and vary histories. The factual probes remain inconclusive.
+
 ## Van Gogh memory transposition, December 2026
 
 In two histories with the same observations, the association learner paired

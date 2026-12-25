@@ -131,7 +131,8 @@ pub(crate) fn recall_impl(
         debug_assert_eq!(write, RecallWrite::ReadOnly);
         debug_assert_eq!(bias, RecallBias::Transfer);
         let cap = profile.max_recall;
-        let mut ids = if mode == CreativeMode::Associative {
+        let recursive = matches!(mode, CreativeMode::Recursive | CreativeMode::Propagation);
+        let mut ids = if mode == CreativeMode::Associative || recursive {
             audit.direct = RecallPass::from_ranked(&ranked);
             let direct = select_transfer(&ranked, store, cap, false);
             audit.routes.extend(direct.iter().map(|id| CreativeRoute {
@@ -146,7 +147,7 @@ pub(crate) fn recall_impl(
             })
         };
         if mode != CreativeMode::Lexical {
-            super::associative::extend(store, profile, cut, &mut ids, audit);
+            super::associative::extend(store, profile, cut, &mut ids, audit, mode);
         }
         ids
     } else {

@@ -38,6 +38,8 @@ pub struct CreativeRoute {
 
 #[derive(Default, Debug)]
 pub struct CreativeAudit {
+    /// Propagation only. Accepted target ID -> (activation, distinct parent observations).
+    pub propagation: std::collections::BTreeMap<String, (f32, usize)>,
     pub direct: RecallPass,
     pub expansion: Option<RecallPass>,
     pub routes: Vec<CreativeRoute>,

@@ -64,6 +64,83 @@ This mechanism defaults off in ordinary stores. The GENESIS learning script expl
 
 Association learning and use during reconstruction are independent cuts. Co-recalled accepted traces strengthen links; associative cues are fallible context, not historical facts. See [CO_RECALL_ASSOCIATIONS.md](docs/CO_RECALL_ASSOCIATIONS.md). Enabling the feature does not prove it affected a particular recall.
 
+## Creative recall from direct seeds
+
+The host calls `SelectiveMemory::remember_creative_with(query, max_episodes, mode)`
+for a read-only probe. The ordinary structured creative path can pair two
+observations under its own delivery rules. This probe instead returns a list
+of reconstructed memories and a `CreativeAudit`. The caller decides how much
+of the list to send to a model.
+
+```mermaid
+flowchart TD
+    Q[Brief] --> T[Transfer ranking and eligibility]
+    T --> S[Directly selected episodes]
+    S --> L[Lexical expansion]
+    S --> H[Structural neighbors]
+    H --> G[Access and exclusion checks]
+    G --> O[One-hop ranking]
+    O --> D
+    G --> R[Recursive ranking]
+    G --> P[Pool activation by target]
+    R --> N[Select new episodes]
+    P --> N
+    N -->|New parents, up to three hops| H
+    S --> D[Ordered IDs and routes]
+    L --> D
+    N --> D
+    D --> M[Reconstruct and pack whole items]
+```
+
+| Rust mode | How the probe extends the direct list |
+| --- | --- |
+| `Lexical` | Extract detail cues from up to six direct cores and run one additional transfer search. This is the `remember_creative_adaptive` shortcut. |
+| `Associative` | Take one structural hop. A link can connect traces without shared words. |
+| `Combined` | Keep lexical additions, then use only direct seeds for one structural hop. |
+| `Recursive` | Follow newly accepted neighbors breadth first. Each candidate is ranked by its incoming link, current access and a depth multiplier. |
+| `Propagation` | Carry parent activation forward and combine distinct parent observations reaching a target in the same wave. |
+
+The [pipeline](src/recall/retrieve/pipeline.rs) first selects eligible
+transfer seeds. With no seed or no remaining slot, expansion stops.
+[Structural expansion](src/recall/retrieve/associative.rs) reads compact
+[index features](src/core/index.rs) such as who was affected, stakes,
+losses, absence and emotional reversal. It can also use learned edges when
+enabled, shared identity support and counterexamples to living beliefs.
+It never uses the sealed archive to find neighbors. A structural link
+suggests an analogy and cannot certify a factual claim.
+
+### Following and pooling links
+
+For each wave, take up to six parents. Discard latent, suppressed, retired,
+verbatim, normative and non-episode targets, empty cores and already selected
+observations. Talk traces also need access of at least 0.10. Apply the usual
+eligibility test to link strength times current access times the depth
+multiplier. At most two items per parent and reason survive, with unique
+observations and trimmed cores. The three waves can add 24, 12 and 6 items,
+subject to the caller's overall episode limit.
+
+Recursive ranking uses multipliers 1, 0.8 and 0.64. Propagation keeps the
+same edge gate. Direct parents start at one. Each contribution equals link
+strength times target access, scaled after the first hop by 0.8 times
+the parent's activation. Keep the strongest contribution per parent
+observation for each target, then pool within that wave.
+
+```text
+activation = 1 - product(1 - contribution)
+```
+
+For example, contributions of 0.40 and 0.35 from distinct observations
+yield 0.61, which can outrank a single 0.55 link. A second edge from the
+first observation cannot add another vote. The pooled score must still
+pass the eligibility test. The next wave uses newly accepted traces only.
+No activation persists between queries.
+
+`CreativeAudit.routes` records the strongest incoming route for pooled
+targets. `CreativeAudit.propagation` maps each accepted structural target
+to its activation and distinct parent count. The [actor packer](experiments/vangogh-realistic/src/bin/recall_lab/actor.rs)
+counts depths and convergence only for items that fit the prompt.
+[Measured results and limitations](experiments/vangogh-realistic/GROK-56.md).
+
 ## Experiments
 
 GENESIS has one executable and shared configuration, provider, transport and snapshot code. Positive controls fix a decision oracle; learning compares external faithful history, admitted observations, native/strict recall and empty context. LoCoMo uses its own dataset adapter. Runtime memory algorithms are shared, not copied into experiment-specific organs.
@@ -161,6 +238,13 @@ phase. An unfinished night cannot be overlapped by the legacy `sleep` or
 `sleep_deep` calls. On a checkpoint error reopen the database to resume
 from the last committed state. Do not change the profile, cut, embedder or
 narrator mid-cycle if reproducibility matters.
+
+The profiled entry point `sleep_step_profiled` separates phase work from
+saving and paging. The standard step shares that scheduler. It can group up
+to 256 ordered identity decay keys or 32 complete ladder families within
+one stage, subject to the work budget. A narrator that guarantees a no-op
+can skip building the rewrite queue. Active narrative rewriting still
+uses at most six traces per invocation. [Timings and recovery](docs/SCALING.md#measured-checkpoint-costs).
 
 ### Dirty structural families and independent temporal evolution
 

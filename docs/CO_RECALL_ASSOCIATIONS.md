@@ -2,8 +2,15 @@
 
 Co-recall is an optional, persisted graph in `MemoryStore`. Two independently
 observed traces actually recalled together can acquire a stronger association.
-The graph supplies contextual cues to later reconstruction; it does not enter
-retrieval scores, lower selection thresholds, or retrieve extra traces.
+Ordinary recall uses learned links as reconstruction cues and leaves
+retrieval scores and selection thresholds unchanged.
+
+The optional [creative probes](../ARCHITECTURE.md#creative-recall-from-direct-seeds)
+can additionally use a learned edge to nominate a neighbor when association
+reconstruction is enabled. Other structural links can exist without learned
+pairs. The neighbor must pass the access and selection gates. Propagation
+combines contributions for this query only. A read-only probe never
+reinforces the persistent graph.
 
 ## Activation and ablations
 
