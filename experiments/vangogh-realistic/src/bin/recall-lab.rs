@@ -6,6 +6,8 @@ mod actor;
 mod bm25;
 #[path = "recall_lab/depth.rs"]
 mod depth;
+#[path = "recall_lab/focus.rs"]
+mod focus;
 #[path = "recall_lab/sweep.rs"]
 mod sweep;
 
@@ -581,14 +583,14 @@ fn main() -> Result<()> {
     if args.len() != 3
         || !matches!(
             args[2].as_str(),
-            "compare" | "profile" | "all" | "prepare" | "sweep" | "depth"
+            "compare" | "profile" | "all" | "prepare" | "sweep" | "depth" | "focus"
         )
     {
         return Err(
-            "recall-lab REPLAY_DIR FRESH_OUT compare|profile|all|prepare|sweep|depth".into(),
+            "recall-lab REPLAY_DIR FRESH_OUT compare|profile|all|prepare|sweep|depth|focus".into(),
         );
     }
-    let sweeping = matches!(args[2].as_str(), "sweep" | "depth");
+    let sweeping = matches!(args[2].as_str(), "sweep" | "depth" | "focus");
     let replay = Path::new(&args[0]);
     let out = Path::new(&args[1]);
     let source = replay.join("memory.sqlite");
@@ -613,13 +615,15 @@ fn main() -> Result<()> {
             "protocol":"recall-lab-v2","mode":args[2],"source_sha256":hash,
             "binary_sha256":sha(&std::env::current_exe()?)?,
             "events":summary["events"],"traces":summary["stored_traces"],
-            "budgets": if sweeping { sweep::BUDGETS.as_slice() } else { CAPS.as_slice() },"actor_calls":0
+            "budgets": if args[2] == "focus" { focus::BUDGETS.as_slice() } else if sweeping { sweep::BUDGETS.as_slice() } else { CAPS.as_slice() },"actor_calls":0
         }),
     )?;
     let copy = out.join("working.sqlite");
     if args[2] != "profile" {
         snapshot(&source, &copy, &hash)?;
-        if args[2] == "depth" {
+        if args[2] == "focus" {
+            focus::run(&copy, out, &summary)?;
+        } else if args[2] == "depth" {
             depth::run(&copy, out, &summary)?;
         } else if sweeping {
             sweep::run(&copy, replay, out, &summary)?;

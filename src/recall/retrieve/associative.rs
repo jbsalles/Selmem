@@ -1,6 +1,7 @@
 //! Structural expansion from direct creative seeds, one hop by default.
 //! No transfer query, topic match or shared word is required on this hop.
 use super::{now_secs, CreativeAudit, CreativeRoute, MemoryStore, OrganCut, ScoredTrace};
+use super::context::focus::Frame;
 use crate::encode::scoring::access_value;
 use crate::{AxiomLayer, EntityProfile, MemoryTrace, SelfRole, TraceStatus};
 use std::collections::{BTreeMap, BTreeSet};
@@ -135,6 +136,7 @@ pub(super) fn extend(
     audit: &mut CreativeAudit,
     mode: CreativeMode,
     expanded: bool,
+    frame: Option<&Frame>,
 ) {
     let mut start = 0;
     let propagate = mode == CreativeMode::Propagation;
@@ -151,6 +153,7 @@ pub(super) fn extend(
             cut,
             ids,
             audit,
+            frame.filter(|f| f.policy.propagation),
             Wave {
                 start,
                 depth,
@@ -171,6 +174,7 @@ fn hop(
     cut: OrganCut,
     ids: &mut Vec<String>,
     audit: &mut CreativeAudit,
+    frame: Option<&Frame>,
     wave: Wave,
 ) {
     let Wave {
@@ -245,6 +249,9 @@ fn hop(
                     // carry the actual prior activation instead of a depth proxy.
                     score: if propagate {
                         signal * (weight * access).clamp(0.0, 1.0)
+                    } else if let Some(f) = frame {
+                        // Context changes ordering only after the native gate.
+                        score * f.link_gain(store, seed, t, reason)
                     } else {
                         score
                     },
@@ -259,6 +266,19 @@ fn hop(
         }
     }
     links.sort_by(order);
+    if frame.is_some_and(|f| f.policy.divergence) {
+        // Make room for a counterpoint before applying fan-out and source caps.
+        // Keep the strongest first four candidates and use stable tie breaking.
+        for slot in (4..links.len().min(width >> depth)).step_by(5) {
+            let stop = (slot + 48).min(links.len());
+            if let Some(offset) = links[slot..stop].iter().position(|l| {
+                matches!(l.route.reason, "belief_counterexample" | "stake_reversal" | "affective_reversal")
+                    && l.score >= links[slot].score * 0.5
+            }) {
+                links[slot..=slot+offset].rotate_right(1);
+            }
+        }
+    }
     if propagate {
         links = pool(links, |id| observation(&store.traces[id]).to_owned());
         links.sort_by(order);

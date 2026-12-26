@@ -799,7 +799,7 @@ impl SelectiveMemory {
         max_episodes: usize,
         mode: crate::CreativeMode,
     ) -> (Vec<RecalledMemory>, crate::CreativeAudit) {
-        self.creative_read(query, max_episodes, mode, false)
+        self.creative_read(query, max_episodes, mode, false, None)
     }
 
     /// Freeze an expanded creative readout. Render several budgets or policies
@@ -810,10 +810,29 @@ impl SelectiveMemory {
         max_episodes: usize,
         mode: crate::CreativeMode,
     ) -> crate::CreativePool {
-        let (items, audit) = self.creative_read(query, max_episodes, mode, true);
+        let (items, audit) = self.creative_read(query, max_episodes, mode, true, None);
         let pool = crate::CreativePool::build(&self.store, query, items, audit);
         self.evict_cold_reads();
         pool
+    }
+
+    /// Ephemeral, query-conditioned recursive recall. The frozen pool can
+    /// be rendered repeatedly without learning from a proposed analogy.
+    pub fn focused_creative_pool(
+        &mut self,
+        query: &str,
+        max_episodes: usize,
+        policy: crate::CreativeFocus,
+    ) -> crate::FocusedPool {
+        use crate::recall::retrieve::context::focus::Frame;
+        let frame = Frame::new(query, policy, self.cut.self_cues);
+        let (items, audit) = self.creative_read(
+            query, max_episodes, crate::CreativeMode::Recursive, true, Some(&frame),
+        );
+        let pool = crate::CreativePool::build(&self.store, query, items, audit);
+        let result = crate::FocusedPool::freeze(pool, &self.store, &frame);
+        self.evict_cold_reads();
+        result
     }
 
     fn creative_read(
@@ -822,6 +841,7 @@ impl SelectiveMemory {
         max_episodes: usize,
         mode: crate::CreativeMode,
         expanded: bool,
+        frame: Option<&crate::recall::retrieve::context::focus::Frame>,
     ) -> (Vec<RecalledMemory>, crate::CreativeAudit) {
         let _clock = self.enter_clock();
         let mut profile = self.profile.clone();
@@ -843,7 +863,7 @@ impl SelectiveMemory {
                 inline_interpretation: true,
                 ..RecallDelivery::default()
             },
-            Some((&mut audit, mode, expanded)),
+            Some((&mut audit, mode, expanded, frame)),
         );
         if !expanded {
             self.evict_cold_reads();

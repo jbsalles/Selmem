@@ -16,8 +16,11 @@ const ARMS: [&str; 7] = [
     "wide_propagation",
 ];
 const FIELDS: [&str; 4] = ["originality", "specificity", "feasibility", "compliance"];
+const DEPTH_ARMS: [&str; 3] = ["recursive_rich", "recursive_depth", "recursive_depth_soft"];
+const DEPTH_MANIFEST: &str = include_str!("../../creative-depth-grok/contexts.tsv");
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(Clone))]
 struct Job {
     id: String,
     arm: String,
@@ -29,11 +32,13 @@ struct Job {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(Clone))]
 struct Review {
     ratings: Vec<Rating>,
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(Clone))]
 struct Rating {
     id: String,
     originality: u8,
@@ -72,9 +77,12 @@ fn analyze(jobs: Vec<Job>, review: Review) -> Result<Value> {
     let briefs: Vec<_> = include_str!("../../creative-30/briefs.txt")
         .lines()
         .collect();
-    if briefs.len() != 30 || jobs.len() != 630 || review.ratings.len() != 630 {
-        return Err("expected 30 briefs, 630 jobs and 630 ratings".into());
+    let depth = jobs.len() == 270;
+    let arms: &[&str] = if depth { &DEPTH_ARMS } else { &ARMS };
+    if briefs.len() != 30 || jobs.len() != arms.len() * 90 || review.ratings.len() != jobs.len() {
+        return Err("expected a complete 270 or 630 job design and matching ratings".into());
     }
+    let manifest: BTreeSet<_> = DEPTH_MANIFEST.lines().collect();
     let mut scores = BTreeMap::new();
     for row in review.ratings {
         let values = [
@@ -95,19 +103,26 @@ fn analyze(jobs: Vec<Job>, review: Review) -> Result<Value> {
     let mut cells = BTreeSet::new();
     let mut contexts = BTreeMap::new();
     let mut totals = BTreeMap::<String, [i32; 30]>::new();
+    let mut originality = BTreeMap::<String, [i32; 30]>::new();
     let mut dimensions = BTreeMap::<String, [u32; 4]>::new();
     let mut failures = BTreeMap::<String, u32>::new();
     let mut tokens = BTreeMap::<String, usize>::new();
     for job in jobs {
         let arm = job.arm;
         let q = job.query;
-        if !ARMS.contains(&arm.as_str())
+        if !arms.contains(&arm.as_str())
             || !(1..=30).contains(&q)
             || !(1..=3).contains(&job.draw)
             || job.brief != briefs[q - 1]
             || !cells.insert((arm.clone(), q, job.draw))
         {
             return Err("invalid or duplicate job".into());
+        }
+        if depth {
+            let line = format!("{q}\t{arm}\t{}\t{}", job.tokens, job.context_sha256);
+            if !manifest.contains(line.as_str()) {
+                return Err("job does not match the frozen 16k context".into());
+            }
         }
         let context = (job.context_sha256, job.tokens);
         let prior = contexts
@@ -123,14 +138,23 @@ fn analyze(jobs: Vec<Job>, review: Review) -> Result<Value> {
         }
         *tokens.entry(arm.clone()).or_default() += job.tokens;
         *failures.entry(arm.clone()).or_default() += violation as u32;
+        // Use the same denominator as the four-axis total in paired().
+        originality.entry(arm.clone()).or_default()[q - 1] += 4 * i32::from(values[0]);
         totals.entry(arm).or_default()[q - 1] += values.iter().copied().map(i32::from).sum::<i32>();
     }
 
-    let mut result = json!({
-        "protocol":"lifetime-creative-30-v1", "briefs":30, "generations_per_cell":3,
-        "primary":"wide_recursive minus raw_bm25", "arms":{}, "recursive_minus":{}
-    });
-    for arm in ARMS {
+    let mut result = if depth {
+        json!({
+            "protocol":"lifetime-creative-depth-grok-v1","briefs":30,"generations_per_cell":3,
+            "primary":"recursive_depth minus recursive_rich","arms":{}, "contrasts":{}
+        })
+    } else {
+        json!({
+            "protocol":"lifetime-creative-30-v1", "briefs":30, "generations_per_cell":3,
+            "primary":"wide_recursive minus raw_bm25", "arms":{}, "recursive_minus":{}
+        })
+    };
+    for &arm in arms {
         let points = &totals[arm];
         let mut row = json!({
             "mean":points.iter().sum::<i32>() as f64 / 360.0,
@@ -142,8 +166,21 @@ fn analyze(jobs: Vec<Job>, review: Review) -> Result<Value> {
             row[name] = json!(f64::from(value) / 90.0);
         }
         result["arms"][arm] = row;
-        if arm != "wide_recursive" {
+        if !depth && arm != "wide_recursive" {
             result["recursive_minus"][arm] = paired(&totals["wide_recursive"], points);
+        }
+    }
+    if depth {
+        for (a, b) in [
+            ("recursive_depth", "recursive_rich"),
+            ("recursive_depth_soft", "recursive_depth"),
+            ("recursive_depth_soft", "recursive_rich"),
+        ] {
+            let label = format!("{a} minus {b}");
+            result["contrasts"][label.as_str()] = json!({
+                "quality":paired(&totals[a], &totals[b]),
+                "originality":paired(&originality[a], &originality[b])
+            });
         }
     }
     Ok(result)
@@ -177,6 +214,50 @@ mod tests {
         assert_eq!(result["ties"], 1);
         assert_eq!(result["two_sided_sign_p"], 0.5);
         assert_eq!(sign_test(0, 0), 1.0);
+    }
+
+    #[test]
+    fn depth_checks_the_exact_manifest_and_scores_both_contrasts() -> Result<()> {
+        let briefs: Vec<_> = include_str!("../../creative-64k/briefs.txt").lines().collect();
+        let mut jobs = Vec::new();
+        let mut ratings = Vec::new();
+        for line in DEPTH_MANIFEST.lines() {
+            let fields: Vec<_> = line.split('\t').collect();
+            let q: usize = fields[0].parse()?;
+            let arm = fields[1];
+            for draw in 1..=3 {
+                let id = format!("{arm}-{q}-{draw}");
+                jobs.push(Job {
+                    id: id.clone(),
+                    query: q,
+                    draw,
+                    arm: arm.to_owned(),
+                    brief: briefs[q - 1].to_owned(),
+                    tokens: fields[2].parse()?,
+                    context_sha256: fields[3].to_owned(),
+                });
+                ratings.push(Rating {
+                    id,
+                    originality: if arm == "recursive_rich" { 1 } else { 5 },
+                    specificity: 3,
+                    feasibility: 3,
+                    compliance: 3,
+                    hard_violation: false,
+                });
+            }
+        }
+        ratings.reverse();
+        let review = Review { ratings };
+        let report = analyze(jobs.clone(), review.clone())?;
+        let primary = &report["contrasts"]["recursive_depth minus recursive_rich"];
+        assert_eq!(primary["quality"]["wins"], 30);
+        assert_eq!(primary["quality"]["mean_difference"], 1.0);
+        assert_eq!(primary["originality"]["mean_difference"], 4.0);
+        let secondary = &report["contrasts"]["recursive_depth_soft minus recursive_depth"];
+        assert_eq!(secondary["quality"]["ties"], 30);
+        jobs[0].tokens += 1;
+        assert!(analyze(jobs, review).is_err());
+        Ok(())
     }
 
     #[test]

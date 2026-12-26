@@ -6,6 +6,7 @@ use crate::{MemoryStore, MemoryTrace, RecalledMemory};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub mod balanced;
+pub mod focus;
 
 /// All switches off gives the expanded narratives alone.
 #[derive(Clone, Copy, Debug, Default)]
@@ -260,6 +261,16 @@ impl CreativePool {
         budget: usize,
         count: impl Fn(&str) -> usize,
     ) -> CreativeContext {
+        self.render_with(policy, budget, count, |_, _| {})
+    }
+
+    fn render_with(
+        &self,
+        policy: CreativePolicy,
+        budget: usize,
+        count: impl Fn(&str) -> usize,
+        mut augment: impl FnMut(usize, &mut String),
+    ) -> CreativeContext {
         let mut out = CreativeContext {
             query_terms: self.query.len(),
             matched_terms: self.hits,
@@ -298,9 +309,10 @@ impl CreativePool {
                     continue;
                 }
             }
-            let Some(note) = e.note(i, policy, false) else {
+            let Some(mut note) = e.note(i, policy, false) else {
                 continue;
             };
+            augment(i, &mut note);
             used = used.saturating_add(count(&note));
             if !parts.is_empty() {
                 used = used.saturating_add(sep);

@@ -4,6 +4,8 @@ How many distant episodes actually fit at a fixed budget? Does softer
 inhibition preserve useful paths at the expense of repetition? Can a weak
 lexical match be supported by a relation requested in the brief?
 
+See [Creative Focus](../creative-focus/README.md) for the follow-up on task-conditioned selection and reconstruction at 16,000 tokens.
+
 ## Run
 
 Close the Lifetime writer. From the repository root, with the same cached

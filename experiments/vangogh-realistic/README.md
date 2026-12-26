@@ -1,5 +1,8 @@
 # Van Gogh with 10% realistic conversational distractors
 
+[Creative Depth with Grok](creative-depth-grok/README.md) reuses the 90 frozen
+16k recursive contexts for three randomized rounds of blind comparison.
+
 [Creative Depth](creative-depth/README.md) compares depth reservations,
 soft inhibition and mixed recall gates against the [Creative 64k](creative-64k/README.md)
 controls on a copy of the same snapshot. Both experiments run offline.

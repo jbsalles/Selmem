@@ -105,6 +105,9 @@ pub use encode::{
 pub use engine::{SelectiveMemory, SleepProfile};
 pub use net::api;
 pub use recall::retrieve::context::balanced::{CreativeDelivery, DepthPolicy};
+pub use recall::retrieve::context::focus::{
+    CreativeFocus, CreativeTransform, FocusedContext, FocusedPool,
+};
 pub use recall::retrieve::context::{CreativeContext, CreativePolicy, CreativePool};
 pub use recall::retrieve::{CreativeAudit, CreativeMode, CreativeRoute, RecallPass};
 pub use recall::stance::{charged_mood, is_charged, isolated_stance, query_hits_episode};
