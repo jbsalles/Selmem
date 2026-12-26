@@ -10,9 +10,9 @@ use std::time::Instant;
 use tiktoken_rs::{cl100k_base, CoreBPE};
 
 pub(super) const BUDGETS: [usize; 5] = [4000, 8000, 16000, 32000, 64000];
-const BRIEFS: &str = include_str!("../../../creative-64k/briefs.txt");
+pub(super) const BRIEFS: &str = include_str!("../../../creative-64k/briefs.txt");
 const DB: &str = "99209884d0628be932ab9907659e28b0fd7938cabad18d0b7e99240e655365be";
-const MODES: [(&str, CreativeMode); 3] = [
+pub(super) const MODES: [(&str, CreativeMode); 3] = [
     ("associative", CreativeMode::Associative),
     ("recursive", CreativeMode::Recursive),
     ("propagation", CreativeMode::Propagation),
@@ -59,7 +59,7 @@ fn policies() -> [(&'static str, CreativePolicy); 6] {
     ]
 }
 
-fn digest(text: &str) -> String {
+pub(super) fn digest(text: &str) -> String {
     format!("{:x}", Sha256::digest(text.as_bytes()))
 }
 

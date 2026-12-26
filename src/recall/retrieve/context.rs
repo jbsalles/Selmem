@@ -5,6 +5,8 @@ use crate::encode::scoring::{token_set, token_similarity};
 use crate::{MemoryStore, MemoryTrace, RecalledMemory};
 use std::collections::{BTreeMap, BTreeSet};
 
+pub mod balanced;
+
 /// All switches off gives the expanded narratives alone.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct CreativePolicy {
@@ -169,6 +171,40 @@ fn detail(t: &MemoryTrace, m: &RecalledMemory) -> String {
     parts.join("\n")
 }
 
+impl Episode {
+    fn note(&self, i: usize, policy: CreativePolicy, detached: bool) -> Option<String> {
+        let abstracted = policy.abstract_links && self.parent.is_some();
+        let mut note = if abstracted {
+            self.analogy.clone()
+        } else {
+            self.plain.clone()
+        };
+        if note.trim().is_empty() {
+            return None;
+        }
+        if policy.enrich {
+            if !abstracted && !self.detail.is_empty() {
+                note.push('\n');
+                note.push_str(&self.detail);
+            }
+            if let Some(p) = self.parent {
+                if !abstracted {
+                    note.push('\n');
+                    note.push_str(&self.analogy);
+                }
+                note = if detached {
+                    format!("[{} indirect] {note}", i + 1)
+                } else {
+                    format!("[{} linked to {}] {note}", i + 1, p + 1)
+                };
+            } else {
+                note = format!("[{}] {note}", i + 1);
+            }
+        }
+        Some(note)
+    }
+}
+
 impl CreativePool {
     pub(crate) fn build(
         store: &MemoryStore,
@@ -262,29 +298,9 @@ impl CreativePool {
                     continue;
                 }
             }
-            let mut note = if abstracted {
-                e.analogy.clone()
-            } else {
-                e.plain.clone()
-            };
-            if note.trim().is_empty() {
+            let Some(note) = e.note(i, policy, false) else {
                 continue;
-            }
-            if policy.enrich {
-                if !abstracted && !e.detail.is_empty() {
-                    note.push('\n');
-                    note.push_str(&e.detail);
-                }
-                if let Some(p) = e.parent {
-                    if !abstracted {
-                        note.push('\n');
-                        note.push_str(&e.analogy);
-                    }
-                    note = format!("[{} linked to {}] {note}", i + 1, p + 1);
-                } else {
-                    note = format!("[{}] {note}", i + 1);
-                }
-            }
+            };
             used = used.saturating_add(count(&note));
             if !parts.is_empty() {
                 used = used.saturating_add(sep);

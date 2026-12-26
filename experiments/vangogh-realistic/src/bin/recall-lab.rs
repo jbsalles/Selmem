@@ -4,6 +4,8 @@ mod actor;
 #[allow(dead_code)]
 #[path = "../bm25.rs"]
 mod bm25;
+#[path = "recall_lab/depth.rs"]
+mod depth;
 #[path = "recall_lab/sweep.rs"]
 mod sweep;
 
@@ -579,12 +581,14 @@ fn main() -> Result<()> {
     if args.len() != 3
         || !matches!(
             args[2].as_str(),
-            "compare" | "profile" | "all" | "prepare" | "sweep"
+            "compare" | "profile" | "all" | "prepare" | "sweep" | "depth"
         )
     {
-        return Err("recall-lab REPLAY_DIR FRESH_OUT compare|profile|all|prepare|sweep".into());
+        return Err(
+            "recall-lab REPLAY_DIR FRESH_OUT compare|profile|all|prepare|sweep|depth".into(),
+        );
     }
-    let sweeping = args[2] == "sweep";
+    let sweeping = matches!(args[2].as_str(), "sweep" | "depth");
     let replay = Path::new(&args[0]);
     let out = Path::new(&args[1]);
     let source = replay.join("memory.sqlite");
@@ -615,7 +619,9 @@ fn main() -> Result<()> {
     let copy = out.join("working.sqlite");
     if args[2] != "profile" {
         snapshot(&source, &copy, &hash)?;
-        if sweeping {
+        if args[2] == "depth" {
+            depth::run(&copy, out, &summary)?;
+        } else if sweeping {
             sweep::run(&copy, replay, out, &summary)?;
         } else if args[2] == "prepare" {
             actor::prepare(&copy, replay, out, &summary)?;

@@ -1,5 +1,9 @@
 # Van Gogh with 10% realistic conversational distractors
 
+[Creative Depth](creative-depth/README.md) compares depth reservations,
+soft inhibition and mixed recall gates against the [Creative 64k](creative-64k/README.md)
+controls on a copy of the same snapshot. Both experiments run offline.
+
 [Creative 30](creative-30/README.md) extends Grok-56 with 30 new creative
 briefs. It freezes 210 contexts from the original Lifetime snapshot and
 requests three independent completions per context in separate rounds.
