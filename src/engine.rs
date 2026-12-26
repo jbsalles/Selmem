@@ -799,6 +799,30 @@ impl SelectiveMemory {
         max_episodes: usize,
         mode: crate::CreativeMode,
     ) -> (Vec<RecalledMemory>, crate::CreativeAudit) {
+        self.creative_read(query, max_episodes, mode, false)
+    }
+
+    /// Freeze an expanded creative readout. Render several budgets or policies
+    /// from this same pool without learning associations or querying again.
+    pub fn creative_pool(
+        &mut self,
+        query: &str,
+        max_episodes: usize,
+        mode: crate::CreativeMode,
+    ) -> crate::CreativePool {
+        let (items, audit) = self.creative_read(query, max_episodes, mode, true);
+        let pool = crate::CreativePool::build(&self.store, query, items, audit);
+        self.evict_cold_reads();
+        pool
+    }
+
+    fn creative_read(
+        &mut self,
+        query: &str,
+        max_episodes: usize,
+        mode: crate::CreativeMode,
+        expanded: bool,
+    ) -> (Vec<RecalledMemory>, crate::CreativeAudit) {
         let _clock = self.enter_clock();
         let mut profile = self.profile.clone();
         profile.max_recall = max_episodes;
@@ -819,9 +843,11 @@ impl SelectiveMemory {
                 inline_interpretation: true,
                 ..RecallDelivery::default()
             },
-            Some((&mut audit, mode)),
+            Some((&mut audit, mode, expanded)),
         );
-        self.evict_cold_reads();
+        if !expanded {
+            self.evict_cold_reads();
+        }
         (outcome.memories, audit)
     }
 

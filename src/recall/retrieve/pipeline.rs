@@ -114,7 +114,7 @@ pub(crate) fn recall_impl(
     marked: &[String],
     scorer: &dyn crate::recall::PropositionScorer,
     delivery: RecallDelivery<'_>,
-    adaptive: Option<(&mut CreativeAudit, CreativeMode)>,
+    adaptive: Option<(&mut CreativeAudit, CreativeMode, bool)>,
 ) -> RecallOutcome {
     let evidence_only = delivery.intent.is_some_and(RecallIntent::evidence_only);
     let bias = if delivery.intent == Some(RecallIntent::Creative) {
@@ -127,7 +127,7 @@ pub(crate) fn recall_impl(
     let mut ranked = rank_candidates(
         store, profile, embedder, main_query, mood, cut, bias, delivery,
     );
-    let mut chosen_ids = if let Some((audit, mode)) = adaptive {
+    let mut chosen_ids = if let Some((audit, mode, expanded)) = adaptive {
         debug_assert_eq!(write, RecallWrite::ReadOnly);
         debug_assert_eq!(bias, RecallBias::Transfer);
         let cap = profile.max_recall;
@@ -147,7 +147,7 @@ pub(crate) fn recall_impl(
             })
         };
         if mode != CreativeMode::Lexical {
-            super::associative::extend(store, profile, cut, &mut ids, audit, mode);
+            super::associative::extend(store, profile, cut, &mut ids, audit, mode, expanded);
         }
         ids
     } else {

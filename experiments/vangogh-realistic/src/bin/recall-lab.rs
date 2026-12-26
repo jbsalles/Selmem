@@ -4,6 +4,8 @@ mod actor;
 #[allow(dead_code)]
 #[path = "../bm25.rs"]
 mod bm25;
+#[path = "recall_lab/sweep.rs"]
+mod sweep;
 
 use selmem::CreativeMode::{self, Associative, Combined, Lexical};
 use selmem::{EntityProfile, RecallBias, RecallPass, RecallWrite, SelectiveMemory};
@@ -574,9 +576,15 @@ fn night(
 
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
-    if args.len() != 3 || !matches!(args[2].as_str(), "compare" | "profile" | "all" | "prepare") {
-        return Err("recall-lab REPLAY_DIR FRESH_OUT compare|profile|all|prepare".into());
+    if args.len() != 3
+        || !matches!(
+            args[2].as_str(),
+            "compare" | "profile" | "all" | "prepare" | "sweep"
+        )
+    {
+        return Err("recall-lab REPLAY_DIR FRESH_OUT compare|profile|all|prepare|sweep".into());
     }
+    let sweeping = args[2] == "sweep";
     let replay = Path::new(&args[0]);
     let out = Path::new(&args[1]);
     let source = replay.join("memory.sqlite");
@@ -589,6 +597,9 @@ fn main() -> Result<()> {
     }
     check_closed(&source)?;
     let hash = sha(&source)?;
+    if sweeping {
+        sweep::validate(&hash, &summary)?;
+    }
     fs::create_dir(out)?;
     let metrics = out.join("metrics");
     fs::create_dir(&metrics)?;
@@ -598,13 +609,15 @@ fn main() -> Result<()> {
             "protocol":"recall-lab-v2","mode":args[2],"source_sha256":hash,
             "binary_sha256":sha(&std::env::current_exe()?)?,
             "events":summary["events"],"traces":summary["stored_traces"],
-            "budgets":CAPS,"actor_calls":0
+            "budgets": if sweeping { sweep::BUDGETS.as_slice() } else { CAPS.as_slice() },"actor_calls":0
         }),
     )?;
     let copy = out.join("working.sqlite");
     if args[2] != "profile" {
         snapshot(&source, &copy, &hash)?;
-        if args[2] == "prepare" {
+        if sweeping {
+            sweep::run(&copy, replay, out, &summary)?;
+        } else if args[2] == "prepare" {
             actor::prepare(&copy, replay, out, &summary)?;
         } else {
             compare(&copy, replay, out, &summary)?;
@@ -614,7 +627,7 @@ fn main() -> Result<()> {
             return Err("readout changed the snapshot".into());
         }
         fs::remove_file(&copy)?;
-        if args[2] != "prepare" {
+        if !sweeping && args[2] != "prepare" {
             fs::rename(out.join("recall.json"), metrics.join("recall.json"))?;
         }
     }

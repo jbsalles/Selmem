@@ -357,7 +357,11 @@ impl TraceIndex {
         out
     }
 
-    pub(crate) fn analogues(&self, seed: &MemoryTrace) -> Vec<(String, &'static str, f32)> {
+    pub(crate) fn analogues(
+        &self,
+        seed: &MemoryTrace,
+        limit: usize,
+    ) -> Vec<(String, &'static str, f32)> {
         let mut hits = Vec::new();
         for (id, entry) in &self.entries {
             if id == &seed.id {
@@ -369,7 +373,7 @@ impl TraceIndex {
         }
         hits.sort_by(|a, b| b.2.total_cmp(&a.2).then(b.3.cmp(&a.3)).then(a.0.cmp(b.0)));
         hits.into_iter()
-            .take(32)
+            .take(limit)
             .map(|(id, reason, weight, _)| (id.clone(), reason, weight))
             .collect()
     }

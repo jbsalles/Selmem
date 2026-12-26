@@ -1,5 +1,9 @@
 # Van Gogh with 10% realistic conversational distractors
 
+[Creative 30](creative-30/README.md) extends Grok-56 with 30 new creative
+briefs. It freezes 210 contexts from the original Lifetime snapshot and
+requests three independent completions per context in separate rounds.
+
 For the 903-night SQLite history, start with [Lifetime 001](LIFETIME.md).
 That run uses the available-noise mixture (12.56% of body tokens).
 With a completed snapshot, run the [offline recall and sleep lab](RECALL-LAB.md)

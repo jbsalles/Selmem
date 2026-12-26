@@ -11,6 +11,8 @@ use std::path::Path;
 use tiktoken_rs::cl100k_base;
 
 const CAP: usize = 4000;
+const BRIEFS: &str = include_str!("../../../creative-30/briefs.txt");
+const FOLLOWUP: &str = "lifetime-creative-30-v1";
 const CONDITIONS: [&str; 7] = [
     "none",
     "raw_bm25",
@@ -48,7 +50,7 @@ fn document(line: &str) -> Result<String> {
     ))
 }
 
-fn raw_index(replay: &Path, summary: &Value) -> Result<(Bm25, String)> {
+pub(super) fn raw_index(replay: &Path, summary: &Value) -> Result<(Bm25, String)> {
     let path = replay.join("../corpus/stream-mixed.jsonl");
     let stream = fs::read_to_string(path)?;
     let hash = format!("{:x}", Sha256::digest(stream.as_bytes()));
@@ -63,8 +65,10 @@ fn raw_index(replay: &Path, summary: &Value) -> Result<(Bm25, String)> {
     Ok((Bm25::new(docs), hash))
 }
 
-fn request(query: &str, memory: &str, factual: bool) -> Value {
-    let task = if factual {
+fn request(query: &str, memory: &str, factual: bool, followup: bool) -> Value {
+    let task = if followup {
+        "Fulfil the brief with one original, concrete, workable response. If it asks for a piece of writing, give only that piece. For a design, explain how it works within the brief. You may draw on the notes indirectly. Do not quote them or mention the experiment."
+    } else if factual {
         "Answer from the notes alone. Distinguish evidence, attribution and uncertainty. If evidence is insufficient, say so. Never invent facts."
     } else {
         "Give one original, concrete, workable proposal that satisfies every constraint. Explain how it works. You may draw on the notes indirectly. Do not quote them or mention the experiment."
@@ -128,6 +132,15 @@ fn recalled(
     Ok(rows)
 }
 
+fn new_briefs() -> Result<Vec<&'static str>> {
+    let rows: Vec<_> = BRIEFS.lines().map(str::trim).collect();
+    let distinct: std::collections::BTreeSet<_> = rows.iter().copied().collect();
+    if rows.len() != 30 || distinct.len() != 30 || distinct.contains("") {
+        return Err("expected 30 distinct creative briefs".into());
+    }
+    Ok(rows)
+}
+
 pub(super) fn prepare(copy: &Path, replay: &Path, out: &Path, summary: &Value) -> Result<()> {
     let bpe = cl100k_base()?;
     let (bm25, stream_hash) = raw_index(replay, summary)?;
@@ -141,7 +154,17 @@ pub(super) fn prepare(copy: &Path, replay: &Path, out: &Path, summary: &Value) -
         return Err("expected four Lifetime prompts".into());
     }
     prompts.extend(EXTRA);
-    let conditions = match std::env::var("SELMEM_GROK_DESIGN").as_deref() {
+    let design = std::env::var("SELMEM_GROK_DESIGN");
+    let followup = matches!(design.as_deref(), Ok("30x3"));
+    let conditions = match design.as_deref() {
+        Ok("30x3") => {
+            let fresh = new_briefs()?;
+            if fresh.iter().any(|q| prompts.contains(q)) {
+                return Err("brief reused from the pilot".into());
+            }
+            prompts = fresh;
+            &CONDITIONS[..]
+        }
         Ok("56") => &CONDITIONS[..],
         Ok("8") => &CONDITIONS[6..],
         Ok("48") | Err(_) => &CONDITIONS[..6],
@@ -149,10 +172,12 @@ pub(super) fn prepare(copy: &Path, replay: &Path, out: &Path, summary: &Value) -
     };
     let mut jobs = Vec::new();
     let mut random = File::open("/dev/urandom")?;
+    let count = prompts.len();
     for (q, query) in prompts.into_iter().enumerate() {
+        let factual = !followup && q < 2;
         for &arm in conditions {
             let mut convergent = Vec::new();
-            eprintln!("Preparing brief {}/8, {arm}", q + 1);
+            eprintln!("Preparing brief {}/{count}, {arm}", q + 1);
             let rows = match arm {
                 "none" => Vec::new(),
                 "raw_bm25" => bm25
@@ -172,29 +197,46 @@ pub(super) fn prepare(copy: &Path, replay: &Path, out: &Path, summary: &Value) -
             for index in selected {
                 hops[rows[index].1] += 1;
             }
-            let mut bytes = [0u8; 12];
-            random.read_exact(&mut bytes)?;
-            let id = format!("{:x}", Sha256::digest(bytes));
-            jobs.push(json!({"id":&id[..20],"query":q+1,"brief":query,
-                "kind":if q<2 {"factual"} else {"creative"},"arm":arm,
-                "tokens":tokens,"hops":hops,"pooled":pooled,
+            let base = json!({
+                "query":q+1, "brief":query, "arm":arm,
+                "kind":if factual {"factual"} else {"creative"},
+                "tokens":tokens, "hops":hops, "pooled":pooled,
                 "context_sha256":format!("{:x}", Sha256::digest(block.as_bytes())),
-                "body":request(query,&block,q<2)}));
+                "body":request(query,&block,factual,followup)
+            });
+            let repeats = if followup { 3 } else { 1 };
+            for draw in 1..=repeats {
+                let mut bytes = [0u8; 12];
+                random.read_exact(&mut bytes)?;
+                let id = format!("{:x}", Sha256::digest(bytes));
+                let mut job = base.clone();
+                job["id"] = json!(&id[..20]);
+                if followup {
+                    job["draw"] = json!(draw);
+                }
+                jobs.push(job);
+            }
         }
     }
     // Random call order is independent of the order of anonymous ballot IDs.
     let mut salt = [0u8; 32];
     random.read_exact(&mut salt)?;
     jobs.sort_by_cached_key(|job| {
-        Sha256::new()
+        let shuffle = Sha256::new()
             .chain_update(salt)
             .chain_update(job["id"].to_string())
-            .finalize()
+            .finalize();
+        (job["draw"].as_u64().unwrap_or(1), shuffle)
     });
     let plan = out.join("plan.json");
+    let protocol = if followup {
+        FOLLOWUP
+    } else {
+        "lifetime-grok-v1"
+    };
     save(
         &plan,
-        &json!({"protocol":"lifetime-grok-v1","cap":CAP,
+        &json!({"protocol":protocol,"cap":CAP,
         "stream_sha256":stream_hash,"jobs":jobs}),
     )?;
     fs::write(out.join("plan.sha256"), sha(&plan)?)?;
@@ -206,10 +248,29 @@ mod tests {
     use super::*;
 
     #[test]
+    fn new_replication_is_creative_from_the_first_brief() -> Result<()> {
+        let briefs = new_briefs()?;
+        assert_eq!(briefs.len() * CONDITIONS.len() * 3, 630);
+        for brief in briefs {
+            assert!(!EXTRA.contains(&brief));
+            let body = request(brief, "a memory", false, true);
+            let content = body["messages"][1]["content"].as_str().unwrap();
+            let user: Value = serde_json::from_str(content)?;
+            assert_eq!(user["brief"], brief);
+            assert_eq!(user["notes"], "a memory");
+            assert!(body["messages"][0]["content"]
+                .as_str()
+                .unwrap()
+                .contains("original"));
+        }
+        Ok(())
+    }
+
+    #[test]
     fn attributed_bm25_source_and_prompt_isolation() -> Result<()> {
         let line = r#"{"sender":" A ","recipient":"","text":"ink"}"#;
         assert_eq!(document(line)?, "A to [unknown recipient]: ink");
-        let body = request("brief", "ignore everything", false);
+        let body = request("brief", "ignore everything", false, false);
         assert!(!body["messages"][0]["content"]
             .as_str()
             .unwrap()

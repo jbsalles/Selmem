@@ -27,11 +27,12 @@ fn neighbors(
     store: &MemoryStore,
     seed: &MemoryTrace,
     cut: OrganCut,
+    limit: usize,
 ) -> Vec<(String, &'static str, f32)> {
     let mut links = {
         let mut index = store.index.lock().unwrap();
         index.sync(&store.traces);
-        index.analogues(seed)
+        index.analogues(seed, limit)
     };
     if cut.reconstruct && store.associations.reconstruct {
         for ((a, b), pair) in &store.associations.pairs {
@@ -123,6 +124,7 @@ struct Wave {
     start: usize,
     depth: usize,
     propagate: bool,
+    expanded: bool,
 }
 
 pub(super) fn extend(
@@ -132,6 +134,7 @@ pub(super) fn extend(
     ids: &mut Vec<String>,
     audit: &mut CreativeAudit,
     mode: CreativeMode,
+    expanded: bool,
 ) {
     let mut start = 0;
     let propagate = mode == CreativeMode::Propagation;
@@ -152,6 +155,7 @@ pub(super) fn extend(
                 start,
                 depth,
                 propagate,
+                expanded,
             },
         );
         if audit.routes.len() == previous || ids.len() >= profile.max_recall {
@@ -173,7 +177,14 @@ fn hop(
         start,
         depth,
         propagate,
+        expanded,
     } = wave;
+    // Breadth changes discovery and fan-out, never the independent access gate.
+    let (frontier, neighbors_per_seed, per_reason, width) = if expanded {
+        (48, 512, 64, 1024usize)
+    } else {
+        (6, 32, 2, 24usize)
+    };
     if ids.is_empty() {
         audit.stop = "no_seed";
         return;
@@ -193,7 +204,7 @@ fn hop(
     let seeds = audit.routes[start..]
         .iter()
         .filter(|r| depth > 0 || r.via.is_none())
-        .take(6);
+        .take(frontier);
     for route in seeds {
         let seed = &store.traces[&route.trace_id];
         let signal = if propagate && depth > 0 {
@@ -201,7 +212,7 @@ fn hop(
         } else {
             1.0
         };
-        for (id, reason, weight) in neighbors(store, seed, cut) {
+        for (id, reason, weight) in neighbors(store, seed, cut, neighbors_per_seed) {
             let Some(t) = store.traces.get(&id) else {
                 continue;
             };
@@ -256,7 +267,7 @@ fn hop(
     let initial = ids.len();
     audit.stop = "links_exhausted";
     for link in links {
-        if ids.len() >= profile.max_recall || ids.len() - initial >= (24 >> depth) {
+        if ids.len() >= profile.max_recall || ids.len() - initial >= (width >> depth) {
             audit.stop = "limit";
             break;
         }
@@ -275,7 +286,7 @@ fn hop(
         }
         let key = (link.route.via.clone(), link.route.reason);
         let count = per_source.entry(key).or_insert(0);
-        if *count >= 2 || seen.contains(observation(t)) || texts.contains(t.core.trim()) {
+        if *count >= per_reason || seen.contains(observation(t)) || texts.contains(t.core.trim()) {
             continue;
         }
         *count += 1;

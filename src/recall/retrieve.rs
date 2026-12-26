@@ -140,6 +140,7 @@ mod adaptive;
 pub use adaptive::{CreativeAudit, CreativeRoute, RecallPass};
 mod associative;
 pub use associative::CreativeMode;
+pub mod context;
 mod pipeline;
 mod ranking;
 mod selection;

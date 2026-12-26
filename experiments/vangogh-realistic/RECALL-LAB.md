@@ -1,5 +1,9 @@
 # Lifetime recall and incremental sleep lab v2
 
+For the [Creative 64k offline sweep](creative-64k/README.md), use
+`bash experiments/vangogh-realistic/run-creative-64k.sh`. This separate mode
+compares 23 conditions on the same 30 briefs without replay or generation.
+
 The [Grok-56 actor comparison](GROK-56.md) is a separate, optional stage
 with seven conditions. It adds recursive recall and spreading activation
 to the one-hop comparison, uses the original input stream for raw BM25
