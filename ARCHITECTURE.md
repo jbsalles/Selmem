@@ -141,6 +141,10 @@ to its activation and distinct parent count. The [actor packer](experiments/vang
 counts depths and convergence only for items that fit the prompt.
 [Measured results and limitations](experiments/vangogh-realistic/GROK-56.md).
 
+### Creative dynamics
+
+[Creative dynamics](docs/CREATIVE_DYNAMICS.md) adds an opt-in planner after Creative Focus. Admitted episodes update personal cue counts. Deep nights can cache bounded hypotheses separately from traces and co-recall edges. At query time the planner checks both delivered sources and fits suggestions and an optional intent into the existing budget. Only explicit admitted outcomes can update operation preferences.
+
 ## Experiments
 
 GENESIS has one executable and shared configuration, provider, transport and snapshot code. Positive controls fix a decision oracle; learning compares external faithful history, admitted observations, native/strict recall and empty context. LoCoMo uses its own dataset adapter. Runtime memory algorithms are shared, not copied into experiment-specific organs.

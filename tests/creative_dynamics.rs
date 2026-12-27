@@ -1,0 +1,251 @@
+use selmem::{
+    ActionChoice, ActionEffect, CreativeDynamics, CreativeIntent, CreativeRequest, EncodeInput,
+    EntityProfile, SelectiveMemory,
+};
+
+const QUERY: &str =
+    "Paint the copper lantern with missing light and the orchard rhythm as a promise.";
+fn profile() -> EntityProfile {
+    let mut p = EntityProfile::new("Studio");
+    p.encode_threshold = 0.;
+    p
+}
+fn populate(m: &mut SelectiveMemory) {
+    seed(m, 4)
+}
+fn seed(m: &mut SelectiveMemory, n: usize) {
+    for (id, event) in [
+        (
+            "harbour",
+            "I promised to paint a copper lantern with a missing light.",
+        ),
+        (
+            "orchard",
+            "I promised to repeat the rhythm of the winter orchard.",
+        ),
+        (
+            "quarry",
+            "I promised to exchange a single granite block for salt.",
+        ),
+        (
+            "stage",
+            "I promised to reverse the shadow on the theatre wall.",
+        ),
+    ]
+    .into_iter()
+    .take(n)
+    {
+        let mut i = EncodeInput::observed(event, id);
+        i.source = "journal";
+        i.schema = Some(id.into());
+        i.permanence = 1.;
+        i.self_relevance = 0.95;
+        let d = m.live_with(i);
+        assert!(d.kept, "{}", d.reason);
+    }
+}
+fn request() -> CreativeRequest {
+    CreativeRequest {
+        select_intent: true,
+        ..Default::default()
+    }
+}
+fn trial(
+    m: &mut SelectiveMemory,
+    intent: &CreativeIntent,
+    id: &str,
+    accepted: bool,
+) -> Result<bool, String> {
+    let text =
+        "I chose outlining the emblem over engraving its textures and observed clear contours.";
+    let mut i = EncodeInput::observed(text, id);
+    i.source = "plate-experiment";
+    i.permanence = 0.95;
+    m.record_creative_result(
+        intent,
+        i,
+        "studio",
+        ActionEffect::new("outlining the emblem", "clear contours"),
+        ActionChoice {
+            benefit: "clarity".into(),
+            cost: "detail".into(),
+            alternative: "engraving its textures".into(),
+            accepted,
+        },
+        text,
+    )
+    .map(|d| d.kept)
+}
+
+#[test]
+fn off_is_identical_and_opt_in_is_read_only() {
+    let mut m = SelectiveMemory::new(profile());
+    populate(&mut m);
+    let r = request();
+    let control = m
+        .focused_creative_pool(QUERY, r.max_episodes, r.focus)
+        .render(r.transform, r.budget, str::len);
+    let off = m.plan_creative(QUERY, r, str::len);
+    assert_eq!(off.output.context.text, control.context.text);
+    assert!(off.intent.is_none());
+    assert_eq!(m.creative_stats().observations, 0);
+    m.set_creative_dynamics(CreativeDynamics::all()).unwrap();
+    assert_eq!(m.seed_creative_expectations().unwrap(), 4);
+    assert!(m.seed_creative_expectations().is_err());
+    let before = m.creative_stats();
+    let plan = m.plan_creative(QUERY, r, str::len);
+    let c = &plan.output.context;
+    assert!((1..=3).contains(&plan.links_delivered), "{}", c.text);
+    let intent = plan.intent.unwrap();
+    for note in intent.notes() {
+        assert!(c.selected.contains(&(note - 1)));
+    }
+    assert!(c.text.contains("Imagined link (not evidence)"));
+    assert_eq!(c.tokens, c.text.len());
+    assert!(c.tokens <= r.budget && plan.pairs_examined <= 512);
+    assert!(intent.hypothesis().surprise_bits > 0.);
+    let no = m.plan_creative(
+        QUERY,
+        CreativeRequest {
+            select_intent: false,
+            ..r
+        },
+        str::len,
+    );
+    assert!(no.intent.is_none() && no.links_delivered > 0);
+    for budget in [0, 12, 120, 300, 600, 900, 1300] {
+        let p = m.plan_creative(QUERY, CreativeRequest { budget, ..r }, str::len);
+        assert!(p.output.context.text.len() <= budget);
+        assert_eq!(p.intent.is_some(), p.links_delivered > 0);
+    }
+    assert!(m
+        .plan_creative("copper lantern orchard theatre", r, str::len)
+        .intent
+        .is_none());
+    assert_eq!(before, m.creative_stats());
+    assert!(m.suppress(&intent.hypothesis().sources[0]));
+    assert!(trial(&mut m, &intent, "a", true).is_err());
+    assert_eq!(m.creative_stats().trials, 0);
+}
+
+#[test]
+fn only_admitted_outcomes_train_and_retries_survive_restart() {
+    for ext in ["sqlite", "vault"] {
+        let path =
+            std::env::temp_dir().join(format!("creative-results-{}.{ext}", std::process::id()));
+        let mut m = SelectiveMemory::open(&path, profile()).unwrap();
+        m.set_creative_dynamics(CreativeDynamics::all()).unwrap();
+        populate(&mut m);
+        assert_eq!(m.creative_stats().observations, 4);
+        let intent = m.plan_creative(QUERY, request(), str::len).intent.unwrap();
+        let op = intent.hypothesis().operation;
+        assert!(trial(&mut m, &intent, "", true).is_err());
+        assert_eq!(m.creative_preference(op).attempts, 0);
+        assert!(trial(&mut m, &intent, "a", true).unwrap());
+        assert!(m.creative_preference(op).expected_reward > 0.);
+        assert!(trial(&mut m, &intent, "b", false).unwrap());
+        let pref = m.creative_preference(op);
+        assert_eq!((pref.attempts, pref.successes), (2, 1));
+        assert!(pref.expected_reward < 0.);
+        m.sleep_deep();
+        let before = m.creative_stats();
+        assert_eq!(before.nights, 1);
+        assert!(before.hypotheses > 0);
+        m.save().unwrap();
+        drop(m);
+        let mut m = SelectiveMemory::open(&path, profile()).unwrap();
+        assert_eq!(m.creative_dynamics(), CreativeDynamics::all());
+        assert_eq!(m.creative_stats(), before);
+        assert_eq!(m.creative_preference(op), pref);
+        assert!(trial(&mut m, &intent, "a", true).is_err());
+        assert_eq!(m.creative_stats(), before);
+        drop(m);
+        std::fs::remove_file(path).unwrap();
+    }
+}
+
+#[test]
+fn incremental_deep_night_resumes_exactly_once() {
+    let path = std::env::temp_dir().join(format!("creative-night-{}.sqlite", std::process::id()));
+    let mut m = SelectiveMemory::open_paged(&path, profile()).unwrap();
+    m.set_creative_dynamics(CreativeDynamics::all()).unwrap();
+    seed(&mut m, 2);
+    m.checkpoint_paged().unwrap();
+    for _ in 0..500 {
+        let step = m.sleep_step(8, true).unwrap();
+        assert!(!step.completed);
+        if step.phase == "anchors" && step.remaining == 0 {
+            break;
+        }
+    }
+    assert!(m.set_creative_dynamics(Default::default()).is_err());
+    assert_eq!(m.creative_stats().nights, 0);
+    drop(m);
+    let mut m = SelectiveMemory::open_paged(&path, profile()).unwrap();
+    let step = m.sleep_step_profiled(1, true).unwrap().step;
+    assert_eq!(step.phase, "creative-rumination");
+    assert!(step.completed && step.processed <= 1);
+    let stats = m.creative_stats();
+    assert_eq!((stats.nights, stats.trials, stats.observations), (1, 0, 2));
+    assert!((1..=8).contains(&stats.last_added) && stats.last_pairs <= 512);
+    drop(m);
+    let mut m = SelectiveMemory::open_paged(&path, profile()).unwrap();
+    assert_eq!(m.creative_stats(), stats);
+    assert!(!m.sleep_in_progress());
+    let p = m.plan_creative(QUERY, request(), str::len);
+    let intent = p.intent.unwrap();
+    assert!(intent.from_rumination(), "{intent:?}");
+    assert!(m.suppress(&intent.hypothesis().sources[0]));
+    assert!(m.creative_stats().hypotheses < stats.hypotheses);
+    m.checkpoint_paged().unwrap();
+    drop(m);
+    let m = SelectiveMemory::open_paged(&path, profile()).unwrap();
+    assert!(m.creative_stats().hypotheses < stats.hypotheses);
+    drop(m);
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn curiosity_and_surprise_are_independent_and_require_two_observations() {
+    let mut m = SelectiveMemory::new(profile());
+    let curiosity = CreativeDynamics {
+        curiosity: true,
+        ..Default::default()
+    };
+    m.set_creative_dynamics(curiosity).unwrap();
+    seed(&mut m, 2);
+    m.live_log("I promised to paint a new rhythm in a missing lantern.");
+    let p = m.plan_creative(QUERY, request(), str::len);
+    let intent = p.intent.unwrap();
+    assert_eq!(intent.hypothesis().surprise_bits, 0.);
+    assert!(trial(&mut m, &intent, "no-feedback", true).is_err());
+    m.set_creative_dynamics(CreativeDynamics {
+        subjective_surprise: true,
+        ..Default::default()
+    })
+    .unwrap();
+    assert_eq!(m.seed_creative_expectations().unwrap(), 2);
+    let p = m.plan_creative(QUERY, request(), str::len);
+    assert!(p.intent.unwrap().hypothesis().surprise_bits > 0.);
+    let [a, b] = intent.hypothesis().sources.clone();
+    let obs = m.store.traces[&a].observation_id.clone();
+    m.store.traces.get_mut(&b).unwrap().observation_id = obs;
+    assert_eq!(
+        m.plan_creative(QUERY, request(), str::len).links_delivered,
+        0
+    );
+    m.sleep_deep();
+    assert_eq!(m.creative_stats().nights, 0);
+}
+#[test]
+fn shallow_sleep_cannot_incubate_or_reward() {
+    let mut p = profile();
+    p.deep_min_hours = 1000;
+    p.deep_min_charge = 1000.;
+    let mut m = SelectiveMemory::new(p);
+    m.set_creative_dynamics(CreativeDynamics::all()).unwrap();
+    populate(&mut m);
+    let before = m.creative_stats();
+    m.sleep();
+    assert_eq!(m.creative_stats(), before);
+}

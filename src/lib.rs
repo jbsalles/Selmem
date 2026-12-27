@@ -68,10 +68,15 @@ pub mod experiment_support;
 pub mod util;
 
 mod engine;
+pub use core::creative::{
+    CreativeDynamics, CreativeHypothesis, CreativeIntent, CreativeOperation, CreativePreference,
+    CreativeStats,
+};
 pub use core::self_model::{
     ActionChoice, ActionEffect, ActionLearning, Appraisal, ContextFacet, ScopeStatus, SelfEvidence,
     SelfMemory, SelfPolicy, SelfRole,
 };
+pub use engine::creative::{CreativePlan, CreativeRequest};
 
 pub use config::Config;
 pub use core::index::ScalabilityOptions;

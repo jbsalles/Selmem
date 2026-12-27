@@ -33,6 +33,7 @@ pub struct MemoryStore {
     pub embedding_space: Option<String>,
     pub observation_evidence: super::evidence::ObservationEvidence,
     pub associations: super::association::AssociationGraph,
+    pub(crate) creative: super::creative::State,
     pub traces: TrackedMap<MemoryTrace>,
     pub archives: TrackedMap<ArchiveRecord>,
     pub axioms: TrackedMap<IdentityAxiom>,
@@ -548,6 +549,7 @@ impl MemoryStore {
         let trace = self.traces.remove(id)?;
         self.normative.remove(id);
         self.associations.remove_trace(id);
+        self.creative.forget(id);
         self.edges.remove(id);
         let neighbors: Vec<_> = self
             .edges

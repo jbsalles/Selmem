@@ -649,6 +649,15 @@ fn encode_one(
     if !store.skip_cue_links && !store.scalability.sparse_links {
         associate(store, &trace);
     }
+    if store.creative.policy.subjective_surprise
+        && input.paint_from.is_none()
+        && crate::core::creative::lived(&trace)
+        && store.normative.get(&trace.id).is_none()
+    {
+        store
+            .creative
+            .observe(crate::recall::retrieve::context::focus::memory_mask(&trace));
+    }
     let tid = store.add_trace(trace);
     EncodeDecision {
         kept: true,

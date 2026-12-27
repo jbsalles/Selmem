@@ -114,7 +114,12 @@ pub(crate) fn recall_impl(
     marked: &[String],
     scorer: &dyn crate::recall::PropositionScorer,
     delivery: RecallDelivery<'_>,
-    adaptive: Option<(&mut CreativeAudit, CreativeMode, bool, Option<&context::focus::Frame>)>,
+    adaptive: Option<(
+        &mut CreativeAudit,
+        CreativeMode,
+        bool,
+        Option<&context::focus::Frame>,
+    )>,
 ) -> RecallOutcome {
     let evidence_only = delivery.intent.is_some_and(RecallIntent::evidence_only);
     let bias = if delivery.intent == Some(RecallIntent::Creative) {

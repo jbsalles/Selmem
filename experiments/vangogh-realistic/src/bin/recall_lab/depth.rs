@@ -116,13 +116,13 @@ fn project(
         let mut selections = BTreeMap::<&str, BTreeSet<usize>>::new();
         for (variant, arm) in arms() {
             let ctx = match arm {
-                Arm::Original(p) => pool.render(p, cap, &count),
-                Arm::New(p) => pool.render_balanced(p, cap, &count),
+                Arm::Original(p) => pool.render(p, cap, count),
+                Arm::New(p) => pool.render_balanced(p, cap, count),
             };
             if ctx.tokens > cap || ctx.tokens != bpe.encode_ordinary(&ctx.text).len() {
                 return Err("invalid joined block".into());
             }
-            let stats = pool.delivery(&ctx, &count);
+            let stats = pool.delivery(&ctx, count);
             let hash = digest(&ctx.text);
             let file = private.join(format!("{hash}.txt"));
             if !file.try_exists()? {

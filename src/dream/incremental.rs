@@ -11,7 +11,7 @@ use std::sync::Mutex;
 
 const AUTONOMOUS_DEEP_SECS: u64 = 7 * 86_400;
 
-const PHASES: [&str; 10] = [
+const PHASES: [&str; 11] = [
     "self-model",
     "weather",
     "confab",
@@ -22,6 +22,7 @@ const PHASES: [&str; 10] = [
     "merge",
     "release",
     "anchors",
+    "creative-rumination",
 ];
 const SELF_STAGES: [&str; 7] = [
     "self-index",
@@ -182,6 +183,7 @@ impl SleepProgress {
         if state.phase >= PHASES.len()
             || state.offset > state.queue.len()
             || state.stage >= stage_count(state.phase)
+            || (state.phase == 10 && (!state.deep || state.offset != 0 || state.queue.len() > 128))
         {
             return Err(invalid());
         }
@@ -272,7 +274,11 @@ impl SleepProgress {
                 ..Default::default()
             }),
         };
-        if x.phase >= PHASES.len() || x.offset > x.queue.len() || x.stage >= stage_count(x.phase) {
+        if (x.phase == 10 && (!x.deep || x.offset != 0 || x.queue.len() > 128))
+            || x.phase >= PHASES.len()
+            || x.offset > x.queue.len()
+            || x.stage >= stage_count(x.phase)
+        {
             return Err(invalid());
         }
         Ok(Some(x))
@@ -552,6 +558,7 @@ pub(crate) fn step(
     // Keep family keys whole and in queue order. Never cross a stage boundary.
     // Each decay key changes only its own axiom, with immutable trace support.
     let limit = match (phase, stage) {
+        (10, _) => state.queue.len(),
         (3, 5) if batch_ladder => units.min(256),
         (3, 2 | 4) if batch_ladder => units.min(32),
         (0, 1..=6) | (3, 2 | 4 | 5) | (4 | 7, _) => 1,
@@ -719,9 +726,11 @@ pub(crate) fn step(
         }
         (8, _) => report.released = release::run(store, &batch.iter().cloned().collect()),
         (9, _) => singularite::update_anchors_selected(store, &batch, false),
+        (10, _) => super::creative::run(store, profile, &state.queue, state.started),
         _ => unreachable!(),
     }
-    report.processed = batch.len();
+    // A single incubation unit consumes the bounded window atomically.
+    report.processed = if phase == 10 { 1 } else { batch.len() };
     state.offset = end;
     report.remaining = state.queue.len() - end;
     if end == state.queue.len() {
@@ -737,6 +746,18 @@ pub(crate) fn step(
             } else {
                 phase + 1
             };
+        }
+        if state.phase == 10 {
+            if state.deep && store.creative.policy.autonomous_rumination {
+                // Reuse the already sorted anchor queue. Persist only the window.
+                state.set_queue(super::creative::window(
+                    &state.queue,
+                    store.creative.stats.nights,
+                ));
+                store.sleep_progress = Some(state);
+                return report;
+            }
+            state.phase = PHASES.len();
         }
         if state.phase == PHASES.len() {
             if state.deep {

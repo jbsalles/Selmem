@@ -47,14 +47,16 @@ fn ends_sentence(word: &str) -> bool {
     };
     let stem = stem.trim_start_matches(['"', '\'', '“', '‘', '(', '[', '«']);
     // Keep initials and common abbreviations with the following word.
-    !stem.is_empty()
-        && !stem.chars().all(|c| c == '.')
-        && !(stem.chars().filter(|&c| c != '.').count() == 1
+    if stem.chars().all(|c| c == '.')
+        || (stem.chars().filter(|&c| c != '.').count() == 1
             && stem.chars().any(char::is_alphabetic))
-        && !matches!(
-            stem.to_ascii_lowercase().as_str(),
-            "mr" | "mrs" | "ms" | "dr" | "prof" | "st" | "m" | "mme" | "e.g" | "i.e"
-        )
+    {
+        return false;
+    }
+    !matches!(
+        stem.to_ascii_lowercase().as_str(),
+        "mr" | "mrs" | "ms" | "dr" | "prof" | "st" | "m" | "mme" | "e.g" | "i.e"
+    )
 }
 
 fn chunks(b: &CoreBPE, s: &str) -> Result<Vec<String>> {
@@ -374,7 +376,7 @@ fn write_rows(
 ) -> Result<()> {
     for (part, e) in events.events.iter().enumerate() {
         *id += 1;
-        let event_id = format!("e{:08}", id);
+        let event_id = format!("e{id:08}");
         out.push_str(&serde_json::to_string(&json!({"event_id":event_id,"period":period,"sender":e.sender,"recipient":e.recipient,"text":e.text}))?);
         out.push('\n');
         audit.push_str(&serde_json::to_string(&json!({"event_id":event_id,"source_block":events.id,"part":part,"source_kind":kind,"boundary_prefix":events.partial}))?);

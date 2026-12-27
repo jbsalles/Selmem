@@ -21,6 +21,7 @@ use crate::recall::narrator::{Narrator, RuleNarrator};
 use crate::recall::retrieve::RecallDelivery;
 use crate::recall::{RecallBias, RecallIntent, RecallWrite, RetrievalDump};
 
+pub(crate) mod creative;
 #[path = "engine/ingest.rs"]
 mod ingest;
 #[path = "engine/mouth.rs"]
@@ -827,7 +828,11 @@ impl SelectiveMemory {
         use crate::recall::retrieve::context::focus::Frame;
         let frame = Frame::new(query, policy, self.cut.self_cues);
         let (items, audit) = self.creative_read(
-            query, max_episodes, crate::CreativeMode::Recursive, true, Some(&frame),
+            query,
+            max_episodes,
+            crate::CreativeMode::Recursive,
+            true,
+            Some(&frame),
         );
         let pool = crate::CreativePool::build(&self.store, query, items, audit);
         let result = crate::FocusedPool::freeze(pool, &self.store, &frame);
@@ -1537,6 +1542,7 @@ impl SelectiveMemory {
             return true;
         }
         t.suppressed = true;
+        self.store.creative.forget(trace_id);
         t.drifts.push(crate::core::model::DriftEvent {
             kind: crate::core::model::DriftKind::Suppress,
             at: crate::core::model::now_secs(),

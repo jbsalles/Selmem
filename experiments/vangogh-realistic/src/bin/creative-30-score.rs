@@ -218,7 +218,9 @@ mod tests {
 
     #[test]
     fn depth_checks_the_exact_manifest_and_scores_both_contrasts() -> Result<()> {
-        let briefs: Vec<_> = include_str!("../../creative-64k/briefs.txt").lines().collect();
+        let briefs: Vec<_> = include_str!("../../creative-64k/briefs.txt")
+            .lines()
+            .collect();
         let mut jobs = Vec::new();
         let mut ratings = Vec::new();
         for line in DEPTH_MANIFEST.lines() {

@@ -141,6 +141,21 @@ pub fn save(
         writeln!(w, "embedding-space")?;
         write_blob(&mut w, store.embedding_space.as_deref().unwrap_or(""))?;
         writeln!(w, "normative {}", store.normative.pack())?;
+        let creative = store.creative.header();
+        if !creative.is_empty() {
+            writeln!(w, "creative-dynamics {creative}")?;
+            let mut rows: Vec<_> = store.creative.ideas.iter().collect();
+            rows.sort_by_key(|(id, _)| *id);
+            for (_, h) in rows {
+                writeln!(w, "creative-hypothesis {}", h.encode())?;
+            }
+            let mut trials: Vec<_> = store.creative.trials.iter().collect();
+            trials.sort_by_key(|(id, _)| *id);
+            for (id, v) in trials {
+                writeln!(w, "creative-trial {id} {v}")?;
+            }
+            writeln!(w, "creative-end")?;
+        }
         writeln!(w, "associations {}", store.associations.encode())?;
         writeln!(
             w,
@@ -299,6 +314,33 @@ pub fn load(path: &Path) -> io::Result<Snapshot> {
                 } else if let Some(rest) = line.strip_prefix("normative ") {
                     store.normative =
                         crate::normative::NormativeMemory::unpack(rest).map_err(invalid)?;
+                } else if let Some(header) = line.strip_prefix("creative-dynamics ") {
+                    loop {
+                        let item = read_line(&mut r)?;
+                        if item == "creative-end" {
+                            break;
+                        }
+                        if let Some(raw) = item.strip_prefix("creative-hypothesis ") {
+                            let h = crate::CreativeHypothesis::decode(raw)?;
+                            if store.creative.ideas.len() >= crate::core::creative::MAX_IDEAS
+                                || store.creative.ideas.insert(h.key(), h).is_some()
+                            {
+                                return Err(invalid("invalid creative hypothesis"));
+                            }
+                        } else if let Some(raw) = item.strip_prefix("creative-trial ") {
+                            let (id, v) = raw
+                                .split_once(' ')
+                                .ok_or_else(|| invalid("invalid trial"))?;
+                            if store.creative.trials.len() >= crate::core::creative::MAX_TRIALS
+                                || store.creative.trials.insert(id.into(), v.into()).is_some()
+                            {
+                                return Err(invalid("invalid creative trial"));
+                            }
+                        } else {
+                            return Err(invalid("invalid creative state"));
+                        }
+                    }
+                    store.creative.restore(header)?;
                 } else if let Some(rest) = line.strip_prefix("associations ") {
                     store.associations =
                         crate::core::association::AssociationGraph::decode(rest)

@@ -163,6 +163,12 @@ pub fn dream_kind(
     let released = release::run(store, &previously_latent);
     singularite::apply_anchors(store);
     if kind == NightKind::Deep {
+        if store.creative.policy.autonomous_rumination {
+            let mut ids: Vec<_> = store.traces.keys().cloned().collect();
+            ids.sort_unstable();
+            let window = super::creative::window(&ids, store.creative.stats.nights);
+            super::creative::run(store, profile, &window, now_secs());
+        }
         store.last_deep_at = Some(now_secs());
         store.pending_night.clear();
     }

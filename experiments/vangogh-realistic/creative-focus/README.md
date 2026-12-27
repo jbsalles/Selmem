@@ -10,6 +10,8 @@ GPT-5.4 and Grok 4.3. The local launcher below prepares the memory blocks
 only. The [numeric release](../../evidence/creative-focus/summary.json) lets
 you check the primary comparison without generating new responses.
 
+A separate [creative dynamics lab](../../../docs/CREATIVE_DYNAMICS.md) reuses the 30 briefs to check subjective surprise, curiosity and access to incubated ideas on a disposable working copy. It leaves the published conditions unchanged.
+
 ## Run locally
 
 Close the Lifetime writer. Run the following from the repository root with

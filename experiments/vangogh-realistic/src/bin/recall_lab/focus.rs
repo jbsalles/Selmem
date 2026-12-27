@@ -17,12 +17,21 @@ type History = BTreeMap<&'static str, Vec<Ids>>;
 fn jaccard(a: &Ids, b: &Ids) -> f64 {
     let n = a.intersection(b).count();
     let union = a.len() + b.len() - n;
-    if union == 0 { 1.0 } else { n as f64 / union as f64 }
+    if union == 0 {
+        1.0
+    } else {
+        n as f64 / union as f64
+    }
 }
 
+type Variant = (&'static str, &'static str, CreativeTransform);
 fn project(
-    pool: &FocusedPool, transform: CreativeTransform, bpe: &CoreBPE, private: &Path,
-    query: usize, arm: &'static str, reference: &'static str, seen: &mut History,
+    pool: &FocusedPool,
+    (arm, reference, transform): Variant,
+    bpe: &CoreBPE,
+    private: &Path,
+    query: usize,
+    seen: &mut History,
 ) -> Result<Value> {
     let budget = BUDGETS[0];
     let f = pool.render(transform, budget, |s| bpe.encode_ordinary(s).len());
@@ -37,18 +46,30 @@ fn project(
     for &i in &ctx.selected {
         let r = &audit.routes[i];
         if let Some(parent) = &r.via {
-            if !ids.contains(parent) { return Err("missing parent in creative context".into()); }
+            if !ids.contains(parent) {
+                return Err("missing parent in creative context".into());
+            }
         } else {
             direct.push(&r.trace_id);
         }
-        if !ids.insert(r.trace_id.clone()) { return Err("duplicate delivered trace".into()); }
+        if !ids.insert(r.trace_id.clone()) {
+            return Err("duplicate delivered trace".into());
+        }
         ordered.push(&r.trace_id);
     }
     let hash = digest(&ctx.text);
     let file = private.join(format!("{hash}.txt"));
-    if !file.try_exists()? { fs::write(&file, &ctx.text)?; }
-    if digest(&fs::read_to_string(&file)?) != hash { return Err("private block mismatch".into()); }
-    let baseline = if arm == reference { &ids } else { &seen[reference][query-1] };
+    if !file.try_exists()? {
+        fs::write(&file, &ctx.text)?;
+    }
+    if digest(&fs::read_to_string(&file)?) != hash {
+        return Err("private block mismatch".into());
+    }
+    let baseline = if arm == reference {
+        &ids
+    } else {
+        &seen[reference][query - 1]
+    };
     let mut row = json!({
         "arm":arm, "reference":reference, "query":query, "budget":budget,
         "context_sha256":hash, "tokens":ctx.tokens, "narrative_tokens":ctx.narrative_tokens,
@@ -70,22 +91,56 @@ fn project(
 }
 
 fn brief(
-    copy: &Path, summary: &Value, private: &Path, bpe: &CoreBPE,
-    q: usize, query: &str, seen: &mut History, rows: &mut Vec<Value>,
+    copy: &Path,
+    summary: &Value,
+    private: &Path,
+    bpe: &CoreBPE,
+    (q, query): (usize, &str),
+    seen: &mut History,
+    rows: &mut Vec<Value>,
 ) -> Result<()> {
     let base = CreativeFocus::default();
-    let selection = CreativeFocus { selection: true, ..base };
-    let guided = CreativeFocus { propagation: true, ..selection };
-    let personal = CreativeFocus { identity: true, ..guided };
-    let varied = CreativeFocus { divergence: true, ..personal };
+    let selection = CreativeFocus {
+        selection: true,
+        ..base
+    };
+    let guided = CreativeFocus {
+        propagation: true,
+        ..selection
+    };
+    let personal = CreativeFocus {
+        identity: true,
+        ..guided
+    };
+    let varied = CreativeFocus {
+        divergence: true,
+        ..personal
+    };
     let rich = CreativeTransform::default();
-    let read = CreativeTransform { reconstruct: true, ..rich };
-    let patterns = CreativeTransform { abstract_relations: true, ..read };
-    let all = CreativeTransform { recombine: true, ..patterns };
-    let plans: [(CreativeFocus, &[(&'static str, &'static str, CreativeTransform)]); 5] = [
+    let read = CreativeTransform {
+        reconstruct: true,
+        ..rich
+    };
+    let patterns = CreativeTransform {
+        abstract_relations: true,
+        ..read
+    };
+    let all = CreativeTransform {
+        recombine: true,
+        ..patterns
+    };
+    let plans: [(CreativeFocus, &[Variant]); 5] = [
         (base, &[("A", "A", rich)]),
         (selection, &[("B", "A", rich)]),
-        (guided, &[("C", "B", rich), ("D", "C", read), ("F", "D", patterns), ("G", "F", all)]),
+        (
+            guided,
+            &[
+                ("C", "B", rich),
+                ("D", "C", read),
+                ("F", "D", patterns),
+                ("G", "F", all),
+            ],
+        ),
         (personal, &[("I", "G", all)]),
         (varied, &[("E", "D", read), ("H", "I", all)]),
     ];
@@ -94,8 +149,8 @@ fn brief(
         book.store.scalability.candidates_per_lane = 512;
         let pool = book.focused_creative_pool(query, 12500, policy);
         drop(book);
-        for &(name, reference, transform) in variants {
-            rows.push(project(&pool, transform, bpe, private, q, name, reference, seen)?);
+        for &variant in variants {
+            rows.push(project(&pool, variant, bpe, private, q, seen)?);
         }
     }
     Ok(())
@@ -113,20 +168,35 @@ pub(super) fn run(copy: &Path, out: &Path, summary: &Value) -> Result<()> {
     let mut seen = History::new();
     for (q, query) in BRIEFS.lines().enumerate() {
         eprintln!("Offline focus comparison | brief {}/30", q + 1);
-        brief(copy, summary, &private, &bpe, q + 1, query, &mut seen, &mut rows)?;
+        brief(
+            copy,
+            summary,
+            &private,
+            &bpe,
+            (q + 1, query),
+            &mut seen,
+            &mut rows,
+        )?;
     }
     // Report reuse only across distinct briefs. It is not a creativity score.
     for row in &mut rows {
         let sets = &seen[row["arm"].as_str().unwrap()];
         let i = row["query"].as_u64().unwrap() as usize - 1;
-        let sum: f64 = sets.iter().enumerate().filter(|(j, _)| *j != i)
-            .map(|(_, set)| jaccard(&sets[i], set)).sum();
-        row["cross_brief_jaccard"] = json!(sum / (sets.len()-1) as f64);
+        let sum: f64 = sets
+            .iter()
+            .enumerate()
+            .filter(|(j, _)| *j != i)
+            .map(|(_, set)| jaccard(&sets[i], set))
+            .sum();
+        row["cross_brief_jaccard"] = json!(sum / (sets.len() - 1) as f64);
     }
-    save(&out.join("metrics/focus.json"), &json!({
-        "protocol":"lifetime-creative-focus-v1", "briefs_sha256":digest(BRIEFS),
-        "tokenizer":"cl100k_base", "elapsed_s":start.elapsed().as_secs_f64(), "rows":rows
-    }))
+    save(
+        &out.join("metrics/focus.json"),
+        &json!({
+            "protocol":"lifetime-creative-focus-v1", "briefs_sha256":digest(BRIEFS),
+            "tokenizer":"cl100k_base", "elapsed_s":start.elapsed().as_secs_f64(), "rows":rows
+        }),
+    )
 }
 #[cfg(test)]
 mod tests {
@@ -158,7 +228,15 @@ mod tests {
         snapshot(&source, &copy, &hash)?;
         let mut rows = Vec::new();
         let mut seen = History::new();
-        brief(&copy, &summary, &dir, &cl100k_base()?, 1, "copper lantern", &mut seen, &mut rows)?;
+        brief(
+            &copy,
+            &summary,
+            &dir,
+            &cl100k_base()?,
+            (1, "copper lantern"),
+            &mut seen,
+            &mut rows,
+        )?;
         assert_eq!(rows.len(), 9);
         assert_eq!(seen.len(), 9);
         assert!(!seen["A"][0].is_empty());

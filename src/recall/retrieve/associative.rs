@@ -1,7 +1,7 @@
 //! Structural expansion from direct creative seeds, one hop by default.
 //! No transfer query, topic match or shared word is required on this hop.
-use super::{now_secs, CreativeAudit, CreativeRoute, MemoryStore, OrganCut, ScoredTrace};
 use super::context::focus::Frame;
+use super::{now_secs, CreativeAudit, CreativeRoute, MemoryStore, OrganCut, ScoredTrace};
 use crate::encode::scoring::access_value;
 use crate::{AxiomLayer, EntityProfile, MemoryTrace, SelfRole, TraceStatus};
 use std::collections::{BTreeMap, BTreeSet};
@@ -272,10 +272,12 @@ fn hop(
         for slot in (4..links.len().min(width >> depth)).step_by(5) {
             let stop = (slot + 48).min(links.len());
             if let Some(offset) = links[slot..stop].iter().position(|l| {
-                matches!(l.route.reason, "belief_counterexample" | "stake_reversal" | "affective_reversal")
-                    && l.score >= links[slot].score * 0.5
+                matches!(
+                    l.route.reason,
+                    "belief_counterexample" | "stake_reversal" | "affective_reversal"
+                ) && l.score >= links[slot].score * 0.5
             }) {
-                links[slot..=slot+offset].rotate_right(1);
+                links[slot..=slot + offset].rotate_right(1);
             }
         }
     }

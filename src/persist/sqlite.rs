@@ -290,18 +290,20 @@ impl Drop for Transaction<'_> {
 pub(crate) struct SaveCursor {
     path: std::path::PathBuf,
     token: String,
-    generations: [u64; 5],
+    generations: [u64; 7],
 }
 
 use crate::core::tracked::{Changes, TrackedMap};
 
-fn revisions(store: &MemoryStore) -> [u64; 5] {
+fn revisions(store: &MemoryStore) -> [u64; 7] {
     [
         store.archives.generation(),
         store.traces.generation(),
         store.axioms.generation(),
         store.centers.generation(),
         store.edges.generation(),
+        store.creative.ideas.generation(),
+        store.creative.trials.generation(),
     ]
 }
 
@@ -431,6 +433,8 @@ pub fn save(
         store.axioms.pending_save(),
         store.centers.pending_save(),
         store.edges.pending_save(),
+        store.creative.ideas.pending_save(),
+        store.creative.trials.pending_save(),
     ];
     let changes: Vec<_> = changes
         .into_iter()
@@ -456,6 +460,22 @@ pub fn save(
     let full = valid.is_none();
     sleep::save_catalog(&db, catalog.as_ref(), full)?;
     sleep::save_progress(&db, store.sleep_progress.as_ref(), full)?;
+    db.exec("CREATE TABLE IF NOT EXISTS creative_hypotheses(id TEXT PRIMARY KEY, payload TEXT NOT NULL);
+             CREATE TABLE IF NOT EXISTS creative_trials(id TEXT PRIMARY KEY, payload TEXT NOT NULL);")?;
+    delete_changed(&db, &changes[5], &[("creative_hypotheses", "id")])?;
+    delete_changed(&db, &changes[6], &[("creative_trials", "id")])?;
+    let idea = db.prepare("INSERT INTO creative_hypotheses VALUES (?1,?2)")?;
+    for (id, value) in changed_records(&store.creative.ideas, &changes[5]) {
+        idea.bind_text(1, id)?;
+        idea.bind_text(2, &value.encode())?;
+        idea.step_done()?;
+    }
+    let trial = db.prepare("INSERT INTO creative_trials VALUES (?1,?2)")?;
+    for (id, value) in changed_records(&store.creative.trials, &changes[6]) {
+        trial.bind_text(1, id)?;
+        trial.bind_text(2, value)?;
+        trial.step_done()?;
+    }
     delete_changed(&db, &changes[0], &[("archives", "id")])?;
     delete_changed(
         &db,
@@ -514,6 +534,7 @@ pub fn save(
             ("merges_refused", &store.merges_refused.to_string()),
             ("pending", &store.pending_night.join("\t")),
             ("normative", &store.normative.pack()),
+            ("creative_dynamics", &store.creative.header()),
             ("associations", &store.associations.encode()),
             ("observation_evidence", &store.observation_evidence.encode()),
             (
@@ -724,6 +745,8 @@ pub fn save(
     store.axioms.saved();
     store.centers.saved();
     store.edges.saved();
+    store.creative.ideas.saved();
+    store.creative.trials.saved();
     if let Some(source) = &store.page_source {
         *source.token.lock().unwrap() = token.clone();
     }
@@ -822,6 +845,7 @@ fn load_impl(path: &Path, paged: bool) -> io::Result<Snapshot> {
     let mut refused_s = String::new();
     let mut pending_s = String::new();
     let mut clock_s = String::new();
+    let mut creative_s = String::new();
     let mut associations_s = String::new();
     let mut normative_s = String::new();
     let mut observation_evidence_s = String::new();
@@ -844,6 +868,7 @@ fn load_impl(path: &Path, paged: bool) -> io::Result<Snapshot> {
             "pending" => pending_s = row[1].clone(),
             "clock" => clock_s = row[1].clone(),
             "normative" => normative_s = row[1].clone(),
+            "creative_dynamics" => creative_s = row[1].clone(),
             "associations" => associations_s = row[1].clone(),
             "observation_evidence" => observation_evidence_s = row[1].clone(),
             "cut" => cut_s = row[1].clone(),
@@ -854,6 +879,19 @@ fn load_impl(path: &Path, paged: bool) -> io::Result<Snapshot> {
     let profile = parse_profile(&name, &params_s)?;
     let mood = parse_mood(&mood_s)?;
     let mut store = MemoryStore::new();
+    if !creative_s.is_empty() {
+        for row in query(&db, "SELECT id,payload FROM creative_hypotheses LIMIT 2049")? {
+            let h = crate::CreativeHypothesis::decode(&row[1])?;
+            if h.key() != row[0] {
+                return Err(crate::dream::incremental::invalid());
+            }
+            store.creative.ideas.insert(row[0].clone(), h);
+        }
+        for row in query(&db, "SELECT id,payload FROM creative_trials LIMIT 16385")? {
+            store.creative.trials.insert(row[0].clone(), row[1].clone());
+        }
+        store.creative.restore(&creative_s)?;
+    }
     store.embedding_space = embedding_space;
     if sleep_progress.as_ref().is_some_and(|p| p.scheduled) && family_catalog.is_none() {
         return Err(crate::dream::incremental::invalid());
@@ -1002,6 +1040,8 @@ fn load_impl(path: &Path, paged: bool) -> io::Result<Snapshot> {
         store.traces.saved();
         store.centers.saved();
         store.edges.saved();
+        store.creative.ideas.saved();
+        store.creative.trials.saved();
         if legacy_axioms.is_empty() {
             store.axioms.saved();
         }

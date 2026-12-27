@@ -73,6 +73,8 @@ recall continues from newly selected episodes. Spreading activation also
 combines signals from distinct parent observations. Callers opt into these
 policies independently of the usual conversation path.
 
+The optional [creative dynamics](docs/CREATIVE_DYNAMICS.md) planner ranks imagined links between delivered episodes. Deep sleep can propose links, and the host can report the outcome of an executed operation. All four switches default to off.
+
 ### Services and persistence
 
 A fresh Rust instance uses a local `RuleNarrator` and a 96-dimensional `HashEmbedder` based on words and character sequences. The host can supply a [semantic interpreter, embedder, narrator and proposition scorer](https://jbsalles.github.io/Selmem/#S3) independently. The default `NullScorer` abstains, which limits verification of new paraphrases.
