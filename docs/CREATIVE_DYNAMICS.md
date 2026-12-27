@@ -26,6 +26,17 @@ book.set_memory_profile(MemoryProfile::Adaptive).unwrap();
 
 Profile changes preserve counts, trials, memories and cached ideas. Finish a draft or incremental night first. Save the book or checkpoint a paged writer after changing settings. Reset clears experience and keeps the selected profile. The low-level `set_creative_dynamics` API selects Experimental with its original four manual switches and no automatic projection or extra incubation cycle.
 
+### Choosing the right control
+
+| Question | Compare | What stays shared |
+| --- | --- | --- |
+| Does the runtime profile change delivery? | Adaptive and Minimal through `open_mouth_readonly` | Intent rules, history, clock, ordinary creative pair and configured limits |
+| Does one mechanism matter? | Two Experimental masks differing in one switch | All other switches and the same frozen inputs |
+| Does indexed discovery alter ranking? | Exhaustive and indexed discovery | Memory profile and final delivery limits |
+| Does access to the original stream matter? | SelMem and raw BM25 | Brief and token ceiling. The source material available to each method differs. |
+
+Source exchanges, wide expansion and the request-dependent operation bonus are specific to Adaptive. Enabling all 23 Experimental switches does not reproduce those policy choices. To compare the automatic profile with standard recall, use the [profile experiment](../experiments/vangogh-realistic/PROFILES-V2.md). For individual switch tests, keep both arms in Experimental.
+
 ### From the request to the reply
 
 * `open_mouth` and the read-only preview infer intent with English and French cues. Use `open_mouth_with_intent` for explicit routing. Low-level `remember_with` and laboratory planners keep their explicit contracts.

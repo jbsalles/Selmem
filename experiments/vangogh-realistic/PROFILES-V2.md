@@ -2,6 +2,12 @@
 
 This offline experiment asks whether the revised readout changes the memory supplied to a future writer. It reuses the 30 Creative 64k briefs in their original order and two factual controls. These are development briefs. A gain in routing coverage on them says little about generalization to new tasks.
 
+## Status
+
+The [V1 run](PROFILES.md#observed-readout) supplies the reference. The [routing test](src/bin/profiles-v2.rs) recognizes all 30 development briefs as creative, including briefs 7, 8, 12, 18, 24 and 29. This check calls the classifier without reading the Van Gogh book. The full V2 source selection, context lengths and operation counts are pending.
+
+[Read the architecture](../../ARCHITECTURE.md#creative-dynamics) · [Inspect the allocation code](../../src/recall/retrieve/automatic.rs)
+
 ## Run
 
 Use the repository root with the Lifetime dependencies already cached by Cargo, plus jq, sha256sum and tar. Close any writer. Keep the original replay and its sibling corpus together.

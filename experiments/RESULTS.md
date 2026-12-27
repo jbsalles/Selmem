@@ -6,6 +6,12 @@ The [Atelier 004 and Van Gogh pilot results](ATELIER_VAN_GOGH_RESULTS.md)
 record memory delivery and design transfer, the Brussels shipment update,
 and the 30-night transposition readout.
 
+## Van Gogh memory profiles V1 (December 2026)
+
+[Offline comparison](vangogh-realistic/PROFILES.md#observed-readout) · [Paired reference](vangogh-realistic/profiles-v2/reference.jsonl) · [V2 protocol](vangogh-realistic/PROFILES-V2.md)
+
+Across 30 briefs, Adaptive and Minimal differed in 24 serialized contexts and 21 source sets. The two additional factual controls matched. Adaptive delivered 17 preferred directions, nine from incubated pairs and two matching the original operation. There were no model calls. The V2 router test covers 30 briefs, with the full readout pending.
+
 ## Creative Focus (December 2026)
 
 [Three recall strategies](vangogh-realistic/creative-focus/RESULTS.md) produced

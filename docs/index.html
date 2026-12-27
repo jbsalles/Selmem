@@ -182,6 +182,14 @@ h1{font-size:clamp(38px,3.8vw,60px)}
   .seq{font-size:11px}
   .footer{font-size:13px;gap:12px}
 }
+.slots{margin:18px 0}
+.slots p{font-size:13px;font-weight:600;margin:10px 0 4px}
+.slots div{display:grid;grid-template-columns:repeat(6,1fr);gap:4px;text-align:center}
+.slots div>*{border:1px solid;padding:7px 0;font:15px var(--mono);background:white}
+.slots b{border:3px double;padding:5px 0}
+.slots em{background:#111;color:white;border-color:#111}
+#C3c .note p+p,#C3c .copy p+p{margin-top:.65em}
+.note code,.copy code{overflow-wrap:anywhere}
 @page{size:A4 portrait;margin:14mm}
 @page diagram{size:A4 landscape;margin:10mm}
 @media print{
@@ -266,7 +274,7 @@ h1{font-size:clamp(38px,3.8vw,60px)}
 <section class="wrap hero" id="diagram" aria-labelledby="heading">
   <div class="opening">
     <h1 id="heading">The memory organ</h1>
-    <a class="ref" href="https://github.com/jbsalles/Selmem/commit/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6">v0.5.0 &nbsp;/&nbsp; Base guide d8be1f6</a>
+    <a class="ref" href="https://github.com/jbsalles/Selmem/commit/c70d7c3f793a01958221c78bac34cb9aa382f3ff">v0.5.0 &nbsp;/&nbsp; Memory profiles · c70d7c3</a>
   </div>
   <div class="subhead"><p>Three independent operations share one memory store. Select a block to see how it works.</p>
     <p class="legend"><span>Processing</span><span>Conditional path</span></p>
@@ -274,7 +282,7 @@ h1{font-size:clamp(38px,3.8vw,60px)}
   <div class="map">
     <div class="instance grid">
       <a href="#S1"><small>S1</small><strong>SelectiveMemory</strong>Rust library and <code>selmemd</code> server</a>
-      <a href="#S2"><small>S2</small><strong>Instance state</strong>Profile, mood, memory clock and switches for individual mechanisms.</a>
+      <a href="#S2"><small>S2</small><strong>Instance state</strong>Temperament, mood, clock and memory policy. New agents start in Adaptive.</a>
       <a href="#S3"><small>S3</small><strong>Configurable services</strong>Narrator, embedder, semantic interpreter and proposition scorer.</a>
       <a href="#S4"><small>S4</small><strong>Working conversation</strong>Up to 80 turns in <code>WorkingTalk</code>. Snapshots omit this thread.</a>
     </div>
@@ -295,7 +303,7 @@ h1{font-size:clamp(38px,3.8vw,60px)}
         <a class="step" href="#B1"><small>B1</small><strong>Choose the sleep cycle</strong>Process user messages. Count pending personal traces and measure their emotional load.</a>
         <a class="step" href="#B2"><small>B2</small><strong>Revise beliefs and age traces</strong>Reassess beliefs and action effects. Update anchoring, access, fidelity and affect.</a>
         <div class="bypass">
-          <a class="step" href="#B3"><small>B3</small><strong>Deep sleep only</strong>Fill gaps, form axioms, update prototypes, check rewrites and merge.</a>
+          <a class="step" href="#B3"><small>B3</small><strong>Deep sleep only</strong>Update axioms and prototypes, check rewrites, merge and incubate ideas.</a>
           <a class="light" href="#B1"><span>Light<br>sleep</span></a>
         </div>
         <a class="step" href="#B4"><small>B4</small><strong>Close the cycle</strong>Release eligible latent traces. Reapply anchors and return a <code>DreamReport</code>.</a>
@@ -305,8 +313,8 @@ h1{font-size:clamp(38px,3.8vw,60px)}
         <h2 id="lane-c"><a href="#C1"><b>C</b><span>Recall and response<code>open_mouth() · /turn · /speak</code></span></a></h2>
         <a class="step" href="#C1"><small>C1</small><strong>Identify intent and scope</strong>Choose a decision, factual, creative or mixed request. The host can set the mode explicitly.</a>
         <a class="step" href="#C2"><small>C2</small><strong>Rank and select</strong>Filter eligible traces. Weigh cues, similarity and access by mode. Select a range of sources.</a>
-        <a class="step" href="#C3"><small>C3</small><strong>Reconstruct or retrieve facts</strong>Check a revised account, retrieve evidence or pair two sources for a creative task.</a>
-        <a class="step" href="#C4"><small>C4</small><strong>Build context and respond</strong>Fit evidence within the budget. Defaults allow four episodes and 600 words of memory content.</a>
+        <a class="step" href="#C3"><small>C3</small><strong>Reconstruct or retrieve facts</strong>Recall evidence or reconstruct an episode. Creative requests can activate associations.</a>
+        <a class="step" href="#C4"><small>C4</small><strong>Build context and respond</strong>Fit evidence and optional hypotheses. Defaults allow four sources and 600 words.</a>
         <div class="exchange"><a href="#C2">↑ Traces, cues and beliefs</a><a href="#C4">Spaced rehearsal ↓</a></div>
       </section>
     </div>
@@ -315,17 +323,17 @@ h1{font-size:clamp(38px,3.8vw,60px)}
       <div class="grid">
         <a href="#M1"><small>M1</small><strong>Traces and personal experience</strong><code>MemoryTrace · SelfMemory</code>Core, gist, fact, interpretation, affect, context and expectations.</a>
         <a href="#M2"><small>M2</small><strong>Identity and prototypes</strong><code>IdentityAxiom · SchemaCenter</code>Evidence links axioms to traces. A prototype represents a schema.</a>
-        <a href="#M3"><small>M3</small><strong>Relationships and provenance</strong><code>edges · associations · operations</code>Shared cues, optional co-recall learning and independent observations.</a>
+        <a href="#M3"><small>M3</small><strong>Relationships and provenance</strong><code>edges · associations · operations</code>Shared cues, co-recall links, source evidence and separate creative hypotheses.</a>
         <a href="#M4"><small>M4</small><strong>Sealed archive</strong><code>ArchiveRecord · audit()</code>Retains admitted text for audit. The narrator uses live representations.</a>
       </div>
     </div>
     <div class="host">
       <a href="#P1"><small>P1</small><strong>Operator controls and rules</strong><code>pin · suppress · unsuppress · reinterpret</code>Protect, hide or reinterpret a trace. A registry can supply applicable rules and exceptions.</a>
       <a href="#P2"><small>P2</small><strong>Persistence and recovery</strong><code>save() · open_paged() · sleep_step()</code>SQLite delta commits, optional cold paging and resumable sleep. SELMEM1 remains a full snapshot.</a>
-      <a href="#P3"><small>P3</small><strong>Feedback from action outcomes</strong><code>record_action_result() · POST /experience</code>Verified trials return to encoding. Comparable outcomes can change a preference during sleep.</a>
+      <a href="#P3"><small>P3</small><strong>Feedback from action outcomes</strong><code>record_action_result() · POST /experience</code>Report real outcomes. A creative suggestion earns no credit on its own.</a>
     </div>
   </div>
-  <div class="mapfoot"><span>Explore the details</span><a href="#B3b">Rewrite rules</a><a href="#C3b">Creative recall</a><a href="#C4b">Reply selection</a><a href="#X1">Examples</a><a href="#contents">Full guide ↓</a></div>
+  <div class="mapfoot"><span>Explore the details</span><a href="#B3b">Rewrite rules</a><a href="#C3c">Adaptive recall</a><a href="#C4b">Reply selection</a><a href="#X1">Examples</a><a href="#contents">Full guide ↓</a></div>
 </section>
 <section class="guide" id="contents" aria-labelledby="directory">
   <h2 id="directory">Guide to the diagram</h2>
@@ -359,6 +367,7 @@ h1{font-size:clamp(38px,3.8vw,60px)}
       <a href="#C2"><b>C2</b> Rank and select</a>
       <a href="#C3"><b>C3</b> Reconstruct or retrieve facts</a>
       <a href="#C3b"><b>C3b</b> Creative pairing and propagation</a>
+      <a href="#C3c"><b>C3c</b> Adaptive creative recall</a>
       <a href="#C4"><b>C4</b> Build context and respond</a>
       <a href="#C4b"><b>C4b</b> Choose among three replies</a>
     </div>
@@ -412,7 +421,7 @@ h1{font-size:clamp(38px,3.8vw,60px)}
     <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/engine.rs#L690-L713">Direct recall</a>
   </div>
   <nav class="footnav" aria-label="S1 navigation">
-    <a href="#contents">← Contents</a><a href="#contents" class="seq">Guide · 01 / 29</a><a href="#S2">Next · S2 →</a>
+    <a href="#contents">← Contents</a><a href="#contents" class="seq">Guide · 01 / 30</a><a href="#S2">Next · S2 →</a>
   </nav>
 </article>
 
@@ -421,11 +430,15 @@ h1{font-size:clamp(38px,3.8vw,60px)}
     <div class="overline"><b>S2</b> Instance and services <a href="#diagram">↑ Diagram</a></div>
     <h2 id="S2-title">Instance state</h2>
     <h3 class="question">Which settings change behavior?</h3>
-    <p class="intro">The profile sets long-term parameters, mood responds to events, and the clock determines how old each experience is. Experimental switches let researchers isolate individual mechanisms.</p>
-    <ol class="flow" aria-label="Steps"><li>Profile and mood</li><li>Virtual clock</li><li>Active settings</li></ol>
+    <p class="intro">Temperament sets lasting parameters. The memory policy controls which mechanisms may run. Both are independent of mood and time.</p>
+    <ol class="flow" aria-label="Steps"><li>Temperament and policy</li><li>Virtual clock</li><li>Active settings</li></ol>
   </header>
   <div class="copy">
-    <h3>Initial profile</h3>
+    <h3 id="memory-policy">Memory policy</h3>
+    <p>New agents, including Claire, start in <strong>Adaptive</strong>. It enables 23 mechanisms that run when the request, available evidence and budget permit. <strong>Minimal</strong> keeps ordinary recall, sleep and the original creative pair. <strong>Experimental</strong> exposes the switches individually.</p>
+    <p>Claire’s <strong>Options → Memory profile</strong> changes policy without clearing memories. <a href="#C3c">Follow an Adaptive request</a>.</p>
+    <h3>Temperament</h3>
+
     <p><code>EntityProfile::new</code> sets the admission threshold to 0.32. The <code>tender</code> profile uses 0.28 and <code>austere</code> uses 0.40. The profile also affects decay, emotional tone, and resistance to distortion. A fresh server normally starts Claire with <code>tender</code>.</p>
     <h3>Mood and time</h3>
     <p><code>Mood</code> records valence, intensity, and disgust. These values can affect both encoding and recall. <code>MemoryClock</code> runs at 24× real time by default and supports explicit jumps. One real hour can therefore count as a day in memory.</p>
@@ -438,13 +451,14 @@ h1{font-size:clamp(38px,3.8vw,60px)}
   </aside>
   <div class="source">
     <h3>Source code and tests</h3>
-    <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/core/profile.rs#L98-L159">Profiles</a>
+    <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/core/profile.rs#L98-L159">Temperament</a>
+    <a href="https://github.com/jbsalles/Selmem/blob/main/src/core/creative/profile.rs">Memory profiles</a>
     <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/core/model.rs#L32-L79">Clock</a>
     <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/core/model.rs#L709-L805">Settings</a>
     <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/bin/selmemd.rs#L10-L55">Server</a>
   </div>
   <nav class="footnav" aria-label="S2 navigation">
-    <a href="#S1">← Previous · S1</a><a href="#contents" class="seq">Guide · 02 / 29</a><a href="#S3">Next · S3 →</a>
+    <a href="#S1">← Previous · S1</a><a href="#contents" class="seq">Guide · 02 / 30</a><a href="#S3">Next · S3 →</a>
   </nav>
 </article>
 
@@ -476,7 +490,7 @@ h1{font-size:clamp(38px,3.8vw,60px)}
     <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/encode/embed.rs#L1-L84">Embeddings</a>
   </div>
   <nav class="footnav" aria-label="S3 navigation">
-    <a href="#S2">← Previous · S2</a><a href="#contents" class="seq">Guide · 03 / 29</a><a href="#S4">Next · S4 →</a>
+    <a href="#S2">← Previous · S2</a><a href="#contents" class="seq">Guide · 03 / 30</a><a href="#S4">Next · S4 →</a>
   </nav>
 </article>
 
@@ -504,11 +518,11 @@ h1{font-size:clamp(38px,3.8vw,60px)}
     <h3>Source code and tests</h3>
     <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/core/talk.rs#L8-L88">Lifetime</a>
     <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/core/talk.rs#L98-L104">Query</a>
-    <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/engine/mouth.rs#L74-L105">Preparation</a>
+    <a href="https://github.com/jbsalles/Selmem/blob/c70d7c3f793a01958221c78bac34cb9aa382f3ff/src/engine/mouth.rs#L74-L113">Preparation</a>
     <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/engine.rs#L659-L688">Sleep</a>
   </div>
   <nav class="footnav" aria-label="S4 navigation">
-    <a href="#S3">← Previous · S3</a><a href="#contents" class="seq">Guide · 04 / 29</a><a href="#A1">Next · A1 →</a>
+    <a href="#S3">← Previous · S3</a><a href="#contents" class="seq">Guide · 04 / 30</a><a href="#A1">Next · A1 →</a>
   </nav>
 </article>
 
@@ -540,7 +554,7 @@ h1{font-size:clamp(38px,3.8vw,60px)}
     <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/engine.rs#L618-L656">Excerpt</a>
   </div>
   <nav class="footnav" aria-label="A1 navigation">
-    <a href="#S4">← Previous · S4</a><a href="#contents" class="seq">Guide · 05 / 29</a><a href="#A2">Next · A2 →</a>
+    <a href="#S4">← Previous · S4</a><a href="#contents" class="seq">Guide · 05 / 30</a><a href="#A2">Next · A2 →</a>
   </nav>
 </article>
 
@@ -572,7 +586,7 @@ h1{font-size:clamp(38px,3.8vw,60px)}
     <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/engine/ingest.rs#L221-L267">Bonus</a>
   </div>
   <nav class="footnav" aria-label="A2 navigation">
-    <a href="#A1">← Previous · A1</a><a href="#contents" class="seq">Guide · 06 / 29</a><a href="#A3">Next · A3 →</a>
+    <a href="#A1">← Previous · A1</a><a href="#contents" class="seq">Guide · 06 / 30</a><a href="#A3">Next · A3 →</a>
   </nav>
 </article>
 
@@ -604,7 +618,7 @@ h1{font-size:clamp(38px,3.8vw,60px)}
     <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/encode/gate.rs#L364-L419">Exceptions</a>
   </div>
   <nav class="footnav" aria-label="A3 navigation">
-    <a href="#A2">← Previous · A2</a><a href="#contents" class="seq">Guide · 07 / 29</a><a href="#A4">Next · A4 →</a>
+    <a href="#A2">← Previous · A2</a><a href="#contents" class="seq">Guide · 07 / 30</a><a href="#A4">Next · A4 →</a>
   </nav>
 </article>
 
@@ -621,6 +635,7 @@ h1{font-size:clamp(38px,3.8vw,60px)}
     <p>An ordinary fragment below the threshold with no applicable exception creates neither a trace nor an archive record. The engine may reject input before scoring, for instance when annotations conflict. The <code>reason</code> field explains which path it took.</p>
     <h3>New admission</h3>
     <p>The engine creates an <code>ArchiveRecord</code> and a <code>MemoryTrace</code> that points to it. It prepares the core, gist, semantic representation, affect, and recall cues. For an observed excerpt, the core and gist start with the same passage. A <code>Selfhood</code> trace joins the queue for the next sleep cycle.</p>
+    <p>With Adaptive, an eligible admission also contributes to cue counts. A link between rhythm and absence may be routine in one history and surprising in another.</p>
     <h3>Direct support and multiple fragments</h3>
     <p>Corroboration can return <code>kept = true</code> and <code>kept_n = 0</code> with an existing identifier. For multiple fragments, the decision aggregates admissions and exposes the first retained identifier. The number of retained fragments is available separately.</p>
   </div>
@@ -632,11 +647,12 @@ h1{font-size:clamp(38px,3.8vw,60px)}
     <h3>Source code and tests</h3>
     <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/engine/ingest.rs#L180-L204">Direct support</a>
     <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/encode/gate.rs#L279-L312">Aggregation</a>
+    <a href="https://github.com/jbsalles/Selmem/blob/c70d7c3f793a01958221c78bac34cb9aa382f3ff/src/encode/gate.rs#L650-L664">Cue counts</a>
     <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/encode/gate.rs#L420-L615">Write</a>
     <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/core/store.rs#L73-L80">Queue</a>
   </div>
   <nav class="footnav" aria-label="A4 navigation">
-    <a href="#A3">← Previous · A3</a><a href="#contents" class="seq">Guide · 08 / 29</a><a href="#B1">Next · B1 →</a>
+    <a href="#A3">← Previous · A3</a><a href="#contents" class="seq">Guide · 08 / 30</a><a href="#B1">Next · B1 →</a>
   </nav>
 </article>
 
@@ -672,7 +688,7 @@ h1{font-size:clamp(38px,3.8vw,60px)}
     <a href="https://github.com/jbsalles/Selmem/blob/68fe7950bb4c4ec6a8ab62d05e7f222d0c97717a/src/dream/incremental.rs#L446-L513">Decision</a>
   </div>
   <nav class="footnav" aria-label="B1 navigation">
-    <a href="#A4">← Previous · A4</a><a href="#contents" class="seq">Guide · 09 / 29</a><a href="#B2">Next · B2 →</a>
+    <a href="#A4">← Previous · A4</a><a href="#contents" class="seq">Guide · 09 / 30</a><a href="#B2">Next · B2 →</a>
   </nav>
 </article>
 
@@ -707,7 +723,7 @@ h1{font-size:clamp(38px,3.8vw,60px)}
     <a href="https://github.com/jbsalles/Selmem/blob/68fe7950bb4c4ec6a8ab62d05e7f222d0c97717a/src/dream/families.rs">Dirty families</a>
   </div>
   <nav class="footnav" aria-label="B2 navigation">
-    <a href="#B1">← Previous · B1</a><a href="#contents" class="seq">Guide · 10 / 29</a><a href="#B3">Next · B3 →</a>
+    <a href="#B1">← Previous · B1</a><a href="#contents" class="seq">Guide · 10 / 30</a><a href="#B3">Next · B3 →</a>
   </nav>
 </article>
 
@@ -717,7 +733,7 @@ h1{font-size:clamp(38px,3.8vw,60px)}
     <h2 id="B3-title">Deep sleep</h2>
     <h3 class="question">In what order can a memory change?</h3>
     <p class="intro">The deep branch runs several operations on the same store. Their order determines which information each step can use.</p>
-    <ol class="flow" aria-label="Steps"><li>Confabulation and axioms</li><li>Prototypes and retelling</li><li>Merge</li></ol>
+    <ol class="flow" aria-label="Steps"><li>Confabulation and axioms</li><li>Prototypes and retelling</li><li>Merge and incubate</li></ol>
   </header>
   <div class="copy">
     <h3>1 and 2 · Fill gaps and extract patterns</h3>
@@ -726,6 +742,9 @@ h1{font-size:clamp(38px,3.8vw,60px)}
     <p>The engine recomputes prototypes (dirty schemas and periodic clean reviews in resumable mode) and may move some peripheral accounts toward the center. The narrator can consult up to three neighbors and a central episode if available. The evaluator rejects inconclusive rewrites. A validated account may leave a separate interpretation.</p>
     <h3>5 · Merge episodes</h3>
     <p>Within a schema, the default minimum similarity is 0.32. Personal stakes, dates, origins, and protections can block a merge. The absorbed episode becomes <code>Myth</code>. The surviving core can gain up to four additional words after validation.</p>
+    <h3>Incubate possible links</h3>
+    <p>At the close of deep sleep, Adaptive examines up to 128 trace IDs and can run one further cycle over up to 1,024 IDs. Stored ideas point to sources. <a href="#C3c">Later recall</a> checks them again. Light sleep skips incubation.</p>
+
   </div>
   <aside class="note">
     <h3>Why order matters</h3>
@@ -739,9 +758,10 @@ h1{font-size:clamp(38px,3.8vw,60px)}
     <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/dream/merge.rs#L87-L168">Merge</a>
     <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/dream/merge.rs#L278-L303">Core</a>
     <a href="https://github.com/jbsalles/Selmem/blob/68fe7950bb4c4ec6a8ab62d05e7f222d0c97717a/src/dream/incremental.rs">Resumable phases</a>
+    <a href="https://github.com/jbsalles/Selmem/blob/c70d7c3f793a01958221c78bac34cb9aa382f3ff/src/dream/creative.rs">Incubation</a>
   </div>
   <nav class="footnav" aria-label="B3 navigation">
-    <a href="#B2">← Previous · B2</a><a href="#contents" class="seq">Guide · 11 / 29</a><a href="#B3b">Next · B3b →</a>
+    <a href="#B2">← Previous · B2</a><a href="#contents" class="seq">Guide · 11 / 30</a><a href="#B3b">Next · B3b →</a>
   </nav>
 </article>
 
@@ -773,7 +793,7 @@ h1{font-size:clamp(38px,3.8vw,60px)}
     <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/recall/interpretation/consolidated.rs#L35-L79">Interpretation</a>
   </div>
   <nav class="footnav" aria-label="B3b navigation">
-    <a href="#B3">← Previous · B3</a><a href="#contents" class="seq">Guide · 12 / 29</a><a href="#B4">Next · B4 →</a>
+    <a href="#B3">← Previous · B3</a><a href="#contents" class="seq">Guide · 12 / 30</a><a href="#B4">Next · B4 →</a>
   </nav>
 </article>
 
@@ -805,7 +825,7 @@ h1{font-size:clamp(38px,3.8vw,60px)}
     <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/dream/night.rs#L153-L176">Report</a>
   </div>
   <nav class="footnav" aria-label="B4 navigation">
-    <a href="#B3b">← Previous · B3b</a><a href="#contents" class="seq">Guide · 13 / 29</a><a href="#C1">Next · C1 →</a>
+    <a href="#B3b">← Previous · B3b</a><a href="#contents" class="seq">Guide · 13 / 30</a><a href="#C1">Next · C1 →</a>
   </nav>
 </article>
 
@@ -823,7 +843,7 @@ h1{font-size:clamp(38px,3.8vw,60px)}
     <h3>Creative and mixed requests</h3>
     <p><code>Creative</code> looks for sources that can inform a new task, with a separate interpretation when eligible. <code>FactualCreative</code> handles the factual question first and can then look for an analogy. The two parts can have distinct retrieval queries.</p>
     <h3>Context and scope</h3>
-    <p><code>open_mouth</code> detects English and French expressions. The application can override the mode and supply verified context facets for this response. The private HTTP interface accepts these parameters. The visitor interface infers intent from the text.</p>
+    <p><code>open_mouth</code> detects English and French expressions. The application can override the mode and supply verified context facets for this response. The private HTTP interface accepts these parameters. The visitor interface infers intent from the text. Factual and mixed requests skip the <a href="#C3c">creative workspace</a>. An explicit decision can receive a two-note comparison within 160 words, without a preferred creative direction.</p>
   </div>
   <aside class="note">
     <h3>A mixed request</h3>
@@ -831,13 +851,13 @@ h1{font-size:clamp(38px,3.8vw,60px)}
   </aside>
   <div class="source">
     <h3>Source code and tests</h3>
-    <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/recall/intent.rs#L15-L92">Intents</a>
-    <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/recall/intent.rs#L117-L138">Query split</a>
+    <a href="https://github.com/jbsalles/Selmem/blob/c70d7c3f793a01958221c78bac34cb9aa382f3ff/src/recall/intent.rs#L15-L83">Intents</a>
+    <a href="https://github.com/jbsalles/Selmem/blob/c70d7c3f793a01958221c78bac34cb9aa382f3ff/src/recall/intent.rs#L231-L251">Query split</a>
     <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/engine.rs#L1000-L1074">Scope</a>
     <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/net/api/experience.rs#L29-L67">Server</a>
   </div>
   <nav class="footnav" aria-label="C1 navigation">
-    <a href="#B4">← Previous · B4</a><a href="#contents" class="seq">Guide · 14 / 29</a><a href="#C2">Next · C2 →</a>
+    <a href="#B4">← Previous · B4</a><a href="#contents" class="seq">Guide · 14 / 30</a><a href="#C2">Next · C2 →</a>
   </nav>
 </article>
 
@@ -853,7 +873,7 @@ h1{font-size:clamp(38px,3.8vw,60px)}
     <h3>Build the query</h3>
     <p>The conversation topic can clarify a question. For cued decisions, <code>open_mouth_in_context_cued</code> can add up to four applicable belief accounts. Supplying explicit context alone does not trigger this expansion. Ordinary retrieval excludes masked and latent traces, among others.</p>
     <h3>Discover candidates</h3>
-    <p>Adaptive mode nominates candidates using lexical postings, vector signatures, salience and graph neighbors. Native ranking and evidence checks still select what reaches the actor. Factual, marked/lineage and small-book routes remain exhaustive. The quota is not a hard limit on disk reads or all work.</p>
+    <p>The adaptive index can run under any memory profile. It nominates candidates using lexical postings, vector signatures, salience and graph neighbors. Native ranking and evidence checks still select what reaches the actor. Factual, marked/lineage and small-book routes remain exhaustive. The quota is not a hard limit on disk reads or all work.</p>
     <h3>Choose a scoring rule</h3>
     <p>For decisions, the base score weights similarity at 50%, access at 25%, and emotional proximity at 25%, before further adjustments. Factual retrieval combines topical relevance, lexical overlap, and access. Creative transfer can also incorporate an observed effect and an interpretation.</p>
     <h3>Reduce repetition</h3>
@@ -865,14 +885,14 @@ h1{font-size:clamp(38px,3.8vw,60px)}
   </aside>
   <div class="source">
     <h3>Source code and tests</h3>
-    <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/engine/mouth.rs#L74-L113">Cues</a>
+    <a href="https://github.com/jbsalles/Selmem/blob/c70d7c3f793a01958221c78bac34cb9aa382f3ff/src/engine/mouth.rs#L77-L113">Cues</a>
     <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/encode/scoring.rs#L203-L225">Base score</a>
     <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/recall/retrieve/ranking.rs#L33-L256">Ranking</a>
     <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/recall/retrieve.rs#L145-L155">Thresholds</a>
     <a href="https://github.com/jbsalles/Selmem/blob/68fe7950bb4c4ec6a8ab62d05e7f222d0c97717a/src/core/index.rs">Adaptive index</a>
   </div>
   <nav class="footnav" aria-label="C2 navigation">
-    <a href="#C1">← Previous · C1</a><a href="#contents" class="seq">Guide · 15 / 29</a><a href="#C3">Next · C3 →</a>
+    <a href="#C1">← Previous · C1</a><a href="#contents" class="seq">Guide · 15 / 30</a><a href="#C3">Next · C3 →</a>
   </nav>
 </article>
 
@@ -898,13 +918,13 @@ h1{font-size:clamp(38px,3.8vw,60px)}
   </aside>
   <div class="source">
     <h3>Source code and tests</h3>
-    <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/engine/mouth.rs#L102-L114">Routing</a>
-    <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/recall/intent.rs#L140-L153">Evidence</a>
+    <a href="https://github.com/jbsalles/Selmem/blob/c70d7c3f793a01958221c78bac34cb9aa382f3ff/src/engine/mouth.rs#L14-L74">Routing</a>
+    <a href="https://github.com/jbsalles/Selmem/blob/c70d7c3f793a01958221c78bac34cb9aa382f3ff/src/recall/intent.rs#L253-L267">Evidence</a>
     <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/recall/pull.rs#L84-L209">Checks</a>
     <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/dream/drift.rs#L4-L49">Write</a>
   </div>
   <nav class="footnav" aria-label="C3 navigation">
-    <a href="#C2">← Previous · C2</a><a href="#contents" class="seq">Guide · 16 / 29</a><a href="#C3b">Next · C3b →</a>
+    <a href="#C2">← Previous · C2</a><a href="#contents" class="seq">Guide · 16 / 30</a><a href="#C3b">Next · C3b →</a>
   </nav>
 </article>
 
@@ -939,14 +959,58 @@ h1{font-size:clamp(38px,3.8vw,60px)}
   </aside>
   <div class="source">
     <h3>Source code and tests</h3>
-    <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/recall/intent.rs#L155-L179">Effect</a>
+    <a href="https://github.com/jbsalles/Selmem/blob/c70d7c3f793a01958221c78bac34cb9aa382f3ff/src/recall/intent.rs#L270-L292">Effect</a>
     <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/core/self_model/practice.rs#L5-L39">Contrast</a>
     <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/recall/retrieve/selection.rs#L34-L201">Selection</a>
     <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/recall/creative.rs#L17-L54">Review</a>
-    <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/recall/memory_context.rs#L769-L785">Delivery</a>
+    <a href="https://github.com/jbsalles/Selmem/blob/c70d7c3f793a01958221c78bac34cb9aa382f3ff/src/recall/memory_context.rs#L815-L831">Delivery</a>
   </div>
   <nav class="footnav" aria-label="C3b navigation">
-    <a href="#C3">← Previous · C3</a><a href="#contents" class="seq">Guide · 17 / 29</a><a href="#C4">Next · C4 →</a>
+    <a href="#C3">← Previous · C3</a><a href="#contents" class="seq">Guide · 17 / 30</a><a href="#C3c">Next · C3c →</a>
+  </nav>
+</article>
+
+<article class="article" id="C3c" aria-labelledby="C3c-title">
+  <header>
+    <div class="overline"><b>C3c</b> Recall and response <a href="#diagram">↑ Diagram</a></div>
+    <h2 id="C3c-title">Adaptive creative recall</h2>
+    <h3 class="question">How can a past experience suggest a new action without becoming a fact?</h3>
+    <p class="intro">Imagine a curator asking Claire to make a portrait without showing the sitter. A memory of worn floorboards could suggest showing someone through the marks left by a daily routine.</p>
+    <ol class="flow" aria-label="Creative readout"><li>Recognize the task</li><li>Find a supported link</li><li>Fit whole notes</li></ol>
+  </header>
+  <div class="copy">
+    <h3>1 · Read the request</h3>
+    <p>English and French rules look for an action and its product, or a teaching goal with a constraint. “Make a portrait” invites invention. “Who made the portrait?” asks for evidence. Minimal uses the same <a href="#C1">intent rules</a>.</p>
+    <h3>2 · Follow a connection</h3>
+    <p>Adaptive reuses the turn’s ranking. A directly relevant episode can lead to another through a shared constraint, a reversal or an idea retained during <a href="#B3">deep sleep</a>. Each source must still be accessible and compatible with the request. The sealed archive stays closed.</p>
+    <h3>3 · Choose a possible action</h3>
+    <p>Two independent notes can support several operations. The engine considers coherence and how surprising their cues are in this particular history. Each operation’s best candidate can receive up to 18% extra weight. The request determines the variation. Fatigue and confidence from prior trials reduce it.</p>
+    <h3>4 · Check the final context</h3>
+    <p>With more than 24 slots and a word budget above 3,200, the first pass uses up to 1,024 spare words. The allowance doubles while notes remain. After overflow the engine tries one intermediate size and keeps the last complete fit. The optional token limit covers the entire serialized memory.</p>
+    <p>The narrator sees <code>creative_workspace</code> labeled <code>hypotheses_only</code>. Only a direction that survives delivery can receive <a href="#P3">feedback from a real trial</a>.</p>
+  </div>
+  <aside class="note">
+    <h3>Six slots, one exchange</h3>
+    <p>Suppose six direct sources already fill the limit. The first four stay. A protected comparison also keeps its place.</p>
+    <div role="group" class="slots" aria-label="Example with six distinct source IDs">
+      <p>Direct sources</p>
+      <div><span>A</span><span>B</span><span>C</span><span>D</span><span>E</span><b>F</b></div>
+      <p>After a link from B to G</p>
+      <div><span>A</span><span>B</span><span>C</span><span>D</span><em>G</em><b>F</b></div>
+    </div>
+    <p><strong>F</strong> is protected. The new source <strong>G</strong> replaces E only if the complete workspace fits. B appears in both paths and counts once. At most the last third of direct episodes can be exchanged.</p>
+    <p>With no usable link, the original context survives. This example illustrates the rule. Claire’s default limit is four sources.</p>
+    <p><a href="experiments.html#memory-profiles">See the 30-brief comparison →</a></p>
+  </aside>
+  <div class="source">
+    <h3>Source code and tests</h3>
+    <a href="https://github.com/jbsalles/Selmem/blob/main/src/recall/intent.rs">Intent</a>
+    <a href="https://github.com/jbsalles/Selmem/blob/main/src/recall/retrieve/automatic.rs">Allocation and expansion</a>
+    <a href="https://github.com/jbsalles/Selmem/blob/main/src/core/creative/search.rs">Operation ranking</a>
+    <a href="https://github.com/jbsalles/Selmem/blob/main/tests/adaptive_profiles.rs">Profile tests</a>
+  </div>
+  <nav class="footnav" aria-label="C3c navigation">
+    <a href="#C3b">← Previous · C3b</a><a href="#contents" class="seq">Guide · 18 / 30</a><a href="#C4">Next · C4 →</a>
   </nav>
 </article>
 
@@ -960,7 +1024,7 @@ h1{font-size:clamp(38px,3.8vw,60px)}
   </header>
   <div class="copy">
     <h3>Apply the budget</h3>
-    <p>By default, the structured format allows four episodes, 160 words per episode, and 600 words of content overall. An additional limit can apply to the serialized text. Its default counter measures UTF-8 bytes. A separate interpretation requires its complete sources.</p>
+    <p>By default, the structured format allows four episodes, 160 words per episode, and 600 words of content overall. An additional limit can apply to the serialized text. Its default counter measures UTF-8 bytes. A separate interpretation requires its complete sources. The <a href="#C3c">creative workspace</a> shares the source and word limits with ordinary episodes. Its suggestions never serve as factual evidence.</p>
     <h3>Produce a reply</h3>
     <p>The narrator can answer directly. In HTTP comparison mode, it evaluates three proposals. Violations, utility or feasibility below 2 out of 4, or a quality gap greater than 0.75 disqualify an option before the final ranking accounts for experience.</p>
     <h3>Close or cancel</h3>
@@ -972,14 +1036,14 @@ h1{font-size:clamp(38px,3.8vw,60px)}
   </aside>
   <div class="source">
     <h3>Source code and tests</h3>
-    <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/recall/memory_context.rs#L43-L94">Budget</a>
-    <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/recall/memory_context.rs#L582-L704">Filtering</a>
+    <a href="https://github.com/jbsalles/Selmem/blob/c70d7c3f793a01958221c78bac34cb9aa382f3ff/src/recall/memory_context.rs#L43-L94">Budget</a>
+    <a href="https://github.com/jbsalles/Selmem/blob/c70d7c3f793a01958221c78bac34cb9aa382f3ff/src/recall/memory_context.rs#L590-L747">Filtering</a>
     <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/recall/choice/mod.rs#L499-L529">Selection</a>
     <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/engine.rs#L1089-L1129">Closing</a>
     <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/engine.rs#L1194-L1229">Rehearsal</a>
   </div>
   <nav class="footnav" aria-label="C4 navigation">
-    <a href="#C3b">← Previous · C3b</a><a href="#contents" class="seq">Guide · 18 / 29</a><a href="#C4b">Next · C4b →</a>
+    <a href="#C3c">← Previous · C3c</a><a href="#contents" class="seq">Guide · 19 / 30</a><a href="#C4b">Next · C4b →</a>
   </nav>
 </article>
 
@@ -1006,13 +1070,13 @@ h1{font-size:clamp(38px,3.8vw,60px)}
   <div class="source">
     <h3>Source code and tests</h3>
     <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/recall/http.rs#L239-L266">Activation</a>
-    <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/recall/intent.rs#L94-L115">Verbs</a>
+    <a href="https://github.com/jbsalles/Selmem/blob/c70d7c3f793a01958221c78bac34cb9aa382f3ff/src/recall/intent.rs#L98-L228">Verbs</a>
     <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/recall/choice/mod.rs#L17-L97">Modes</a>
     <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/recall/choice/mod.rs#L165-L185">Quality</a>
     <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/recall/choice/mod.rs#L499-L529">Selection</a>
   </div>
   <nav class="footnav" aria-label="C4b navigation">
-    <a href="#C4">← Previous · C4</a><a href="#contents" class="seq">Guide · 19 / 29</a><a href="#M1">Next · M1 →</a>
+    <a href="#C4">← Previous · C4</a><a href="#contents" class="seq">Guide · 20 / 30</a><a href="#M1">Next · M1 →</a>
   </nav>
 </article>
 
@@ -1045,7 +1109,7 @@ h1{font-size:clamp(38px,3.8vw,60px)}
     <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/core/self_model/consolidation.rs#L227-L257">Derivation</a>
   </div>
   <nav class="footnav" aria-label="M1 navigation">
-    <a href="#C4b">← Previous · C4b</a><a href="#contents" class="seq">Guide · 20 / 29</a><a href="#M2">Next · M2 →</a>
+    <a href="#C4b">← Previous · C4b</a><a href="#contents" class="seq">Guide · 21 / 30</a><a href="#M2">Next · M2 →</a>
   </nav>
 </article>
 
@@ -1078,7 +1142,7 @@ h1{font-size:clamp(38px,3.8vw,60px)}
     <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/engine.rs#L812-L839">Identity</a>
   </div>
   <nav class="footnav" aria-label="M2 navigation">
-    <a href="#M1">← Previous · M1</a><a href="#contents" class="seq">Guide · 21 / 29</a><a href="#M3">Next · M3 →</a>
+    <a href="#M1">← Previous · M1</a><a href="#contents" class="seq">Guide · 22 / 30</a><a href="#M3">Next · M3 →</a>
   </nav>
 </article>
 
@@ -1092,9 +1156,11 @@ h1{font-size:clamp(38px,3.8vw,60px)}
   </header>
   <div class="copy">
     <h3>Structural proximity</h3>
-    <p>The <code>edges</code> graph connects neighboring traces. Each explicit link is symmetric; SQLite stores one row per pair. Adaptive mode uses implicit membership for new shared-cue and shared-schema relationships instead of materializing pairwise edges. Learned co-recall and merge edges remain separate; existing explicit edges are retained.</p>
+    <p>The <code>edges</code> graph connects neighboring traces. Each explicit link is symmetric; SQLite stores one row per pair. The adaptive index uses implicit membership for new shared-cue and shared-schema relationships instead of materializing pairwise edges. Learned co-recall and merge edges remain separate; existing explicit edges are retained.</p>
     <h3>Learned co-recall</h3>
     <p>The <code>associations</code> graph has separate controls for learning and using links. Eligible joint recall can strengthen a pair of distinct origins. Its weight has a 30-day half-life. Up to two previously selected cues can guide reconstruction. The link adds no points directly to the initial ranking.</p>
+    <h3>Incubated links</h3>
+    <p>A creative hypothesis links two source IDs to a possible operation. A later request can reuse the pair and choose a different operation. A link cannot make a hidden source available.</p>
     <h3>Corroboration and history</h3>
     <p><code>observation_evidence</code> groups identified confirmations and variants. Collection is optional. The <code>operations</code> log records transformations and their sources. The <code>drifts</code> log describes changes in the account or its emotional tone.</p>
   </div>
@@ -1112,7 +1178,7 @@ h1{font-size:clamp(38px,3.8vw,60px)}
     <a href="https://github.com/jbsalles/Selmem/blob/68fe7950bb4c4ec6a8ab62d05e7f222d0c97717a/src/core/store.rs">Sparse membership</a>
   </div>
   <nav class="footnav" aria-label="M3 navigation">
-    <a href="#M2">← Previous · M2</a><a href="#contents" class="seq">Guide · 22 / 29</a><a href="#M4">Next · M4 →</a>
+    <a href="#M2">← Previous · M2</a><a href="#contents" class="seq">Guide · 23 / 30</a><a href="#M4">Next · M4 →</a>
   </nav>
 </article>
 
@@ -1144,7 +1210,7 @@ h1{font-size:clamp(38px,3.8vw,60px)}
     <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/persist/sqlite.rs#L405-L424">SQLite</a>
   </div>
   <nav class="footnav" aria-label="M4 navigation">
-    <a href="#M3">← Previous · M3</a><a href="#contents" class="seq">Guide · 23 / 29</a><a href="#P1">Next · P1 →</a>
+    <a href="#M3">← Previous · M3</a><a href="#contents" class="seq">Guide · 24 / 30</a><a href="#P1">Next · P1 →</a>
   </nav>
 </article>
 
@@ -1176,7 +1242,7 @@ h1{font-size:clamp(38px,3.8vw,60px)}
     <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/engine.rs#L106-L183">Rules</a>
   </div>
   <nav class="footnav" aria-label="P1 navigation">
-    <a href="#M4">← Previous · M4</a><a href="#contents" class="seq">Guide · 24 / 29</a><a href="#P2">Next · P2 →</a>
+    <a href="#M4">← Previous · M4</a><a href="#contents" class="seq">Guide · 25 / 30</a><a href="#P2">Next · P2 →</a>
   </nav>
 </article>
 
@@ -1194,7 +1260,7 @@ h1{font-size:clamp(38px,3.8vw,60px)}
     <h3>Write the state</h3>
     <p>The state includes the store, profile, mood, persistent settings, and clock. SQLite writes changed parent records and their dependent rows in one transaction; the first ordinary save or a bulk replacement can require a full synchronization. SELMEM1 remains a full snapshot. Some metadata, including the association graph, still requires whole-value serialization.</p>
     <h3>Reopen an instance</h3>
-    <p><code>open</code> restores the saved profile. If the embedding space has changed, the engine recomputes vectors. The host reconfigures services, secrets, and runtime settings. The conversation starts empty. The host must also restore the authorities for normative rules.</p>
+    <p><code>open</code> restores the saved profile. SQLite stores creative hypotheses and trials separately. Books without a creative header reopen in Minimal. Earlier v1 and v2 headers preserve their switches in Experimental. The v3 header records the memory profile and switches. If the embedding space has changed, the engine recomputes vectors. The host reconfigures services, secrets, and runtime settings. The conversation starts empty. The host must also restore the authorities for normative rules.</p>
     <h3>Access cold payloads</h3>
     <p><code>open_paged()</code> enables adaptive retrieval and keeps Cold, Myth and Latent trace payloads and sealed archives on disk until accessed. <code>checkpoint_paged()</code> commits changes before evicting clean cold payloads. The index contains lived representations, never archived verbatim text. Paging is not encryption or erasure.</p>
     <h3>Resume a night</h3>
@@ -1214,10 +1280,11 @@ h1{font-size:clamp(38px,3.8vw,60px)}
     <a href="https://github.com/jbsalles/Selmem/blob/68fe7950bb4c4ec6a8ab62d05e7f222d0c97717a/src/persist/sqlite.rs#L340-L454">SQLite</a>
     <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/persist/snapshot.rs#L13-L22">State</a>
     <a href="https://github.com/jbsalles/Selmem/blob/68fe7950bb4c4ec6a8ab62d05e7f222d0c97717a/src/persist/sqlite/sleep.rs">Checkpoint rows</a>
+    <a href="https://github.com/jbsalles/Selmem/blob/c70d7c3f793a01958221c78bac34cb9aa382f3ff/src/persist/sqlite.rs#L463-L485">Hypotheses and trials</a>
     <a href="https://github.com/jbsalles/Selmem/blob/68fe7950bb4c4ec6a8ab62d05e7f222d0c97717a/src/core/tracked.rs">Cold pages</a>
   </div>
   <nav class="footnav" aria-label="P2 navigation">
-    <a href="#P1">← Previous · P1</a><a href="#contents" class="seq">Guide · 25 / 29</a><a href="#P3">Next · P3 →</a>
+    <a href="#P1">← Previous · P1</a><a href="#contents" class="seq">Guide · 26 / 30</a><a href="#P3">Next · P3 →</a>
   </nav>
 </article>
 
@@ -1232,7 +1299,10 @@ h1{font-size:clamp(38px,3.8vw,60px)}
   <div class="copy">
     <h3>Describe a trial</h3>
     <p>The private <code>POST /experience</code> endpoint accepts a source, observation identifier, context, circumstances, event, and exact excerpt. The <code>action_effect</code> field links an action to its effect. The server then calls <code>record_action_result</code>. An ordinary observation can also enter without an action.</p>
+    <h3>Credit a creative operation</h3>
+    <p>The Rust host can keep <code>MouthDraft.creative_intent</code> and call <code>record_creative_result</code> after trying that direction. The engine checks its sources and rejects a repeated trial. Generating a reply has no reward.</p>
     <h3>Anticipate an effect</h3>
+
     <p>Attested trials can bypass the ordinary threshold. Two matching outcomes under the same conditions can establish an expectation if they form a majority, even without prior co-recall. The engine also checks that supporting trials remain available.</p>
     <h3>Learn a trade-off</h3>
     <p>The <code>choice</code> field adds the benefit, cost, viable alternative, and host verdict. A preference requires at least two acceptances. They must outnumber rejections of that choice plus acceptances of the opposite choice. A tie suspends the preference.</p>
@@ -1247,9 +1317,10 @@ h1{font-size:clamp(38px,3.8vw,60px)}
     <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/engine.rs#L537-L601">Outcome</a>
     <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/core/self_model/action_effect.rs#L252-L353">Effect</a>
     <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/core/self_model/practice.rs#L41-L81">Trade-off</a>
+    <a href="https://github.com/jbsalles/Selmem/blob/c70d7c3f793a01958221c78bac34cb9aa382f3ff/src/engine/creative.rs#L321-L359">Creative outcome</a>
   </div>
   <nav class="footnav" aria-label="P3 navigation">
-    <a href="#P2">← Previous · P2</a><a href="#contents" class="seq">Guide · 26 / 29</a><a href="#X1">Next · X1 →</a>
+    <a href="#P2">← Previous · P2</a><a href="#contents" class="seq">Guide · 27 / 30</a><a href="#X1">Next · X1 →</a>
   </nav>
 </article>
 
@@ -1281,7 +1352,7 @@ h1{font-size:clamp(38px,3.8vw,60px)}
     <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/recall/interpretation/consolidated.rs#L90-L121">Cue</a>
   </div>
   <nav class="footnav" aria-label="X1 navigation">
-    <a href="#P3">← Previous · P3</a><a href="#contents" class="seq">Guide · 27 / 29</a><a href="#X2">Next · X2 →</a>
+    <a href="#P3">← Previous · P3</a><a href="#contents" class="seq">Guide · 28 / 30</a><a href="#X2">Next · X2 →</a>
   </nav>
 </article>
 
@@ -1313,7 +1384,7 @@ h1{font-size:clamp(38px,3.8vw,60px)}
     <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/net/api/experience.rs#L166-L205">Retry</a>
   </div>
   <nav class="footnav" aria-label="X2 navigation">
-    <a href="#X1">← Previous · X1</a><a href="#contents" class="seq">Guide · 28 / 29</a><a href="#X3">Next · X3 →</a>
+    <a href="#X1">← Previous · X1</a><a href="#contents" class="seq">Guide · 29 / 30</a><a href="#X3">Next · X3 →</a>
   </nav>
 </article>
 
@@ -1341,12 +1412,12 @@ h1{font-size:clamp(38px,3.8vw,60px)}
     <h3>Source code and tests</h3>
     <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/recall/retrieve.rs#L51-L92">Diagnostics</a>
     <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/engine.rs#L1076-L1088">Read-only probe</a>
-    <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/recall/memory_context.rs#L622-L703">Context</a>
-    <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/recall/memory_context.rs#L769-L785">Pair</a>
+    <a href="https://github.com/jbsalles/Selmem/blob/c70d7c3f793a01958221c78bac34cb9aa382f3ff/src/recall/memory_context.rs#L604-L747">Context</a>
+    <a href="https://github.com/jbsalles/Selmem/blob/c70d7c3f793a01958221c78bac34cb9aa382f3ff/src/recall/memory_context.rs#L815-L831">Pair</a>
     <a href="https://github.com/jbsalles/Selmem/blob/d8be1f6e5ef35f54dd4b738476f72181b3ac3cf6/src/recall/choice/mod.rs#L499-L529">Selection</a>
   </div>
   <nav class="footnav" aria-label="X3 navigation">
-    <a href="#X2">← Previous · X2</a><a href="#contents" class="seq">Guide · 29 / 29</a><a href="#diagram">Diagram →</a>
+    <a href="#X2">← Previous · X2</a><a href="#contents" class="seq">Guide · 30 / 30</a><a href="#diagram">Diagram →</a>
   </nav>
 </article>
 </main>

@@ -1,6 +1,6 @@
 # Lifetime recall and incremental sleep lab v2
 
-For [Adaptive, Minimal and raw BM25](PROFILES.md), run `bash experiments/vangogh-realistic/run-profiles.sh`. The `profiles` mode compares runtime readouts. The singular `profile` mode below measures sleep performance.
+For [Adaptive, Minimal and raw BM25 V2](PROFILES-V2.md), run `bash experiments/vangogh-realistic/run-profiles-v2.sh`. The standalone `profiles-v2` binary reads the same Lifetime book and compares each brief with the [V1 reference](PROFILES.md#observed-readout). The earlier `profiles` mode uses the smaller limits with whichever engine is checked out. The singular `profile` mode measures sleep performance.
 
 For the [Creative 64k offline sweep](creative-64k/README.md), use
 `bash experiments/vangogh-realistic/run-creative-64k.sh`. This separate mode

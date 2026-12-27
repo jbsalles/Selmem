@@ -1,8 +1,26 @@
-# Adaptive, Minimal and raw BM25 on Lifetime 001
+# Adaptive, Minimal and raw BM25 on Lifetime 001 · V1
 
 This offline comparison asks whether switching memory profiles changes what a model would receive for the same task and how much those contexts differ from raw retrieval. It measures readout on a fixed past. It cannot measure how a lifetime lived under each policy would have changed that past.
 
+## Observed readout
+
+The original run prepared 90 memory blocks with no model requests. Each arm saw the same 30 development briefs under a 16,000-token ceiling.
+
+| V1 condition | Mean memory tokens | Creative routes | Workspaces | Preferred directions |
+| --- | ---: | ---: | ---: | ---: |
+| Adaptive | 5,476 | 24 | 23 | 17 |
+| Minimal | 3,627 | 24 | 0 | 0 |
+| Raw BM25 | 15,930 | — | — | — |
+
+The two SelMem profiles produced different memory JSON on 24 briefs. Their source sets differed on 21. Both factual controls gave identical SelMem blocks and no creative direction. Raw BM25 retrieves attributed events directly from the input stream.
+
+Of 17 preferred directions, nine reused an incubated pair and two retained the exact incubated operation. Seven were analogies, three recombinations, three constraint transfers, two perspective shifts and two abstractions. These counts describe the memory block. No writer has been evaluated on these blocks.
+
+Seven Adaptive readouts filled all 32 direct slots. Relative to Minimal, these added 12 sources across seven briefs, or 1.71 per brief. V2 examines these same briefs separately. The [paired reference](profiles-v2/reference.jsonl) retains V1 counts and operation labels. [V2 protocol](PROFILES-V2.md) documents the larger limits, raw BM25 check and measurements.
+
 ## Prepare
+
+The V1 launcher uses the engine in the current checkout. Running it after the routing changes tests the old limits with the updated engine. Use the saved reference for historical comparisons. To prepare the latest study, use [run-profiles-v2.sh](run-profiles-v2.sh).
 
 Run from the repository root on Linux with Bash, Cargo, SQLite development files, flock, jq, sha256sum, tar and the existing Van Gogh lab dependencies cached.
 
@@ -14,7 +32,7 @@ The default input root is `experiments/vangogh-realistic/results/lifetime-001`. 
 
 ```bash
 LIFETIME_ROOT=/path/to/lifetime-001 \
-PROFILES_RUN=/tmp/selmem-profiles-002 \
+PROFILES_RUN=/tmp/selmem-profiles-001-repeat \
 bash experiments/vangogh-realistic/run-profiles.sh
 ```
 
@@ -22,7 +40,7 @@ Close the original writer first. Keep `replay/memory.sqlite`, `replay/summary.js
 
 ## Protocol
 
-* Use the same [30 briefs](creative-64k/briefs.txt) as Creative Focus, unchanged. They are repeated benchmark tasks. The experiment keeps the automatic English intent classifier. The current version routes 24 briefs to Creative and six to Decision. Retain all 30 in the primary comparison. Report the two groups separately as a diagnostic.
+* Use the same [30 briefs](creative-64k/briefs.txt) as Creative Focus, unchanged. They are repeated benchmark tasks. The experiment keeps the automatic English intent classifier. The original V1 engine routed 24 briefs to Creative and six to Decision. Retain all 30 in the primary comparison. Report the two groups separately as a diagnostic.
 * The original file is copied and verified by SHA-256. Only the copy is opened by SQLite. The replay clock stays at the end of period 903. The expected snapshot has 8,966 traces and 11,151 input events. No working conversation, external narrator or self-reward is used.
 * Before reading any brief, initialize missing personal surprise tables from eligible surviving traces. Run 100 bounded incubation cycles once in RAM. These cycles can produce hypotheses without replaying experience, rewriting episodes, advancing time or running sleep. Record this cost separately. This approximates a warmed Adaptive book. Lost experiences and historical preferences cannot be reconstructed this way.
 * Both profiles use the engine's read-only mouth, with the same 512 candidates per lane, up to 32 episodes, 160 words per episode and 8,500 memory words. The token limit applies to the complete serialized memory JSON, including metadata and any creative workspace. Compare the same engine state by switching profiles between probes. Check the clock and creative counters after every read. No changes are checkpointed.

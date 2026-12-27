@@ -11,6 +11,8 @@ For originality alone, adaptive recall and the no-memory control tied for first.
 [How recall works](../../ARCHITECTURE.md#creative-recall-from-direct-seeds) ·
 [Offline protocol](RECALL-LAB.md)
 
+Here “Adaptive” names the lexical expansion condition in the original pilot. The [Adaptive memory profile](../../docs/CREATIVE_DYNAMICS.md#automatic-memory-profiles) came later and combines several mechanisms.
+
 ## What the model received
 
 The [Lifetime replay](LIFETIME.md) used the available mixture of 903 letters

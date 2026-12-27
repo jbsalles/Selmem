@@ -17,7 +17,7 @@ Do not commit the results or redistribute the corpus. See
 
 ## After the final night
 
-Compare [Adaptive, Minimal and raw BM25](PROFILES.md) on the same completed history with `bash experiments/vangogh-realistic/run-profiles.sh`. Keep the raw stream alongside the replay directory.
+Run `bash experiments/vangogh-realistic/run-profiles-v2.sh` for the [current offline comparison](PROFILES-V2.md). Keep the raw stream alongside the replay directory. The [first profile study](PROFILES.md#observed-readout) used the same saved history and 30 briefs.
 
 Keep the original `corpus/` and `replay/` directories together. Use the
 [offline recall lab](RECALL-LAB.md) for retrieval and sleep profiling.

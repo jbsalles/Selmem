@@ -2,6 +2,10 @@
 
 **The project has early qualitative indications consistent with creative recombination and memory-conditioned variation. It has not demonstrated a useful creativity advantage attributable to SelMem.** Interesting outputs are a reason to test the hypothesis; they are not evidence that the same model could not produce equally good answers without memory.
 
+## Memory profiles, December 2026
+
+[Offline V1](vangogh-realistic/PROFILES.md#observed-readout) separated recognition of a creative task (24/30), delivery of an associative workspace (23/30) and selection of a preferred operation (17/30). The [V2 protocol](vangogh-realistic/PROFILES-V2.md) measures these steps again with the same briefs and saved history. Creative quality requires a separate evaluation of generated answers.
+
 ## Creative Focus, December 2026
 
 [The 540-answer comparison](vangogh-realistic/creative-focus/RESULTS.md)

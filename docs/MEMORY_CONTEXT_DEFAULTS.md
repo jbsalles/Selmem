@@ -165,6 +165,23 @@ contract, rather than relaunching replay-009 with different config keys.
 Current defaults are described here; historical patch installation notes are retained in Git history.
 
 
+## Adaptive workspace
+
+`open_mouth` and `open_mouth_readonly` share the router. A structured Experience response can include a `creative_workspace` with source IDs, text and status `hypotheses_only`. The workspace requires episodes, dispositions, associations, affect, creative pairs and reconstruction. Minimal keeps the ordinary pair and omits the workspace. Disabling creative pairs removes both paths.
+
+The ID limit counts the union of direct episode IDs and workspace IDs. A direct source used twice occupies one slot. Both appearances still consume space in the serialized text. A request with six occupied slots can exchange up to two eligible trailing episodes. If a pair protects the last one, at most one exchange remains. If no projection fits, the primary packet stays intact.
+
+| Setting | Standard structured delivery | Van Gogh V1 | Van Gogh V2 |
+| --- | ---: | ---: | ---: |
+| Distinct sources | 4 | 32 | 64 |
+| Words per episode | 160 | 160 | 160 |
+| Content words | 600 | 8,500 | 16,000 |
+| Serialized memory tokens | No extra cap | 16,000 | 16,000 |
+
+Both studies use `cl100k_base` for serialized memory. Instructions, the brief and output are outside the ceiling. These study settings do not expand Claire’s defaults. Inspect `draft.memory_reply().filtered_context()` for the final packet. A preferred operation exists only if its supporting workspace survived filtering.
+
+[Worked example](https://jbsalles.github.io/Selmem/#C3c) · [Profile comparison](../experiments/vangogh-realistic/PROFILES-V2.md)
+
 ## Indexed discovery versus delivery
 
 Adaptive candidate discovery changes the shortlist, not the structured

@@ -4,6 +4,16 @@ Selective reconstructive memory for LLM entities. v0.5
 
 ---
 
+## A shared history and three ways to read it, December 2026
+
+A single history can support several ways of solving a task. SelMem estimates how unusual a combination is from the agent’s admitted experiences. Deep sleep can retain a candidate link. On a later request the agent checks whether both sources are still available and whether the link fits the task. It may suggest a transformation such as transferring a constraint or shifting perspective. A host-reported outcome can affect later preferences. [Architecture and learning rules](ARCHITECTURE.md#creative-dynamics).
+
+The [first offline comparison](experiments/vangogh-realistic/PROFILES.md#observed-readout) held the saved Van Gogh history fixed. Compared with Minimal, Adaptive changed 24 of 30 memory blocks and 21 sets of sources. It delivered 23 creative workspaces and 17 preferred directions. Nine of those directions used an incubated pair. Only two kept the operation originally attached to that pair. This distinction matters because retrieving a pair and deciding what to do with it are separate events.
+
+Actual exposure differed. Adaptive averaged 5,476 memory tokens, Minimal 3,627 and raw BM25 15,930 under the same 16,000-token ceiling. BM25 could search events the agent had discarded. The experiment measured readout after a shared lifetime. It generated no answers and cannot show whether different memory policies produce different personalities over time.
+
+The [second protocol](experiments/vangogh-realistic/PROFILES-V2.md) reuses the 30 development briefs. It changes routing, source allocation, exploration and progressive expansion together. Both profiles receive a larger source allowance. The router test recognizes 30 of 30 briefs. The full V2 readout remains pending. Generalization and creative quality require separate evaluation.
+
 ## Recursive recall and spreading activation, December 2026
 
 The [Lifetime pilot](experiments/vangogh-realistic/GROK-56.md) compared seven
@@ -21,7 +31,7 @@ Recursive recall averaged 4.08/5 across originality, specificity, feasibility
 and compliance. Raw BM25 averaged 3.04, no memory 3.38 and propagation 3.29.
 Recursive recall led BM25 on six of six briefs while supplying 1,469 versus
 3,977 memory tokens on average. Its net gain over no memory came entirely
-from two tasks. Adaptive recall and no memory tied for highest originality
+from two tasks. The lexical Adaptive arm and no memory tied for highest originality
 at 3.67, ahead of recursion at 3.50.
 
 The observations motivate a test of whether retaining distant associations

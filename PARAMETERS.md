@@ -44,7 +44,20 @@ Limits: 128 representative groups, 64 identified observations per group, eight c
 
 **Reconstructive signal (v0.5+).** Only distinct observations matching a group's primary claim produce a saturated weight `support_weight` (log1p, capped at 0.75). Contradictory claims remain recorded separately and never increase this positive weight. When `OrganCut::support_signal` is true (default), this weight modestly boosts recall score (`× (1 + 0.22·w)`) and injects a short “Support strength” line into the narrative for the mouth. Groups and the labeled count metadata are never removed by the cut; this is a pure signal lesion. The schema prototype has an independent `OrganCut::schema_prototype` switch (default true; `no_schema_prototype()` disables it). Core and gist remain untouched.
 
-## Experimental creative readout
+## Automatic memory profiles
+
+| Control | Value | Effect |
+| --- | --- | --- |
+| `MemoryProfile` | Adaptive for new books | Enables 23 conditional switches. Minimal pauses them. Experimental accepts a custom mask. |
+| Decision workspace | Up to 2 notes and 160 spare words | Recognized choices only. No preferred operation. |
+| Creative exchange | At most the last third of direct episodes | Protected sources keep their slots. A new source must qualify before any exchange. |
+| Wide automatic readout | More than 24 slots and more than 3,200 configured words | Adaptive can search up to twice the source cap. The first allowance is at most 1,024 spare words. |
+| Operation exploration | Up to 18% extra weight | Deterministic per request and operation. Lower with fatigue or confidence. |
+| Deep incubation | Up to 128 IDs, then one cycle over up to 1,024 IDs | The separate offline protocol schedules 100 cycles in memory. |
+
+[Runtime rules](docs/CREATIVE_DYNAMICS.md) · [Context accounting](docs/MEMORY_CONTEXT_DEFAULTS.md#adaptive-workspace)
+
+## Manual creative readout
 
 The [structural policies](ARCHITECTURE.md#following-and-pooling-links)
 use up to six parents per wave and 24, 12 and 6 new items across three

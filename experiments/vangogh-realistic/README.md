@@ -1,6 +1,6 @@
 # Van Gogh with 10% realistic conversational distractors
 
-[Adaptive, Minimal and raw BM25](PROFILES.md) compares automatic profile routing on the completed Lifetime snapshot. It freezes 90 creative contexts and a three-round plan offline.
+[Memory profiles V2](PROFILES-V2.md) compares Adaptive, Minimal and raw BM25 on one saved Lifetime snapshot. It prepares 90 creative contexts offline. The [V1 reference](PROFILES.md#observed-readout) records the first run, including the six briefs that the earlier router missed.
 
 [Creative Focus](creative-focus/README.md) tests brief-conditioned selection
 and propagation on Lifetime 001. The [540-answer comparison](creative-focus/RESULTS.md)

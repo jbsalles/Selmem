@@ -58,7 +58,7 @@ Counts accompany a selected trace as labeled metadata after reconstruction, grou
 
 A saturated reconstructive weight (`support_weight`) is derived only from distinct observations supporting the carrier's primary claim, never from contradictory variants retained in the same group. When `OrganCut::support_signal` is true (default; `no_support_signal()` lesions it), the weight modestly boosts recall score and injects a short strength line into the narrative. The cut does not discard groups or rewrite core/gist. The independent `OrganCut::schema_prototype` cut (or `no_schema_prototype()`) controls the optional prototype cue for Internal traces; disabling the support signal leaves that cue unchanged.
 
-This mechanism defaults off in ordinary stores. The GENESIS learning script explicitly compares off/on with the same inputs. It does not force a decision, lower the salience threshold or declare a personality. Counts are not currently transferred between merged traces; consolidation and long-term behavior require separate validation.
+This mechanism defaults off in ordinary stores. The GENESIS learning script explicitly compares off/on with the same inputs. It does not force a decision, lower the salience threshold or declare a personality. When traces merge, the survivor receives the observation support of the absorbed trace. See the [transfer test](src/core/evidence.rs).
 
 ## Co-recall
 
@@ -141,13 +141,47 @@ to its activation and distinct parent count. The [actor packer](experiments/vang
 counts depths and convergence only for items that fit the prompt.
 [Measured results and limitations](experiments/vangogh-realistic/GROK-56.md).
 
-### Creative dynamics
+## Creative dynamics
 
-[Memory profiles](src/core/creative/profile.rs) control admission statistics, readout and incubation independently of entity temperament. New agents use Adaptive. [Request routing](src/engine/mouth.rs) keeps the primary evidence path. [Automatic recall](src/recall/retrieve/automatic.rs) consumes its ranked candidates and composes an optional, read-only projection for a decision or creative task. Adaptive may exchange unprotected trailing episodes for gated associations. The [context filter](src/recall/memory_context.rs) validates each complete projection against the shared source, word and token limits. The last fitting projection survives. See the [offline profile comparison](experiments/vangogh-realistic/PROFILES-V2.md). The host receives a feedback handle only for a retained direction.
+[MemoryProfile](src/core/creative/profile.rs) controls how the organ uses creative mechanisms. New agents and Claire start in **Adaptive**. **Minimal** pauses those mechanisms and keeps the ordinary structured pair. **Experimental** lets the host choose individual switches. The profile is independent of temperament, candidate indexing and co-recall learning.
 
-In both sleep engines the last deep phase runs standard rumination and at most one extra incubation cycle. SQLite checkpoints store policy, counters and changed hypotheses together. See [profile switches and legacy books](docs/CREATIVE_DYNAMICS.md#automatic-memory-profiles).
+### From a request to a delivered direction
 
-[Creative dynamics](docs/CREATIVE_DYNAMICS.md) learns conditional cue counts at admission. Deep sleep and independent incubation can store hypotheses separately from traces and co-recall edges. A gated pass after direct selection lets one source nominate another through an independently gated link. The ordinary recursive search and reconstruction then run. A second pass compares supported operations on delivered notes and fits suggestions into the memory budget. Only explicit admitted outcomes can update operation preferences.
+The [turn coordinator](src/engine/mouth.rs) prepares the ranked candidates once. The [automatic pass](src/recall/retrieve/automatic.rs) uses that ranking. It runs locally on eligible structured Experience turns. The explicit laboratory API above has its own bounds.
+
+```mermaid
+flowchart TD
+    Q[Request and verified scope] --> R[Infer or accept intent]
+    R --> B[Rank sources and build primary context]
+    B --> G{Workspace permitted?}
+    G -->|No| D[Deliver primary context]
+    G -->|Recognized decision| N[Try two notes within 160 words]
+    G -->|Creative task| A[Check anchors and associated sources]
+    A --> C[Compare supported operations]
+    C --> W[Grow complete notes within budget]
+    N --> F{Complete projection fits?}
+    W --> F
+    F -->|No| D
+    F -->|Yes| H[Deliver context and labeled hypotheses]
+```
+
+1. **Route.** [English and French rules](src/recall/intent.rs) consider the action, product and constraints. A mixed request can still use a separate analogy. Factual, mixed and normative contexts bypass the workspace.
+2. **Allocate.** Direct sources, eligible indirect sources and their parents share one ID limit. At most the final third of direct episodes can be exchanged. Each exchange needs a new source. Pairs, interpretation support, explicit associations and dependency records stay protected. If the projection fails, the primary context survives.
+3. **Explore.** [Operation search](src/core/creative/search.rs) scores independent sources using coherence, resonance, potential, personal surprise and prior outcomes. Before pair deduplication, each operation’s strongest candidate can gain up to 18% from deterministic exploration. The exploration bonus repeats for the same request and frozen state. Confidence and fatigue reduce exploration.
+4. **Deliver.** Wide creative readouts start with up to 1,024 spare words and double the allowance while complete notes remain. After an overflow the engine tries one intermediate size. The [filter](src/recall/memory_context.rs) checks the source union, content words and optional token count of the serialized memory. Only a retained preferred direction yields a feedback handle.
+
+### What changes the book
+
+| Stage | Persistent effect |
+| --- | --- |
+| Admission | Eligible episodes update personal cue statistics. These counts can survive loss of the original episode. |
+| Deep sleep | After anchor updates, the ordinary rumination pass examines up to 128 IDs. Adaptive can run one additional incubation cycle over up to 1,024 IDs. Stored hypotheses reference sources and remain separate from learned co-recall edges. |
+| Read-only preview | A cached pair can nominate a partner. Both endpoints must still qualify. Reading neither rewards the operation nor advances incubation. |
+| Verified action | The host supplies the delivered intent and an observed outcome to [record_creative_result](src/engine/creative.rs). Source support and trial uniqueness are checked before credit. |
+
+[SQLite](src/persist/sqlite.rs) persists the `creative_dynamics` header and changes to `creative_hypotheses` and `creative_trials` in the same checkpoint. Books without a header reopen in Minimal. Earlier v1 and v2 headers map to Experimental. The v3 header records the profile and 23 switches. Changing policy preserves prior trials and memories.
+
+[Profile configuration and migration](docs/CREATIVE_DYNAMICS.md#automatic-memory-profiles) · [Budget examples](docs/MEMORY_CONTEXT_DEFAULTS.md#adaptive-workspace) · [Offline comparison](experiments/vangogh-realistic/PROFILES-V2.md)
 
 ## Experiments
 

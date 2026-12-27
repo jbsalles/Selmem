@@ -69,11 +69,13 @@ To diagnose a missing memory, compare the ranked candidates, the selected IDs an
 
 ### Memory profiles
 
-[Compare Adaptive, Minimal and raw BM25 on Lifetime 001](experiments/vangogh-realistic/PROFILES.md) using the saved SQLite book and its original input stream.
+[Follow a creative request through the architecture](https://jbsalles.github.io/Selmem/#C3c) · [Compare profiles on the same saved history](experiments/vangogh-realistic/PROFILES-V2.md)
 
 New agents and Claire start in **Adaptive**. The first admitted experiences shape personal surprise. Deep nights incubate possible associations. A creative request can bring them back as labeled suggestions when relevant and space permits. Factual requests keep their evidence path. A host-confirmed action result can update preferences.
 
 Choose **Minimal** for standard recall and sleep or **Experimental** to set individual switches. In Claire, open **Options → Memory profile**. An existing book retains its earlier behavior until you switch. [Runtime rules, Rust examples and migration](docs/CREATIVE_DYNAMICS.md#automatic-memory-profiles).
+
+For a request such as “Make a portrait without showing the sitter”, Adaptive can connect an episode about an absent person with a remembered routine. It checks each source, considers alternative ways to use the link and fits complete notes into the remaining budget. The narrator receives suggestions labeled `hypotheses_only`. Asking who painted the portrait takes the factual path.
 
 For a read-only experiment, [creative recall](ARCHITECTURE.md#creative-recall-from-direct-seeds)
 can follow structural links from a directly recalled episode. Recursive
@@ -189,7 +191,7 @@ curl -sS http://127.0.0.1:7420/remember \
 | GET | `/who`, `/lineage?schema=…`, `/mood` | Inspect identity axioms, their history and the current mood. |
 | GET | `/book`, `/events`, `/talk` | Inspect the store, events and active conversation. |
 | GET | `/audit?id=…` | Inspect the admitted text for a trace. |
-| GET / POST | `/profile`, `/llm` | Inspect or change profile and narrator settings. |
+| GET / POST | `/profile`, `/llm` | Inspect or change temperament, memory policy, mechanism switches and narrator settings. |
 | POST | `/live`, `/experience` | Submit an event or a host-attested observation. The latter is unavailable in visitor mode. |
 | POST | `/remember`, `/speak`, `/turn` | Recall memories or generate a reply. |
 | POST | `/pin`, `/suppress`, `/unsuppress` | Intervene in retention or visibility. |
@@ -257,8 +259,9 @@ available-noise recipe with all LoCoMo sessions (12.56% of body tokens).
 
 | Pilot | Observed result |
 | --- | --- |
+| [Memory profiles · offline V1](experiments/vangogh-realistic/PROFILES.md#observed-readout) | Adaptive changed the memory block on 24 of 30 briefs relative to Minimal. Source sets changed on 21. The profiles matched on two factual probes. [V2](experiments/vangogh-realistic/PROFILES-V2.md) tests revised routing and allocation. Answer quality remains unmeasured in this comparison. |
 | [Creative Focus · GPT-5.4 and Grok 4.3](experiments/vangogh-realistic/creative-focus/RESULTS.md) | Across 540 responses to 30 briefs, full Creative Focus beat enriched recursive recall on 11 briefs per model. The mean differences were −0.069/5 for GPT and −0.164/5 for Grok. Neither paired sign test showed a reliable advantage. All three conditions used SelMem. |
-| [Lifetime · Grok 4.3](experiments/vangogh-realistic/GROK-56.md) | One blind AI reviewer scored 42 proposals and 14 factual controls. Recursive recall led raw BM25 on all six creative briefs (4.08 vs 3.04 out of 5) and the no-memory control on four. Adaptive recall and no memory tied for highest originality. [See the seven conditions](https://jbsalles.github.io/Selmem/experiments.html#lifetime-grok). |
+| [Lifetime · Grok 4.3](experiments/vangogh-realistic/GROK-56.md) | One blind AI reviewer scored 42 proposals and 14 factual controls. Recursive recall led raw BM25 on all six creative briefs (4.08 vs 3.04 out of 5) and the no-memory control on four. The earlier lexical Adaptive arm and no memory tied for highest originality. [See the seven conditions](https://jbsalles.github.io/Selmem/experiments.html#lifetime-grok). |
 | Memory transposition | Two histories shared 67 letters and the same fictional studio observations. Different co-recall pairings made one print placement suggest gradual revelation in one history and contrast in the other. Three of four Grok 4.3 retellings passed the automated check and survived 30 nights in storage. At day 30, the rule narrator returned the factual core on all four probes. The rejected retelling blocked collection of all 72 planned proposals. [Recall audit](experiments/VANGOGH_TRANSPOSITION_RESULTS.md). |
 | Attribution | In a two-response pilot, reconstructed memory turned a technique quoted from Delacroix into a first-person recollection. The survivor summary retained the attribution. Both replies chose the same main palette. In a separate replay, changing the credit changed the first action in 2/4 briefs. Zero changed pairs met the requirement for clear feasibility on both sides in one exploratory reading. [Memory and replay results](experiments/VANGOGH_RECONSTRUCTED_RESULTS.md). |
 | Brussels shipment | Across the 4,000- and 100,000-token memory budgets, seven of eight late contexts contained confirmation of receipt. Grok correctly updated the Wheatfield's custody in 0/8 late replies. [Results and cutoffs](experiments/vangogh-realistic/BRUSSELS-100K-V3.md#recorded-first-pass). |
