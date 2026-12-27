@@ -166,7 +166,11 @@ pub fn dream_kind(
         if store.creative.policy.autonomous_rumination {
             let mut ids: Vec<_> = store.traces.keys().cloned().collect();
             ids.sort_unstable();
-            let window = super::creative::window(&ids, store.creative.stats.nights);
+            let window = super::creative::window(
+                &ids,
+                store.creative.stats.nights,
+                store.creative.switches.intensive_incubation,
+            );
             super::creative::run(store, profile, &window, now_secs());
         }
         store.last_deep_at = Some(now_secs());

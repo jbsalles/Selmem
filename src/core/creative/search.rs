@@ -10,7 +10,9 @@ use crate::{EntityProfile, MemoryStore};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) fn eligible(store: &MemoryStore, profile: &EntityProfile, t: &MemoryTrace) -> bool {
-    lived(t) && store.normative.get(&t.id).is_none() && access_value(t, profile) > 0.05
+    lived(t, store.creative.switches.conversation)
+        && store.normative.get(&t.id).is_none()
+        && access_value(t, profile) > if t.source == "talk" { 0.10 } else { 0.05 }
 }
 
 pub(crate) struct Source<'a> {

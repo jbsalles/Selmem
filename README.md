@@ -67,13 +67,19 @@ The host reports observed outcomes through [`record_action_result` or `POST /exp
 
 To diagnose a missing memory, compare the ranked candidates, the selected IDs and the final context. A model can receive the right evidence and still ignore it. [Walk through the checks](https://jbsalles.github.io/Selmem/#X3).
 
+### Memory profiles
+
+New agents and Claire start in **Adaptive**. The first admitted experiences shape personal surprise. Deep nights incubate possible associations. A creative request can bring them back as labeled suggestions when relevant and space permits. Factual requests keep their evidence path. A host-confirmed action result can update preferences.
+
+Choose **Minimal** for standard recall and sleep or **Experimental** to set individual switches. In Claire, open **Options → Memory profile**. An existing book retains its earlier behavior until you switch. [Runtime rules, Rust examples and migration](docs/CREATIVE_DYNAMICS.md#automatic-memory-profiles).
+
 For a read-only experiment, [creative recall](ARCHITECTURE.md#creative-recall-from-direct-seeds)
 can follow structural links from a directly recalled episode. Recursive
 recall continues from newly selected episodes. Spreading activation also
-combines signals from distinct parent observations. Callers opt into these
-policies independently of the usual conversation path.
+combines signals from distinct parent observations. The laboratory API exposes these
+policies independently of the conversation profile.
 
-The optional [creative dynamics](docs/CREATIVE_DYNAMICS.md) planner can incubate associations independently of sleep. At recall, one eligible endpoint can retrieve its partner. Competing operations and personal surprise scores influence the suggested direction. The [six-arm offline comparison](docs/CREATIVE_DYNAMICS.md#six-arm-incubation-comparison) reuses a saved SQLite book.
+The [creative dynamics](docs/CREATIVE_DYNAMICS.md) planner can incubate associations independently of sleep. At recall, one eligible endpoint can retrieve its partner. Competing operations and personal surprise scores influence the suggested direction. The [six-arm offline comparison](docs/CREATIVE_DYNAMICS.md#six-arm-incubation-comparison) reuses a saved SQLite book.
 
 ### Services and persistence
 

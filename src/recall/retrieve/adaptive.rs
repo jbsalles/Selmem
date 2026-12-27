@@ -110,7 +110,19 @@ pub(super) fn select(
     expand: impl FnOnce(&str) -> Vec<ScoredTrace>,
 ) -> Vec<String> {
     audit.direct = RecallPass::from_ranked(ranked);
-    let mut chosen = super::select_transfer(ranked, store, cap, false);
+    let chosen = super::select_transfer(ranked, store, cap, false);
+    extend(store, query, cap, cut, audit, chosen, expand)
+}
+
+pub(super) fn extend(
+    store: &MemoryStore,
+    query: &str,
+    cap: usize,
+    cut: OrganCut,
+    audit: &mut CreativeAudit,
+    mut chosen: Vec<String>,
+    expand: impl FnOnce(&str) -> Vec<ScoredTrace>,
+) -> Vec<String> {
     audit.routes.extend(chosen.iter().map(|id| CreativeRoute {
         trace_id: id.clone(),
         via: None,

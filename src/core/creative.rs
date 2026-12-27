@@ -3,8 +3,10 @@
 mod activation;
 mod codec;
 mod levels;
+mod profile;
 pub(crate) use activation::activate;
 pub use activation::ActivationAudit;
+pub use profile::{MemoryMechanisms, MemoryProfile};
 mod search;
 pub(crate) use search::{eligible, explore, still_supported, Search, Source};
 
@@ -165,9 +167,10 @@ pub struct CreativeStats {
     pub fatigue: f32,
 }
 
-#[derive(Default)]
 pub(crate) struct State {
     pub policy: CreativeDynamics,
+    pub profile: MemoryProfile,
+    pub switches: MemoryMechanisms,
     pub levels: levels::Levels,
     // Diagonal = number of episodes exposing that cue. Off-diagonal =
     // episodes that also expose the target. Cues can coexist.
@@ -177,6 +180,22 @@ pub(crate) struct State {
     pub ideas: TrackedMap<CreativeHypothesis>,
     // Only digests of stable source/observation pairs, never excerpts.
     pub trials: TrackedMap<String>,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        Self {
+            profile: MemoryProfile::Adaptive,
+            policy: CreativeDynamics::all(),
+            switches: MemoryMechanisms::all(),
+            levels: Default::default(),
+            counts: [[0; N]; N],
+            preferences: Default::default(),
+            stats: Default::default(),
+            ideas: Default::default(),
+            trials: Default::default(),
+        }
+    }
 }
 
 impl State {
@@ -247,19 +266,50 @@ impl State {
     }
 }
 
-pub(crate) fn lived(t: &MemoryTrace) -> bool {
-    !t.channel.verbatim()
+// Claire keeps a human statement as a fixed World record. Its cues may
+// inspire a suggestion without changing its channel, wording or attribution.
+pub(crate) fn conversational(t: &MemoryTrace, enabled: bool) -> bool {
+    enabled && t.source == "talk" && t.channel == crate::Channel::World
+}
+pub(crate) fn lived(t: &MemoryTrace, conversation: bool) -> bool {
+    (!t.channel.verbatim() || conversational(t, conversation))
         && t.status == crate::TraceStatus::Active
         && !t.personal.retired
         && !t.suppressed
         && t.personal.role == crate::SelfRole::Episode
         && t.personal.evidence != crate::SelfEvidence::Interpretation
-        && !matches!(t.source.as_str(), "sleep" | "self-consolidation" | "talk")
+        && !matches!(t.source.as_str(), "sleep" | "self-consolidation")
+        && (t.source != "talk"
+            || (conversation && t.schema.as_deref() != Some("interlocutor-name")))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn old_manual_policies_are_preserved_and_invalid_presets_fail() {
+        let header = State::default().header();
+        let body = header
+            .strip_prefix("v3 ")
+            .unwrap()
+            .split_once(" adaptive ")
+            .unwrap()
+            .0;
+        let mut old = State::default();
+        old.restore(&format!("v2 {body}")).unwrap();
+        assert_eq!(old.profile, MemoryProfile::Experimental);
+        assert_eq!(
+            old.switches,
+            MemoryMechanisms::manual(CreativeDynamics::all())
+        );
+        let v1 = body.strip_suffix(" 0 false 0").unwrap();
+        old.restore(&format!("v1 {v1}")).unwrap();
+        assert_eq!(old.profile, MemoryProfile::Experimental);
+        assert!(old
+            .restore(&header.replace(" adaptive ", " minimal "))
+            .is_err());
+        assert!(old.restore(&format!("{header}0")).is_err());
+    }
     #[test]
     fn surprise_depends_on_this_memory_and_discounts_sparse_history() {
         let mut a = State::default();
@@ -280,7 +330,7 @@ mod tests {
         let mut restored = State::default();
         restored.restore(&a.header()).unwrap();
         assert_eq!(a.surprise(0, 1), restored.surprise(0, 1));
-        assert!(restored.restore(&a.header().replace("v2 ", "v3 ")).is_err());
+        assert!(restored.restore(&a.header().replace("v3 ", "v4 ")).is_err());
     }
     #[test]
     fn hypothesis_codec_checks_every_operation_and_rejects_bad_scores() {

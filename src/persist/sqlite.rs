@@ -879,6 +879,10 @@ fn load_impl(path: &Path, paged: bool) -> io::Result<Snapshot> {
     let profile = parse_profile(&name, &params_s)?;
     let mood = parse_mood(&mood_s)?;
     let mut store = MemoryStore::new();
+    // An unmarked legacy book retains its original behavior.
+    store
+        .creative
+        .configure(crate::MemoryProfile::Minimal, Default::default());
     if !creative_s.is_empty() {
         for row in query(
             &db,

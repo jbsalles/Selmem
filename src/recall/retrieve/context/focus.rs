@@ -107,7 +107,8 @@ pub(crate) struct Frame {
 }
 
 fn usable(store: &MemoryStore, t: &MemoryTrace) -> bool {
-    !t.channel.verbatim()
+    (!t.channel.verbatim()
+        || crate::core::creative::conversational(t, store.creative.switches.conversation))
         && !t.suppressed
         && !t.personal.retired
         && t.status != crate::TraceStatus::Latent
@@ -235,6 +236,11 @@ impl Frame {
         s
     }
 
+    pub(crate) fn focus_score(&self, store: &MemoryStore, t: &MemoryTrace) -> f32 {
+        let s = self.signal(store, t);
+        1.0 + 0.90 * s.relevance + 0.45 * s.identity
+    }
+
     pub(crate) fn select(
         &self,
         ranked: &[ScoredTrace],
@@ -248,9 +254,8 @@ impl Frame {
             .cloned()
             .map(|mut r| {
                 let t = &store.traces[&r.trace_id];
-                if !t.channel.verbatim() {
-                    let s = self.signal(store, t);
-                    r.score *= 1.0 + 0.90 * s.relevance + 0.45 * s.identity;
+                if usable(store, t) {
+                    r.score *= self.focus_score(store, t);
                 }
                 r
             })
@@ -297,7 +302,7 @@ impl Frame {
                 let end = (slot + 12).min(ids.len());
                 if let Some(offset) = ids[slot..end].iter().position(|id| {
                     let t = &store.traces[id];
-                    !t.channel.verbatim() && self.signal(store, t).tone * anchor.tone < 0
+                    usable(store, t) && self.signal(store, t).tone * anchor.tone < 0
                 }) {
                     ids[slot..=slot + offset].rotate_right(1);
                 }

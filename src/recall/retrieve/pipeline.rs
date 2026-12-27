@@ -170,7 +170,49 @@ pub(crate) fn recall_impl(
         }
         ids
     } else {
-        choose_trace_ids(
+        // Bias only already eligible sources before the first creative selection.
+        // Preserve the original audit, effect witnesses and their boundaries.
+        let mut original_scores = Vec::new();
+        let settings = store.creative.switches;
+        if settings.selection
+            && cut.reconstruct
+            && delivery.creative_options.is_some_and(|o| {
+                o.usage == crate::MemoryUse::Experience
+                    && o.affect
+                    && o.dispositions
+                    && o.associations
+            })
+        {
+            let frame = context::focus::Frame::new(
+                main_query,
+                crate::CreativeFocus {
+                    selection: true,
+                    identity: settings.identity,
+                    ..Default::default()
+                },
+                cut.self_cues,
+            );
+            for (i, row) in ranked
+                .iter_mut()
+                .enumerate()
+                .filter(|(_, r)| r.is_eligible())
+                .take(256)
+            {
+                let t = &store.traces[&row.trace_id];
+                if crate::core::creative::eligible(store, profile, t)
+                    && delivery.transfer_fit(t, main_query) == 0.
+                    && !crate::core::self_model::facets_conflict(
+                        &t.personal.scope_facets,
+                        delivery.observed_facets,
+                    )
+                    && (!settings.conditional || frame.task_anchor(store, t))
+                {
+                    original_scores.push((i, row.score));
+                    row.score *= frame.focus_score(store, t);
+                }
+            }
+        }
+        let chosen = choose_trace_ids(
             &ranked,
             store,
             profile,
@@ -178,7 +220,11 @@ pub(crate) fn recall_impl(
             bias,
             marked,
             delivery.transfer_evidence.is_some(),
-        )
+        );
+        for (i, score) in original_scores {
+            ranked[i].score = score;
+        }
+        chosen
     };
     let mut analogy_source = None;
     let mut analogy_boundary = None;

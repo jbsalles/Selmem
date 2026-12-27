@@ -313,8 +313,15 @@ fn memory_time_scale(mem: &SelectiveMemory) -> u32 {
 }
 
 fn profile_json(mem: &SelectiveMemory) -> String {
+    let mechanisms = mem
+        .memory_mechanisms()
+        .entries()
+        .map(|(key, value)| format!("\"{key}\":{value}"))
+        .collect::<Vec<_>>()
+        .join(",");
+    let mode = mem.memory_profile().name();
     format!(
-        "{{\"ok\":true,\"name\":\"{}\",\"voice\":\"{}\",\"encode_threshold\":{:.4},\"w_self\":{:.4},\"embellish_gain\":{:.4},\"disgust_gain\":{:.4},\"decay_lambda\":{:.4},\"narrator_firmness\":{:.4},\"max_recall\":{},\"merge_similarity\":{:.4},\"ground_min_overlap\":{:.4},\"ground_strikes\":{},\"reconsolidation_eta\":{:.4},\"time_scale\":{},\"cut_reconsolidate\":{},\"cut_ground\":{},\"cut_ladder\":{},\"associations_learn\":{},\"associations_reconstruct\":{}}}",
+        "{{\"ok\":true,\"name\":\"{}\",\"memory_profile\":\"{mode}\",\"mechanisms\":{{{mechanisms}}},\"voice\":\"{}\",\"encode_threshold\":{:.4},\"w_self\":{:.4},\"embellish_gain\":{:.4},\"disgust_gain\":{:.4},\"decay_lambda\":{:.4},\"narrator_firmness\":{:.4},\"max_recall\":{},\"merge_similarity\":{:.4},\"ground_min_overlap\":{:.4},\"ground_strikes\":{},\"reconsolidation_eta\":{:.4},\"time_scale\":{},\"cut_reconsolidate\":{},\"cut_ground\":{},\"cut_ladder\":{},\"associations_learn\":{},\"associations_reconstruct\":{}}}",
         json_esc(&mem.profile.name),
         mem.profile.voice_kind(),
         mem.profile.encode_threshold,

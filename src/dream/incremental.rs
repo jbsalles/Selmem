@@ -183,7 +183,7 @@ impl SleepProgress {
         if state.phase >= PHASES.len()
             || state.offset > state.queue.len()
             || state.stage >= stage_count(state.phase)
-            || (state.phase == 10 && (!state.deep || state.offset != 0 || state.queue.len() > 128))
+            || (state.phase == 10 && (!state.deep || state.offset != 0 || state.queue.len() > 1024))
         {
             return Err(invalid());
         }
@@ -274,7 +274,7 @@ impl SleepProgress {
                 ..Default::default()
             }),
         };
-        if (x.phase == 10 && (!x.deep || x.offset != 0 || x.queue.len() > 128))
+        if (x.phase == 10 && (!x.deep || x.offset != 0 || x.queue.len() > 1024))
             || x.phase >= PHASES.len()
             || x.offset > x.queue.len()
             || x.stage >= stage_count(x.phase)
@@ -753,6 +753,7 @@ pub(crate) fn step(
                 state.set_queue(super::creative::window(
                     &state.queue,
                     store.creative.stats.nights,
+                    store.creative.switches.intensive_incubation,
                 ));
                 store.sleep_progress = Some(state);
                 return report;

@@ -80,6 +80,8 @@ fn trial(
 #[test]
 fn off_is_identical_and_opt_in_is_read_only() {
     let mut m = SelectiveMemory::new(profile());
+    m.set_memory_profile(selmem::MemoryProfile::Minimal)
+        .unwrap();
     populate(&mut m);
     let r = request();
     let control = m
@@ -254,6 +256,8 @@ fn shallow_sleep_cannot_incubate_or_reward() {
 fn cycles_are_independent_bounded_durable_and_do_not_self_reward() {
     let path = std::env::temp_dir().join(format!("creative-cycles-{}.sqlite", std::process::id()));
     let mut m = SelectiveMemory::open_paged(&path, profile()).unwrap();
+    m.set_memory_profile(selmem::MemoryProfile::Minimal)
+        .unwrap();
     populate(&mut m);
     assert!(m.incubate_creative(1).is_err());
     m.set_creative_dynamics(CreativeDynamics::all()).unwrap();
@@ -355,6 +359,8 @@ fn a_large_window_never_exceeds_its_pair_and_retention_limits() {
 #[test]
 fn strategy_is_opt_in_and_does_not_override_a_tiny_budget() {
     let mut m = SelectiveMemory::new(profile());
+    m.set_memory_profile(selmem::MemoryProfile::Minimal)
+        .unwrap();
     populate(&mut m);
     m.set_creative_dynamics(CreativeDynamics::all()).unwrap();
     m.seed_creative_expectations().unwrap();

@@ -3,14 +3,14 @@ use crate::core::creative::{eligible, explore, Search, Source, MAX_IDEAS};
 use crate::{EntityProfile, MemoryStore};
 use std::collections::BTreeSet;
 
-pub(crate) fn window(ordered: &[String], night: u64) -> Vec<String> {
+pub(crate) fn window(ordered: &[String], night: u64, wide: bool) -> Vec<String> {
     let n = ordered.len();
     let start = (night as usize).wrapping_mul(97) % n.max(1);
     ordered
         .iter()
         .cycle()
         .skip(start)
-        .take(n.min(128))
+        .take(n.min(if wide { 1024 } else { 128 }))
         .cloned()
         .collect()
 }
@@ -21,6 +21,7 @@ pub(crate) fn run(store: &mut MemoryStore, profile: &EntityProfile, ordered: &[S
     }
     let pool: Vec<_> = ordered
         .iter()
+        .take(128)
         .enumerate()
         .filter_map(|(i, id)| {
             let t = store.traces.get(id)?;
@@ -64,6 +65,9 @@ pub(crate) fn run(store: &mut MemoryStore, profile: &EntityProfile, ordered: &[S
             0.0
         })
     .min(1.0);
+    if ordered.len() >= 2 && state.switches.intensive_incubation {
+        cycle(store, profile, ordered, now, &mut Default::default());
+    }
 }
 
 /// Bounded, task-blind incubation. No decay, rewrite or consolidation of

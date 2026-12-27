@@ -1,5 +1,42 @@
 //! HTTP endpoint dispatch, separate from wire format and rendering.
 use super::*;
+fn memory_options(mem: &mut SelectiveMemory, body: &str) -> Result<(), String> {
+    use crate::{
+        util::json::{parse, Json},
+        MemoryProfile,
+    };
+    let request = parse(body)?;
+    let fields = request.object()?;
+    let profile = match fields.get("memory_profile") {
+        Some(v) => MemoryProfile::parse(v.string()?).ok_or("invalid memory_profile")?,
+        None => mem.memory_profile(),
+    };
+    if let Some(value) = fields.get("mechanisms") {
+        let mut settings = mem.memory_mechanisms();
+        for (key, v) in value.object()? {
+            let Json::Bool(enabled) = v else {
+                return Err(format!("expected boolean for {key}"));
+            };
+            settings.set(key, *enabled)?;
+        }
+        if profile == MemoryProfile::Experimental {
+            return mem.set_experimental_mechanisms(settings);
+        }
+        // A complete GET response can be replayed by a returning browser.
+        let preset = if profile == MemoryProfile::Adaptive {
+            crate::MemoryMechanisms::all()
+        } else {
+            Default::default()
+        };
+        if settings != preset {
+            return Err("custom mechanisms require experimental mode".into());
+        }
+    }
+    if profile != mem.memory_profile() {
+        mem.set_memory_profile(profile)?;
+    }
+    Ok(())
+}
 pub(super) fn dispatch_for(
     mem: &mut SelectiveMemory,
     method: &str,
@@ -45,6 +82,7 @@ pub(super) fn dispatch_for(
         )),
         ("GET", "/profile") => ok(profile_json(mem)),
         ("POST", "/profile") => {
+            if let Err(e)=memory_options(mem,body){return err(400,&e);}
             if let Some(v) = json_str(body, "name") {
                 let n = v.trim();
                 if !n.is_empty() {
@@ -337,11 +375,15 @@ pub(super) fn dispatch_for(
         ("POST", "/sleep") => {
             let snap = mem.talk.turns.clone();
             let topic = mem.talk.topic.clone();
+            let before = mem.creative_stats();
             let (sitting, _) = mem.keep_sitting();
             mem.clear_talk();
             let hours = memory_time_scale(mem);
             mem.advance_hours(hours as f32);
             let report = mem.sleep();
+            let after=mem.creative_stats();
+            let cycles=after.cycles.saturating_sub(before.cycles);
+            let hypotheses=after.hypotheses;
             mem.fade_sitting();
             // Sleep is offered as an ordinary reconstructible lived episode.
             let _ = mem.record_sleep_memory();
@@ -351,7 +393,7 @@ pub(super) fn dispatch_for(
             mem.talk.topic = topic;
             if let Err(e) = mem.save() { return err(500, &format!("memory persistence failed: {e}")); }
             ok(format!(
-                "{{\"faded\":{},\"cold\":{},\"myth\":{},\"merged\":{},\"extinguished\":{},\"weathered\":{},\"rewritten\":{},\"interpretations\":{},\"released\":{},\"sculpted\":{},\"axioms\":{},\"sitting\":{},\"kind\":\"{}\",\"new_hours\":{},\"charge\":{:.3},\"hours_advanced\":{},\"time_scale\":{},\"now\":{}}}",
+                "{{\"incubation_cycles\":{cycles},\"hypotheses\":{hypotheses},\"faded\":{},\"cold\":{},\"myth\":{},\"merged\":{},\"extinguished\":{},\"weathered\":{},\"rewritten\":{},\"interpretations\":{},\"released\":{},\"sculpted\":{},\"axioms\":{},\"sitting\":{},\"kind\":\"{}\",\"new_hours\":{},\"charge\":{:.3},\"hours_advanced\":{},\"time_scale\":{},\"now\":{}}}",
                 report.faded,
                 report.cold,
                 report.myth,

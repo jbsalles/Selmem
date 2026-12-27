@@ -92,6 +92,29 @@ impl RecallIntent {
 }
 
 fn starts_creative(text: &str) -> bool {
+    let lower = text.trim().to_lowercase();
+    let mut text = lower.strip_prefix("please ").unwrap_or(&lower).trim_start();
+    for prefix in [
+        "can you ",
+        "could you ",
+        "peux-tu ",
+        "pourrais-tu ",
+        "pouvez-vous ",
+    ] {
+        text = text.strip_prefix(prefix).unwrap_or(text).trim_start();
+    }
+    let text = text.strip_prefix("please ").unwrap_or(text).trim_start();
+    if [
+        "write down ",
+        "write exactly ",
+        "écris exactement ",
+        "écris mot pour mot ",
+    ]
+    .iter()
+    .any(|prefix| text.starts_with(prefix))
+    {
+        return false;
+    }
     let first = text
         .split(|c: char| !c.is_alphabetic())
         .find(|word| !word.is_empty());
@@ -110,6 +133,19 @@ fn starts_creative(text: &str) -> bool {
                 | "conçois"
                 | "crée"
                 | "réinvente"
+                | "écris"
+                | "écrire"
+                | "inventer"
+                | "imaginer"
+                | "créer"
+                | "dessine"
+                | "dessiner"
+                | "compose"
+                | "peins"
+                | "paint"
+                | "sketch"
+                | "draw"
+                | "write"
         )
     })
 }

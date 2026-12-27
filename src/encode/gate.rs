@@ -651,7 +651,7 @@ fn encode_one(
     }
     if store.creative.policy.subjective_surprise
         && input.paint_from.is_none()
-        && crate::core::creative::lived(&trace)
+        && crate::core::creative::lived(&trace, store.creative.switches.conversation)
         && store.normative.get(&trace.id).is_none()
     {
         store.creative.observe_episode(

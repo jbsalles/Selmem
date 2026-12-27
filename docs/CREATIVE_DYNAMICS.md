@@ -1,6 +1,44 @@
 # Creative dynamics
 
-The working hypothesis is that a person's prior experience changes which combinations feel surprising, and experience with the results changes which operations they try next. The four switches in `CreativeDynamics` default to false. The feature is experimental. The [540-response Creative Focus study](../experiments/vangogh-realistic/creative-focus/RESULTS.md) predates these switches.
+The working hypothesis is that a person's prior experience changes which combinations feel surprising, and experience with the results changes which operations they try next. The manual `CreativeDynamics::default()` mask is empty. New agents use Adaptive. The feature is experimental. The [540-response Creative Focus study](../experiments/vangogh-realistic/creative-focus/RESULTS.md) predates these switches.
+
+## Automatic memory profiles
+
+A new `SelectiveMemory` starts in **Adaptive**, including a new SQLite book and a fresh Claire session. Voice, temperament, the clock and the optional co-recall graph retain their own controls. An empty agent has no pairs to imagine. Learning starts at admission. Asking a question or generating a reply earns no credit.
+
+| Profile | Runtime behavior |
+| --- | --- |
+| Adaptive | Allow all 23 switches. The request, admissible sources, remaining space and sleep stage decide which operations run. |
+| Minimal | Use the standard recall and sleep paths, including the original structured creative pair when enabled. Pause automatic projections, creative learning and incubation. |
+| Experimental | Start from the current switches. Use `set_experimental_mechanisms` for a reproducible mask or change individual switches in Claire. |
+
+```rust
+use selmem::{EntityProfile, MemoryMechanisms, MemoryProfile, SelectiveMemory};
+
+let mut book = SelectiveMemory::new(EntityProfile::new("Claire"));
+assert_eq!(book.memory_profile(), MemoryProfile::Adaptive);
+let mut controls = MemoryMechanisms::all();
+controls.reactivate = false;
+book.set_experimental_mechanisms(controls).unwrap();
+book.set_memory_profile(MemoryProfile::Minimal).unwrap();
+book.set_memory_profile(MemoryProfile::Adaptive).unwrap();
+```
+
+Profile changes preserve counts, trials, memories and cached ideas. Finish a draft or incremental night first. Save the book or checkpoint a paged writer after changing settings. Reset clears experience and keeps the selected profile. The low-level `set_creative_dynamics` API selects Experimental with its original four manual switches and no automatic projection or extra incubation cycle.
+
+### From the request to the reply
+
+* `open_mouth` and the read-only preview infer intent with English and French cues. Use `open_mouth_with_intent` for explicit routing. Low-level `remember_with` and laboratory planners keep their explicit contracts.
+* Factual, mixed factual/creative and normative requests keep their evidence paths. Mixed requests can still use their existing separate analogy. Small talk does not start a search for ideas. A recognized choice request may attach two relevant notes within 160 words and one structural hop. It never selects an imagined operation.
+* A creative request can bias eligible candidates by task and personal relevance before selection. The supplementary pass reuses the turn's ranking. It can expand lexical cues locally, follow up to three structural hops, pool converging signals and reactivate a supported idea. A relevance gate, motif inhibition and depth quotas precede the focused reconstruction, abstraction, recombination and operation comparison. Weak anchors or insufficient space can yield no addition.
+* The optional `memory.creative_workspace` is marked `hypotheses_only`. It carries source IDs and text. Standard episodes have priority. The final package respects the episode count, word ceiling and serialized token budget. The supplementary pass considers up to 24 sources and 3,200 spare words. It makes no provider request. The existing creative pair reviewer may still use the configured narrator. Component cuts, legacy or neutral delivery, and disabling creative pairs turn off the workspace.
+* A delivered preferred direction is available as `MouthDraft.creative_intent`. Only the host can report a real outcome. Claire learns cues from admitted human turns at sleep. Their World wording stays fixed. The assistant's answer never supplies a training outcome.
+
+### Reusing an existing book
+
+A book with no creative header opens in Minimal. V1 and V2 headers map to Experimental with the original manual policy. V3 stores the profile and all switches. Switching to Adaptive needs no replay. To initialize a previously empty history from retained eligible traces, optionally call `seed_creative_expectations()` once before new input. For an older book with historical functional counts, use `seed_creative_levels()` to fill missing levels. These are explicit scans. Loading or changing profile never runs them automatically.
+
+A deep Adaptive night runs the ordinary 128-ID pass and, with at least two IDs, one additional cycle over at most 1,024 IDs from the rotating anchor window. Both steps share the final checkpoint. Shallow sleep skips them. Experimental can disable the extra cycle separately. The [profile tests](../tests/adaptive_profiles.rs) cover Claire, delivery cuts, persistence and interrupted sleep.
 
 ## Host contract
 
@@ -49,17 +87,17 @@ surprise = min(8, -log2(p)) * count(x) / (count(x) + 4)
 
 An unseen source cue earns zero. The initial scan of an existing book uses eligible retained traces in batches of 256. It cannot recover forgotten history or the state before reconstruction. Aggregate counts persist after a trace disappears. No episode text enters the expectation table.
 
-During planning, one anchor must match a functional cue in the brief. The other source must supply a distinct cue. A shared facet, shared stake or observed action relationship provides a common basis. Two notes with the same root, observation or archive cannot form a pair. This stage uses eligible active episodes and excludes verbatim, normative, suppressed and retired records. It never searches the sealed archive. Up to 32 anchors and 16 partners per anchor bound the pair search. The ordinary retrieval and projection costs are separate.
+During planning, one anchor must match a functional cue in the brief. The other source must supply a distinct cue. A shared facet, shared stake or observed action relationship provides a common basis. Two notes with the same root, observation or archive cannot form a pair. This stage uses eligible active episodes and excludes normative, suppressed and retired records. Verbatim records are excluded except for admitted human conversation when enabled. It never searches the sealed archive. Up to 32 anchors and 16 partners per anchor bound the pair search. The ordinary retrieval and projection costs are separate.
 
 Ranking combines coherence, resonance, potential, surprise and task relevance. The operation prior updates as `r += 0.2 * (outcome - r)` with outcomes +1 or −1. Its rank multiplier is `1 + 0.6 * attempts / (attempts + 4) * r`. These constants are experimental. The score is a ranking heuristic. It has no calibrated interpretation as a creativity rating.
 
-The planner reserves a quarter of the block initially and returns unused space to recall when the original prefix still fits. At most three distinct operations appear as imagined links. Without a qualifying pair the planner returns the full-budget projection of its current pool. Reactivation may already have changed that pool. With all switches off the ordinary control is returned. Ordinary conversation and factual recall never request this projection automatically.
+The planner reserves a quarter of the block initially and returns unused space to recall when the original prefix still fits. At most three distinct operations appear as imagined links. Without a qualifying pair the planner returns the full-budget projection of its current pool. Reactivation may already have changed that pool. With all switches off the ordinary control is returned. Automatic routing is described above.
 
 ## Sleep and persistence
 
 A deep incremental night ends with one bounded `creative-rumination` unit when enabled. The anchor queue supplies the window. An interrupted writer can reopen the same working copy and continue with `sleep_step_profiled` until completion. The policy cannot change mid-night. Shallow sleep skips incubation. A forced night still runs the usual memory changes, including weathering and reconstruction.
 
-SQLite saves the small header in metadata and journals changes to `creative_hypotheses` and `creative_trials` in the same transaction. The text vault uses a versioned optional section. Books without creative state open with the switches off. Version 1 creative books retain their policy and historical counts. Disabling a switch retains its history. Use the updated reader for new checkpoints. A maximum of 8,192 hypotheses is retained. Suppression and release discard affected hypotheses. The trial ledger stores a digest of the source and observation ID with the operation and outcome. At 16,384 entries further feedback fails explicitly to preserve retry protection.
+SQLite saves the small header in metadata and journals changes to `creative_hypotheses` and `creative_trials` in the same transaction. The text vault uses a versioned optional section. Books without creative state open with the switches off. Version 1 and 2 creative books retain their policy and historical counts. Disabling a switch retains its history. Use the updated reader for new checkpoints. A maximum of 8,192 hypotheses is retained. Suppression and release discard affected hypotheses. The trial ledger stores a digest of the source and observation ID with the operation and outcome. At 16,384 entries further feedback fails explicitly to preserve retry protection.
 
 ## Original three-arm check on a copy
 
@@ -106,9 +144,9 @@ The lab renders A and B before updating the copy. Then it seeds any missing feat
 
 ### Engine API and bounds
 
-`CreativeDynamics` still controls learning and sleep. `plan_creative` keeps the original readout. To enable the new path for an existing book with creative dynamics enabled, call `seed_creative_levels()` once, then `incubate_creative(100)` and checkpoint the copy. For a book without functional counts, call `seed_creative_expectations()` first. Use `plan_creative_with(query, request, CreativeStrategy::all(), count)` for the F readout. The independent switches are `reactivate`, `compete` and `multilevel`. The lab uses `plan_creative_series` to share reconstruction across readouts. New creative checkpoints use version 2. Keep the original file for older readers.
+`CreativeDynamics` still controls learning and sleep. `plan_creative` keeps the original readout. To enable the new path for an existing book with creative dynamics enabled, call `seed_creative_levels()` once, then `incubate_creative(100)` and checkpoint the copy. For a book without functional counts, call `seed_creative_expectations()` first. Use `plan_creative_with(query, request, CreativeStrategy::all(), count)` for the F readout. The independent switches are `reactivate`, `compete` and `multilevel`. The lab uses `plan_creative_series` to share reconstruction across readouts. New creative checkpoints use version 3. Keep the original file for older readers.
 
-* **Incubation.** Trace IDs are ordered by a stable digest once per call. Each cycle advances a rotating window by 997 positions and visits at most 1,024 IDs. Up to 512 anchors each test 16 partners. At most 64 disjoint, previously unseen pairs enter the cache per cycle. The cache holds 8,192 records. An unsupported idea expires after 128 cycles. Each successful host-confirmed use extends its lifetime by 32 cycles, up to 384 in total. Eviction at capacity favors successful and recent pairs. Incubation changes the hypothesis cache and cycle counter only. Normal deep sleep retains its cheaper schedule.
+* **Incubation.** Trace IDs are ordered by a stable digest once per call. Each cycle advances a rotating window by 997 positions and visits at most 1,024 IDs. Up to 512 anchors each test 16 partners. At most 64 disjoint, previously unseen pairs enter the cache per cycle. The cache holds 8,192 records. An unsupported idea expires after 128 cycles. Each successful host-confirmed use extends its lifetime by 32 cycles, up to 384 in total. Eviction at capacity favors successful and recent pairs. Incubation changes the hypothesis cache and cycle counter only. The manual laboratory policy keeps the shorter deep-sleep schedule.
 * **Reactivation.** An eligible direct seed among the first 64 must match a task cue. Either endpoint can nominate the other before reconstruction. Current eligibility, evidence independence, the original relation and cues, and the structural score gate are checked again. At most one partner per seed and twelve per query enter the direct list. A partner can be new or promoted from a later position. Each then participates in ordinary recursive retrieval. No episode is created and neither endpoint can bypass suppression.
 * **Competition.** Enumerate supported alternatives on a pair. Evaluate the structural fit, task cue, potential, personal resonance, surprise and prior executed outcomes. Repeated trials damp the operation score. A shared pair bonus allows a new operation to beat the one originally incubated. The old operation receives credit only when actually used. This is a readout intervention. All four post-incubation arms use the same hypotheses.
 * **Surprise.** For each source cue, estimate frequencies of target features within lived episodes using the same smoothing and confidence discount as the functional table. The other four levels describe affect (valence, arousal and disgust), experience (schema and context), identity (stake, loss, congruence and appraisal) and behavior (observed actions and outcomes). Schema, context and action labels use fixed hash buckets, so collisions are possible. Average observed features within each level, then average the available levels. Missing evidence is omitted. The resulting discounted score is a heuristic, not a joint information measure. A legacy upgrade approximates the four new histories from eligible survivors. It preserves original functional counts.

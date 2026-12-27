@@ -61,12 +61,39 @@ pub struct CreativePlan {
 }
 
 impl SelectiveMemory {
-    pub fn set_creative_dynamics(&mut self, policy: CreativeDynamics) -> Result<(), String> {
-        if self.sleep_in_progress() {
-            return Err("finish the current night before changing creative dynamics".into());
+    pub fn memory_profile(&self) -> crate::MemoryProfile {
+        self.store.creative.profile
+    }
+    pub fn memory_mechanisms(&self) -> crate::MemoryMechanisms {
+        self.store.creative.switches
+    }
+
+    /// Changing profiles preserves experience, hypotheses and feedback.
+    /// Experimental starts from the current switches.
+    pub fn set_memory_profile(&mut self, profile: crate::MemoryProfile) -> Result<(), String> {
+        self.configure_memory(profile, self.memory_mechanisms())
+    }
+    pub fn set_experimental_mechanisms(
+        &mut self,
+        settings: crate::MemoryMechanisms,
+    ) -> Result<(), String> {
+        self.configure_memory(crate::MemoryProfile::Experimental, settings)
+    }
+    fn configure_memory(
+        &mut self,
+        profile: crate::MemoryProfile,
+        settings: crate::MemoryMechanisms,
+    ) -> Result<(), String> {
+        if self.sleep_in_progress() || self.mouth_held {
+            return Err("finish the current turn or night before changing memory policy".into());
         }
-        self.store.creative.policy = policy;
+        self.store.creative.configure(profile, settings);
         Ok(())
+    }
+
+    /// Explicit laboratory API. Preserve the manual projection and cycle schedule.
+    pub fn set_creative_dynamics(&mut self, policy: CreativeDynamics) -> Result<(), String> {
+        self.set_experimental_mechanisms(crate::MemoryMechanisms::manual(policy))
     }
     pub fn creative_dynamics(&self) -> CreativeDynamics {
         self.store.creative.policy
@@ -160,7 +187,7 @@ impl SelectiveMemory {
             .collect()
     }
 
-    fn project_creative(
+    pub(crate) fn project_creative(
         &mut self,
         pool: &crate::FocusedPool,
         activation: crate::ActivationAudit,

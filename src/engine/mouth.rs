@@ -129,8 +129,6 @@ impl SelectiveMemory {
                 .map(|r| r.trace_id.clone())
                 .collect()
         };
-        let empty = WorkingTalk::default();
-        let talk = if hold { &self.talk } else { &empty };
         let scoped_reading = if evidence_only {
             crate::recall::reading::ReadingProfile::default()
         } else {
@@ -379,7 +377,21 @@ impl SelectiveMemory {
         } else {
             scoped_reading.render()
         };
+        let creative_intent = if !axioms_only && bias == RecallBias::Observed {
+            let intent = self.automatic_recall(
+                user,
+                &query_scope,
+                &dump.candidates,
+                &mut memory_context,
+                &options,
+            );
+            self.evict_cold_reads();
+            intent
+        } else {
+            None
+        };
         MouthDraft {
+            creative_intent,
             user: user.to_string(),
             memories,
             axioms,
@@ -388,7 +400,11 @@ impl SelectiveMemory {
             } else {
                 Mood::default()
             },
-            talk: talk.clone(),
+            talk: if hold {
+                self.talk.clone()
+            } else {
+                WorkingTalk::default()
+            },
             hold,
             dump,
             memory_context,

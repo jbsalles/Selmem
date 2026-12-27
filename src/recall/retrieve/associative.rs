@@ -224,7 +224,11 @@ fn hop(
                 || t.status == TraceStatus::Latent
                 || t.personal.role != SelfRole::Episode
                 || t.personal.retired
-                || t.channel.verbatim()
+                || (t.channel.verbatim()
+                    && !crate::core::creative::conversational(
+                        t,
+                        store.creative.switches.conversation,
+                    ))
                 || t.core.trim().is_empty()
                 || store.normative.get(&id).is_some()
                 || seen.contains(observation(t))

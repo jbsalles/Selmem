@@ -33,17 +33,8 @@ impl Fields<'_> {
 impl State {
     pub(crate) fn header(&self) -> String {
         let p = self.policy;
-        if p == CreativeDynamics::default()
-            && self.stats.observations == 0
-            && self.stats.nights == 0
-            && self.stats.cycles == 0
-            && !self.levels.ready
-            && self.trials.is_empty()
-        {
-            return String::new();
-        }
         let mut out = format!(
-            "v2 {} {} {} {} {} {} {} {} {} {} {}",
+            "v3 {} {} {} {} {} {} {} {} {} {} {}",
             p.curiosity,
             p.subjective_surprise,
             p.reinforcement,
@@ -65,6 +56,10 @@ impl State {
         }
         write!(out, " {}", self.stats.cycles).unwrap();
         self.levels.append(&mut out);
+        write!(out, " {} ", self.profile.name()).unwrap();
+        for (_, on) in self.switches.entries() {
+            out.push(if on { '1' } else { '0' });
+        }
         out
     }
     pub(crate) fn restore(&mut self, header: &str) -> io::Result<()> {
@@ -72,9 +67,10 @@ impl State {
             return Ok(());
         }
         let mut f = Fields(header.split_whitespace());
-        let upgraded = match f.0.next() {
+        let version = f.0.next();
+        let upgraded = match version {
             Some("v1") => false,
-            Some("v2") => true,
+            Some("v2" | "v3") => true,
             _ => return Err(bad()),
         };
         self.policy = CreativeDynamics {
@@ -146,6 +142,31 @@ impl State {
             } else if f.next::<u32>()? != 0 {
                 return Err(bad());
             }
+        }
+        if version == Some("v3") {
+            let profile = MemoryProfile::parse(f.0.next().ok_or_else(bad)?).ok_or_else(bad)?;
+            let mut bits = f.0.next().ok_or_else(bad)?.chars();
+            let mut settings = MemoryMechanisms::default();
+            for (name, _) in settings.entries() {
+                let on = match bits.next() {
+                    Some('1') => true,
+                    Some('0') => false,
+                    _ => return Err(bad()),
+                };
+                settings.set(name, on).map_err(|_| bad())?;
+            }
+            if bits.next().is_some() || settings.dynamics() != self.policy {
+                return Err(bad());
+            }
+            self.configure(profile, settings);
+            if self.switches != settings {
+                return Err(bad());
+            }
+        } else {
+            self.configure(
+                MemoryProfile::Experimental,
+                MemoryMechanisms::manual(self.policy),
+            );
         }
         if self
             .ideas

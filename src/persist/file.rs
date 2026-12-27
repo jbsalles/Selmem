@@ -193,6 +193,10 @@ pub fn load(path: &Path) -> io::Result<Snapshot> {
     let mood = parse_mood(&read_line(&mut r)?)?;
 
     let mut store = MemoryStore::new();
+    // An unmarked legacy book retains its original behavior.
+    store
+        .creative
+        .configure(crate::MemoryProfile::Minimal, Default::default());
     store.embedding_space = None;
     let n_arch = parse_count(&read_line(&mut r)?, "archives")?;
     for _ in 0..n_arch {

@@ -57,3 +57,9 @@ only public demo mode enables visitor isolation.
 Render Free sleeps after 15 minutes idle. Waking can take about a minute.
 Provider API charges are billed to the visitor's key, independently of hosting.
 References: https://render.com/docs/free and https://render.com/docs/blueprint-spec
+
+## Claire's memory profile
+
+Open **Options → Memory profile**. New sessions use Adaptive. Minimal pauses the automatic creative mechanisms. Experimental exposes individual switches. The browser restores the chosen profile alongside other settings after expiry. Each new session starts with an empty memory. A deep night reports its extra cycle and retained idea count when incubation ran.
+
+`GET /profile` returns `memory_profile` and a boolean `mechanisms` map. Send `{"memory_profile":"adaptive"}` or `{"memory_profile":"minimal"}` to `POST /profile` to choose a preset. For a partial update, send e.g. `{"memory_profile":"experimental","mechanisms":{"reactivate":false}}`. Unknown names, invalid types and conflicting preset overrides are rejected. The chat endpoint supplies no action feedback. See [memory profiles](../docs/CREATIVE_DYNAMICS.md#automatic-memory-profiles).

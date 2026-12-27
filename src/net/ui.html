@@ -172,6 +172,42 @@
       </div>
     </fieldset>
     <fieldset>
+      <legend>memory profile</legend>
+      <label class="field-lab" for="memory-profile">Recall and sleep</label>
+      <div class="provider-select"><select id="memory-profile">
+        <option value="adaptive">Adaptive</option>
+        <option value="minimal">Minimal</option>
+        <option value="experimental">Experimental</option>
+      </select></div>
+      <p class="hint" id="memory-hint"></p>
+      <div id="mechanisms" hidden>
+        <p class="hint">Start with the current settings. Recursive recall needs associations. Incubation and reactivation need rumination. Reinforcement requires a confirmed outcome.</p>
+        <label class="check"><input type="checkbox" id="mechanism-lexical"> lexical</label>
+        <label class="check"><input type="checkbox" id="mechanism-associative"> associative</label>
+        <label class="check"><input type="checkbox" id="mechanism-recursive"> recursive</label>
+        <label class="check"><input type="checkbox" id="mechanism-propagation"> propagation</label>
+        <label class="check"><input type="checkbox" id="mechanism-selection"> bias selection toward the request</label>
+        <label class="check"><input type="checkbox" id="mechanism-identity"> weight personal relevance</label>
+        <label class="check"><input type="checkbox" id="mechanism-divergence"> divergence</label>
+        <label class="check"><input type="checkbox" id="mechanism-conditional"> require a relevant anchor</label>
+        <label class="check"><input type="checkbox" id="mechanism-inhibition"> inhibition</label>
+        <label class="check"><input type="checkbox" id="mechanism-reserve_depth"> reserve space for deeper links</label>
+        <label class="check"><input type="checkbox" id="mechanism-reconstruct"> reconstruct</label>
+        <label class="check"><input type="checkbox" id="mechanism-abstract_relations"> abstract relations</label>
+        <label class="check"><input type="checkbox" id="mechanism-recombine"> recombine</label>
+        <label class="check"><input type="checkbox" id="mechanism-curiosity"> curiosity</label>
+        <label class="check"><input type="checkbox" id="mechanism-subjective_surprise"> subjective surprise</label>
+        <label class="check"><input type="checkbox" id="mechanism-reinforcement"> reinforcement</label>
+        <label class="check"><input type="checkbox" id="mechanism-autonomous_rumination"> autonomous rumination</label>
+        <label class="check"><input type="checkbox" id="mechanism-intensive_incubation"> intensive incubation</label>
+        <label class="check"><input type="checkbox" id="mechanism-reactivate"> reactivate incubated links</label>
+        <label class="check"><input type="checkbox" id="mechanism-compete"> let operations compete</label>
+        <label class="check"><input type="checkbox" id="mechanism-multilevel"> multi-level surprise</label>
+        <label class="check"><input type="checkbox" id="mechanism-select_intent"> select a preferred direction</label>
+        <label class="check"><input type="checkbox" id="mechanism-conversation"> learn from admitted human turns</label>
+      </div>
+    </fieldset>
+    <fieldset>
       <legend>LLM</legend>
       <p class="hint">Choose an LLM and enter your own API key to chat. Your key and settings are saved in this browser.</p>
       <label class="field-lab" for="llm-plug">provider</label>
@@ -196,7 +232,7 @@
       <input type="password" id="token" placeholder="token" autocomplete="off">
     </fieldset>
     <fieldset>
-      <legend>profile</legend>
+      <legend>temperament</legend>
       <p class="hint">Who gets in, and how the night leans.</p>
       <label class="row"><span class="name">encode threshold τ</span><span class="val" data-for="encode_threshold"></span>
         <input type="range" id="encode_threshold" min="0.15" max="0.60" step="0.01"></label>
@@ -421,9 +457,32 @@ function paintVals() {
     lab.textContent = el.step === '1' ? String(Math.round(n)) : n.toFixed(2);
   });
 }
+const memoryProfile = document.getElementById('memory-profile');
+let mechanismKeys = [];
+function showMemoryProfile() {
+  const mode = memoryProfile.value;
+  document.getElementById('mechanisms').hidden = mode !== 'experimental';
+  document.getElementById('memory-hint').textContent = {
+    adaptive: 'Ground factual answers, explore connections for creative requests and incubate ideas during deep sleep.',
+    minimal: 'Keep standard recall and sleep. Pause creative learning and exploration.',
+    experimental: 'Choose which mechanisms Claire may use. Changing profiles preserves her memories.'
+  }[mode];
+}
+memoryProfile.addEventListener('change', () => {
+  showMemoryProfile();
+  return saveOpts();
+});
 function fillOptsFrom(p) {
   if (!p) return;
   optsApplying = true;
+  memoryProfile.value = p.memory_profile || "adaptive";
+  mechanismKeys = Object.keys(p.mechanisms || {});
+  for (const key of mechanismKeys) {
+    const el = document.getElementById("mechanism-" + key);
+    el.checked = p.mechanisms[key];
+    el.onchange = () => saveOpts();
+  }
+  showMemoryProfile();
   SLIDERS.forEach(id => {
     if (p[id] != null) document.getElementById(id).value = p[id];
   });
@@ -461,7 +520,11 @@ async function fillOpts() {
   }
 }
 function readOpts() {
-  const body = {};
+  const body = { memory_profile: memoryProfile.value };
+  if (memoryProfile.value === "experimental") {
+    body.mechanisms = Object.fromEntries(mechanismKeys.map(key =>
+      [key, document.getElementById("mechanism-" + key).checked]));
+  }
   SLIDERS.forEach(id => { body[id] = Number(document.getElementById(id).value); });
   CHECKBOXES.forEach(id => { body[id] = document.getElementById(id).checked; });
   return body;
@@ -473,7 +536,8 @@ async function saveOpts(extra) {
   if (name) body.name = name;
   try {
     const p = await api('POST', '/profile', body);
-    settings.profile = p;
+    settings.profile = { ...p };
+    if (p.memory_profile !== "experimental") delete settings.profile.mechanisms;
     saveSettings();
     fillOptsFrom(p);
     document.getElementById('opts-status').textContent = 'saved · ' + (p.voice || 'custom');
@@ -721,6 +785,7 @@ document.getElementById('sleep').onclick = async () => {
       ' · faded ' + r.faded +
       ' · myth ' + r.myth +
       ' · axioms ' + r.axioms;
+    if (r.incubation_cycles) line += " · incubation cycles " + r.incubation_cycles + " · retained ideas " + r.hypotheses;
     if ((r.kind || '') === 'shallow' && !Number(r.weathered) && !Number(r.axioms)) {
       line += ' · sitting only — pin an hour to weather or mint';
     }

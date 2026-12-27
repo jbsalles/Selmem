@@ -83,6 +83,8 @@ pub struct LlmBind {
 }
 
 pub struct MouthDraft {
+    /// Present only when the projected direction survived delivery limits.
+    pub creative_intent: Option<crate::CreativeIntent>,
     pub user: String,
     pub memories: Vec<String>,
     pub axioms: Vec<String>,
@@ -181,8 +183,9 @@ impl SelectiveMemory {
         {
             return Err("token budget cannot fit the normative incomplete-context marker".into());
         }
-        let mut draft = self.open_mouth(user);
+        let mut draft = self.open_mouth_with_intent(user, RecallIntent::Factual);
         draft.memory_context = memory_context;
+        draft.creative_intent = None;
         draft.memories = vec![draft
             .memory_context
             .normative
@@ -1259,7 +1262,9 @@ impl SelectiveMemory {
 
     /// Empty the book, the seal, axioms, mood and the sitting. Profile stays.
     pub fn reset(&mut self) {
+        let settings = (self.memory_profile(), self.memory_mechanisms());
         self.store = MemoryStore::new();
+        self.store.creative.configure(settings.0, settings.1);
         self.mood = Mood::default();
         self.talk.clear();
     }
