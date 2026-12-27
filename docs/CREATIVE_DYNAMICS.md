@@ -31,8 +31,20 @@ Profile changes preserve counts, trials, memories and cached ideas. Finish a dra
 * `open_mouth` and the read-only preview infer intent with English and French cues. Use `open_mouth_with_intent` for explicit routing. Low-level `remember_with` and laboratory planners keep their explicit contracts.
 * Factual, mixed factual/creative and normative requests keep their evidence paths. Mixed requests can still use their existing separate analogy. Small talk does not start a search for ideas. A recognized choice request may attach two relevant notes within 160 words and one structural hop. It never selects an imagined operation.
 * A creative request can bias eligible candidates by task and personal relevance before selection. The supplementary pass reuses the turn's ranking. It can expand lexical cues locally, follow up to three structural hops, pool converging signals and reactivate a supported idea. A relevance gate, motif inhibition and depth quotas precede the focused reconstruction, abstraction, recombination and operation comparison. Weak anchors or insufficient space can yield no addition.
-* The optional `memory.creative_workspace` is marked `hypotheses_only`. It carries source IDs and text. Standard episodes have priority. The final package respects the episode count, word ceiling and serialized token budget. The supplementary pass considers up to 24 sources and 3,200 spare words. It makes no provider request. The existing creative pair reviewer may still use the configured narrator. Component cuts, legacy or neutral delivery, and disabling creative pairs turn off the workspace.
+* The optional `memory.creative_workspace` is marked `hypotheses_only`. It carries source IDs and text. Component cuts, legacy or neutral delivery, and disabling creative pairs turn it off. This projection runs locally. The existing creative pair reviewer may still use the configured narrator.
 * A delivered preferred direction is available as `MouthDraft.creative_intent`. Only the host can report a real outcome. Claire learns cues from admitted human turns at sleep. Their World wording stays fixed. The assistant's answer never supplies a training outcome.
+
+### Adaptive creative readout
+
+English and French rules combine the requested action with an artifact or a constrained teaching goal. The same router runs for Minimal. Choice and factual cues have precedence. A host that knows the task can still supply an explicit intent.
+
+Adaptive can trade at most the last third of direct episodes for additional eligible sources, one for one. It protects the leading anchors, explicit support, interpretations, pairs, associations and dependency records. An unused reservation costs nothing. New sources and their parents pass the ordinary scope and access checks. A failed projection leaves the prior context intact.
+
+For creative requests with more than 24 source slots and more than 3,200 words available in the configured envelope, the supplementary search can consider up to twice the source cap. The renderer starts with up to 1,024 spare words and doubles the allowance while complete notes remain. After a token overflow it tries one intermediate size and retains the last valid projection. Every trial includes the full serialized memory in the token check.
+
+Before pair deduplication, Adaptive can give each supported operation's best candidate a deterministic bonus keyed by the normalized request and operation. The bonus is bounded by 18% and shrinks with fatigue and confidence from real feedback. A candidate below 1/1.18 of the best baseline score cannot win through this bonus. Repeated previews do not train the system. Manual planners and incubation retain their own ranking.
+
+See the [offline Van Gogh comparison](../experiments/vangogh-realistic/PROFILES-V2.md) for the matched protocol and interpretation limits.
 
 ### Reusing an existing book
 

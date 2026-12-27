@@ -143,7 +143,7 @@ counts depths and convergence only for items that fit the prompt.
 
 ### Creative dynamics
 
-[Memory profiles](src/core/creative/profile.rs) control admission statistics, readout and incubation independently of entity temperament. New agents use Adaptive. [Request routing](src/engine/mouth.rs) keeps the primary evidence path. [Automatic recall](src/recall/retrieve/automatic.rs) consumes its ranked candidates and composes an optional, read-only projection for a decision or creative task. The [context filter](src/recall/memory_context.rs) fits that projection last and drops it as a unit if it exceeds the budget. The host receives a feedback handle only for a retained direction.
+[Memory profiles](src/core/creative/profile.rs) control admission statistics, readout and incubation independently of entity temperament. New agents use Adaptive. [Request routing](src/engine/mouth.rs) keeps the primary evidence path. [Automatic recall](src/recall/retrieve/automatic.rs) consumes its ranked candidates and composes an optional, read-only projection for a decision or creative task. Adaptive may exchange unprotected trailing episodes for gated associations. The [context filter](src/recall/memory_context.rs) validates each complete projection against the shared source, word and token limits. The last fitting projection survives. See the [offline profile comparison](experiments/vangogh-realistic/PROFILES-V2.md). The host receives a feedback handle only for a retained direction.
 
 In both sleep engines the last deep phase runs standard rumination and at most one extra incubation cycle. SQLite checkpoints store policy, counters and changed hypotheses together. See [profile switches and legacy books](docs/CREATIVE_DYNAMICS.md#automatic-memory-profiles).
 

@@ -162,7 +162,7 @@ impl SelectiveMemory {
             request.focus,
             strategy.reactivate,
         );
-        self.project_creative(&pool, activation, request, Some(strategy), &count)
+        self.project_creative(&pool, activation, request, Some(strategy), None, &count)
     }
 
     /// Matched readouts from the same frozen retrieval per activation policy.
@@ -182,7 +182,7 @@ impl SelectiveMemory {
                 let (pool, audit) = pools[usize::from(enabled)].get_or_insert_with(|| {
                     self.creative_pool_for(query, request.max_episodes, request.focus, enabled)
                 });
-                self.project_creative(pool, audit.clone(), request, variant, &count)
+                self.project_creative(pool, audit.clone(), request, variant, None, &count)
             })
             .collect()
     }
@@ -193,6 +193,7 @@ impl SelectiveMemory {
         activation: crate::ActivationAudit,
         request: CreativeRequest,
         variant: Option<CreativeStrategy>,
+        explore_for: Option<&str>,
         count: &impl Fn(&str) -> usize,
     ) -> CreativePlan {
         let budget = request.budget;
@@ -257,7 +258,7 @@ impl SelectiveMemory {
         let (ranked, pairs) = explore(
             &self.store.creative,
             &sources,
-            Search::Wake(strategy),
+            explore_for.map_or(Search::Wake(strategy), |q| Search::Adaptive(strategy, q)),
             crate::now_secs(),
         );
         plan.pairs_examined = pairs;

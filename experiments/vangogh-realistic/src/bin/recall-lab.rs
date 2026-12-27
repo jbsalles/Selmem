@@ -8,6 +8,8 @@ mod bm25;
 mod depth;
 #[path = "recall_lab/focus.rs"]
 mod focus;
+#[path = "recall_lab/profiles.rs"]
+mod profiles;
 #[path = "recall_lab/sweep.rs"]
 mod sweep;
 
@@ -53,105 +55,13 @@ fn body(core: &str) -> &str {
         .map_or(core, |(_, text)| text)
 }
 
-fn read(path: &Path) -> Result<Value> {
-    Ok(serde_json::from_slice(&fs::read(path)?)?)
-}
-
-fn save(path: &Path, data: &Value) -> Result<()> {
-    let tmp = path.with_extension("tmp");
-    fs::write(&tmp, serde_json::to_vec_pretty(data)?)?;
-    fs::rename(tmp, path)?;
-    Ok(())
-}
-
-fn sha(path: &Path) -> Result<String> {
-    let mut f = File::open(path)?;
-    let mut digest = Sha256::new();
-    let mut buffer = [0; 65536];
-    loop {
-        let n = f.read(&mut buffer)?;
-        if n == 0 {
-            break;
-        }
-        digest.update(&buffer[..n]);
-    }
-    Ok(format!("{:x}", digest.finalize()))
-}
-
-fn check_closed(path: &Path) -> Result<()> {
-    for suffix in ["-wal", "-journal", "-shm"] {
-        let mut name = path.as_os_str().to_owned();
-        name.push(suffix);
-        if PathBuf::from(name).try_exists()? {
-            return Err(
-                "SQLite sidecar found. Close the writer and supply a clean snapshot.".into(),
-            );
-        }
-    }
-    Ok(())
-}
-
-// The source is never passed to SQLite. The parent of scratch is a fresh,
-// private output directory. Never follow or overwrite an existing destination.
-fn snapshot(source: &Path, scratch: &Path, expected: &str) -> Result<()> {
-    check_closed(source)?;
-    let mut target = File::options().write(true).create_new(true).open(scratch)?;
-    std::io::copy(&mut File::open(source)?, &mut target)?;
-    target.sync_all()?;
-    check_closed(source)?;
-    if sha(scratch)? != expected || sha(source)? != expected {
-        return Err("snapshot changed during copy".into());
-    }
-    Ok(())
-}
-
-fn open(path: &Path, summary: &Value) -> Result<SelectiveMemory> {
-    let book = SelectiveMemory::open_paged(path, EntityProfile::new("lifetime-v1"))?;
-    if book.sleep_in_progress()
-        || book.clock.jump != 903 * 86400
-        || book.clock.now() != 4_102_444_800 + book.clock.jump
-        || summary["stored_traces"] != book.store.traces.len()
-        || summary["archives"] != book.store.archives.len()
-        || summary["axioms"] != book.store.axioms.len()
-    {
-        return Err("snapshot does not match the final Lifetime state".into());
-    }
-    Ok(book)
-}
+#[path = "recall_lab/frozen.rs"]
+mod frozen;
+use frozen::{check_closed, open, pack, read, save, sha, snapshot};
 
 fn counts(p: &RecallPass) -> Value {
     json!({"ranked":p.ranked, "eligible":p.eligible, "latent":p.latent,
            "below_gate":p.below_gate})
-}
-
-// Match the Lifetime packer, including independent ordinal token costs
-// and a final exact check of the joined block.
-fn pack(bpe: &CoreBPE, texts: &[&str], cap: usize) -> (String, usize, Vec<usize>) {
-    let mut indices = Vec::new();
-    let sep = bpe.encode_ordinary("\n\n").len();
-    let mut used = 0;
-    for (i, text) in texts.iter().enumerate() {
-        if text.trim().is_empty() {
-            continue;
-        }
-        let cost = bpe.encode_ordinary(text).len() + if indices.is_empty() { 0 } else { sep };
-        if used + cost <= cap {
-            indices.push(i);
-            used += cost;
-        }
-    }
-    loop {
-        let text = indices
-            .iter()
-            .map(|&i| texts[i])
-            .collect::<Vec<_>>()
-            .join("\n\n");
-        let n = bpe.encode_ordinary(&text).len();
-        if n <= cap {
-            return (text, n, indices);
-        }
-        indices.pop();
-    }
 }
 
 fn compare(copy: &Path, replay: &Path, out: &Path, summary: &Value) -> Result<()> {
@@ -583,14 +493,14 @@ fn main() -> Result<()> {
     if args.len() != 3
         || !matches!(
             args[2].as_str(),
-            "compare" | "profile" | "all" | "prepare" | "sweep" | "depth" | "focus"
+            "compare" | "profile" | "all" | "prepare" | "sweep" | "depth" | "focus" | "profiles"
         )
     {
         return Err(
-            "recall-lab REPLAY_DIR FRESH_OUT compare|profile|all|prepare|sweep|depth|focus".into(),
+            "recall-lab REPLAY_DIR FRESH_OUT compare|profile|all|prepare|sweep|depth|focus|profiles".into(),
         );
     }
-    let sweeping = matches!(args[2].as_str(), "sweep" | "depth" | "focus");
+    let sweeping = matches!(args[2].as_str(), "sweep" | "depth" | "focus" | "profiles");
     let replay = Path::new(&args[0]);
     let out = Path::new(&args[1]);
     let source = replay.join("memory.sqlite");
@@ -615,13 +525,15 @@ fn main() -> Result<()> {
             "protocol":"recall-lab-v2","mode":args[2],"source_sha256":hash,
             "binary_sha256":sha(&std::env::current_exe()?)?,
             "events":summary["events"],"traces":summary["stored_traces"],
-            "budgets": if args[2] == "focus" { focus::BUDGETS.as_slice() } else if sweeping { sweep::BUDGETS.as_slice() } else { CAPS.as_slice() },"actor_calls":0
+            "budgets": if args[2] == "profiles" { profiles::BUDGETS.as_slice() } else if args[2] == "focus" { focus::BUDGETS.as_slice() } else if sweeping { sweep::BUDGETS.as_slice() } else { CAPS.as_slice() },"actor_calls":0
         }),
     )?;
     let copy = out.join("working.sqlite");
     if args[2] != "profile" {
         snapshot(&source, &copy, &hash)?;
-        if args[2] == "focus" {
+        if args[2] == "profiles" {
+            profiles::run(&copy, replay, out, &summary)?;
+        } else if args[2] == "focus" {
             focus::run(&copy, out, &summary)?;
         } else if args[2] == "depth" {
             depth::run(&copy, out, &summary)?;

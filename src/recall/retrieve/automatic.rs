@@ -46,7 +46,7 @@ impl SelectiveMemory {
         &mut self,
         query: &str,
         scope: &[crate::ContextFacet],
-        ranked: &[ScoredTrace],
+        dump: &super::RetrievalDump,
         context: &mut MemoryContext,
         o: &MemoryContextOptions,
     ) -> Option<CreativeIntent> {
@@ -69,13 +69,7 @@ impl SelectiveMemory {
             _ => return None,
         };
         let base = context.filtered(o);
-        let budget =
-            o.words
-                .saturating_sub(base.content_words)
-                .min(if creative { 3200 } else { 160 });
-        if budget < 32 {
-            return None;
-        }
+        let adaptive = creative && self.memory_profile() == crate::MemoryProfile::Adaptive;
         let store = &self.store;
         let mut profile = self.profile.clone();
         let source_cap = if o.max_episodes == 4 {
@@ -83,11 +77,41 @@ impl SelectiveMemory {
         } else {
             o.max_episodes
         };
-        let limit = source_cap.min(if creative { 24 } else { 2 });
+        let limit = if adaptive {
+            source_cap
+        } else {
+            source_cap.min(if creative { 24 } else { 2 })
+        };
         if limit < 2 {
             return None;
         }
-        profile.max_recall = if creative { 24 } else { 8 };
+        let expand = adaptive && source_cap > 24 && o.words > 3200;
+        let slots = if adaptive && source_cap == o.max_episodes {
+            exchangeable(&base, dump)
+        } else {
+            Vec::new()
+        };
+        let budget = o
+            .words
+            .min(64000)
+            .saturating_sub(base.content_words)
+            .min(if expand {
+                64000
+            } else if creative {
+                3200
+            } else {
+                160
+            });
+        if budget < 32 {
+            return None;
+        }
+        profile.max_recall = if expand {
+            2 * source_cap
+        } else if creative {
+            24
+        } else {
+            8
+        };
         let focus = CreativeFocus {
             selection: s.selection,
             propagation: s.propagation,
@@ -103,7 +127,8 @@ impl SelectiveMemory {
                     && words(&t.gist) <= o.episode_words
             })
         };
-        let candidates: Vec<_> = ranked
+        let candidates: Vec<_> = dump
+            .candidates
             .iter()
             .filter(|r| r.is_eligible())
             .take(512)
@@ -111,7 +136,13 @@ impl SelectiveMemory {
             .take(if creative { 256 } else { 64 })
             .cloned()
             .collect();
-        let seeds = if creative { limit.clamp(2, 6) } else { 2 };
+        let seeds = if expand {
+            (limit / 4).clamp(6, 16)
+        } else if creative {
+            limit.clamp(2, 6)
+        } else {
+            2
+        };
         let mut ids = if s.selection {
             frame.select(&candidates, store, seeds)
         } else {
@@ -127,7 +158,14 @@ impl SelectiveMemory {
         ids.retain(|id| allowed(id));
         let mut audit = CreativeAudit::default();
         if s.lexical {
-            let cap = ids.len() + if creative { 4 } else { 1 };
+            let cap = ids.len()
+                + if expand {
+                    limit / 4
+                } else if creative {
+                    4
+                } else {
+                    1
+                };
             ids = adaptive::extend(store, query, cap, self.cut, &mut audit, ids, |cues| {
                 candidates
                     .iter()
@@ -165,7 +203,7 @@ impl SelectiveMemory {
                 &mut ids,
                 &mut audit,
                 mode,
-                false,
+                expand,
                 Some(&frame),
             );
         }
@@ -208,14 +246,16 @@ impl SelectiveMemory {
             words,
         );
         let mut selected = CreativeAudit::default();
-        let mut remaining = source_cap.saturating_sub(base.episodes.len());
+        let mut remaining = source_cap.saturating_sub(base.episodes.len()) + slots.len();
         let mut parents = BTreeSet::new();
         for index in balanced.selected {
             let r = &pool.audit().routes[index];
             if r.via.as_ref().is_some_and(|p| !parents.contains(p)) {
                 continue;
             }
-            if !base.episodes.iter().any(|e| e.trace_id == r.trace_id) {
+            if slots.contains(&r.trace_id)
+                || !base.episodes.iter().any(|e| e.trace_id == r.trace_id)
+            {
                 if remaining == 0 {
                     continue;
                 }
@@ -235,37 +275,238 @@ impl SelectiveMemory {
             return None;
         }
         let pool = FocusedPool::freeze(build(selected), store, &frame);
-        let plan = self.project_creative(
-            &pool,
-            activation,
-            CreativeRequest {
-                focus,
-                transform: CreativeTransform {
-                    reconstruct: creative && s.reconstruct,
-                    abstract_relations: creative && s.abstract_relations,
-                    recombine: creative && s.recombine,
+        let strategy = creative.then_some(CreativeStrategy {
+            reactivate: s.reactivate,
+            compete: s.compete,
+            multilevel: s.multilevel,
+        });
+        // Grow complete notes, always measuring the serialized envelope.
+        // On overflow refine once between the last two stages. No re-ranking
+        // of the store, additional narration or reinjection of prior output.
+        let mut cap = if expand { budget.min(1024) } else { budget };
+        let mut previous = 0;
+        let mut best = None;
+        let mut refining = false;
+        loop {
+            let plan = self.project_creative(
+                &pool,
+                activation.clone(),
+                CreativeRequest {
+                    focus,
+                    transform: CreativeTransform {
+                        reconstruct: creative && s.reconstruct,
+                        abstract_relations: creative && s.abstract_relations,
+                        recombine: creative && s.recombine,
+                    },
+                    max_episodes: limit,
+                    budget: cap,
+                    select_intent: s.select_intent,
                 },
-                max_episodes: limit,
-                budget,
-                select_intent: s.select_intent,
-            },
-            creative.then_some(CreativeStrategy {
-                reactivate: s.reactivate,
-                compete: s.compete,
-                multilevel: s.multilevel,
-            }),
-            &words,
-        );
-        if plan.delivered_ids.len() < 2 {
+                strategy,
+                adaptive.then_some(query),
+                &words,
+            );
+            if plan.delivered_ids.len() >= 2 {
+                let workspace = CreativeWorkspace {
+                    source_ids: plan.delivered_ids,
+                    text: plan.output.context.text,
+                    episode_words: o.episode_words,
+                };
+                if let Some(trial) = deliver(&base, &slots, workspace, o) {
+                    best = Some((trial, plan.intent));
+                } else if adaptive && !refining && cap > previous + 64 {
+                    refining = true;
+                    cap = (cap + previous) / 2;
+                    continue;
+                } else {
+                    break;
+                }
+            }
+            if cap == budget || refining || !plan.output.context.truncated {
+                break;
+            }
+            previous = cap;
+            cap = (2 * cap).min(budget);
+        }
+        let (delivered, intent) = best?;
+        *context = delivered;
+        intent
+    }
+}
+
+// Protect leading anchors, explicit support and dependency records. At most
+// the last third can be traded, one for one, for new, independently gated IDs.
+fn exchangeable(base: &MemoryContext, dump: &super::RetrievalDump) -> Vec<String> {
+    let n = base.episodes.len();
+    let mut pinned = BTreeSet::new();
+    pinned.extend(dump.analogy_source.iter().chain(&dump.analogy_boundary));
+    pinned.extend(base.creative_pair.iter().flatten());
+    if let Some(i) = &base.interpretation {
+        pinned.insert(&i.trace_id);
+        pinned.extend(&i.related_trace_id);
+    }
+    for a in &base.associations {
+        pinned.extend([&a.a, &a.b]);
+    }
+    for s in &base.self_model {
+        pinned.extend(&s.support_trace_ids);
+    }
+    for d in &base.dispositions {
+        pinned.extend(&d.support_trace_ids);
+    }
+    base.episodes
+        .iter()
+        .rev()
+        .take(n / 3)
+        .filter(|e| {
+            !pinned.contains(&e.trace_id)
+                && !e.truncated
+                && crate::recall::dependency::parse(&e.narrative).is_none()
+        })
+        .map(|e| e.trace_id.clone())
+        .collect()
+}
+
+fn deliver(
+    base: &MemoryContext,
+    slots: &[String],
+    workspace: CreativeWorkspace,
+    o: &MemoryContextOptions,
+) -> Option<MemoryContext> {
+    let extra = workspace
+        .source_ids
+        .iter()
+        .filter(|id| !base.episodes.iter().any(|e| e.trace_id == **id))
+        .count();
+    let need = (base.episodes.len() + extra).saturating_sub(o.max_episodes);
+    let mut trial = base.clone();
+    if need > 0 {
+        let remove: Vec<_> = slots
+            .iter()
+            .filter(|id| !workspace.source_ids.contains(id))
+            .take(need)
+            .collect();
+        if remove.len() != need {
             return None;
         }
-        context.creative_workspace = Some(CreativeWorkspace {
-            source_ids: plan.delivered_ids,
-            text: plan.output.context.text,
+        trial.episodes.retain(|e| !remove.contains(&&e.trace_id));
+    }
+    trial.creative_workspace = Some(workspace);
+    let trial = trial.filtered(o);
+    trial.creative_workspace.as_ref()?;
+    Some(trial)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::recall::memory_context::MemoryEpisode;
+    #[test]
+    fn only_exchange_unprotected_tail_after_a_complete_fit() {
+        let o = MemoryContextOptions {
+            max_episodes: 6,
+            ..Default::default()
+        };
+        let base = MemoryContext {
+            intent: Some(RecallIntent::Creative),
+            episodes: (0..6)
+                .map(|i| MemoryEpisode {
+                    trace_id: i.to_string(),
+                    narrative: format!("Orchard observation {i}"),
+                    channel: crate::Channel::World,
+                    attribution: Default::default(),
+                    fidelity: 1.,
+                    confidence: 1.,
+                    affect: None,
+                    scope_facets: Vec::new(),
+                    truncated: false,
+                    evidence: None,
+                })
+                .collect(),
+            ..Default::default()
+        }
+        .filtered(&o);
+        let dump = super::super::RetrievalDump {
+            analogy_boundary: Some("5".into()),
+            ..Default::default()
+        };
+        let slots = exchangeable(&base, &dump);
+        assert_eq!(slots, ["4"]);
+        let ws = |id: &str| CreativeWorkspace {
+            source_ids: vec![id.into(), "7".into()],
+            text: "Two notes".into(),
             episode_words: o.episode_words,
-        });
-        *context = context.filtered(o);
-        context.creative_workspace.as_ref()?;
-        plan.intent
+        };
+        let projected = deliver(&base, &slots, ws("1"), &o).unwrap();
+        assert_eq!(
+            projected
+                .episodes
+                .iter()
+                .map(|e| e.trace_id.as_str())
+                .collect::<Vec<_>>(),
+            ["0", "1", "2", "3", "5"]
+        );
+        assert!(deliver(&base, &slots, ws("4"), &o).is_none());
+        assert!(deliver(&base, &slots, ws("8"), &o).is_none());
+        assert!(deliver(
+            &base,
+            &slots,
+            CreativeWorkspace {
+                text: "long ".repeat(600),
+                ..ws("1")
+            },
+            &o
+        )
+        .is_none());
+        assert_eq!(base.episodes.len(), 6);
+    }
+    #[test]
+    fn a_wide_readout_expands_and_backs_off_without_splitting_notes() {
+        let mut book = SelectiveMemory::new(crate::EntityProfile::new("Studio"));
+        book.profile.encode_threshold = 0.;
+        let mut dump = super::super::RetrievalDump::default();
+        for i in 0..16 {
+            let id = book
+                .live_log(&format!("copper lantern orchard orchard{i}"))
+                .trace_id
+                .unwrap();
+            let t = book.store.traces.get_mut(&id).unwrap();
+            t.channel = crate::Channel::Selfhood;
+            t.core = format!("copper lantern orchard orchard{i} winter{i}");
+            t.gist = format!("{} {}", t.core, format!("story{i} ").repeat(120));
+            dump.candidates.push(ScoredTrace {
+                trace_id: id,
+                score: 1.,
+                status: t.status,
+                base_score: 1.,
+                anchor: 1.,
+            });
+        }
+        let mut project = |cap| {
+            let mut context = MemoryContext {
+                intent: Some(RecallIntent::Creative),
+                ..Default::default()
+            };
+            let o = MemoryContextOptions {
+                words: 16000,
+                max_episodes: 64,
+                token_budget: Some(cap),
+                token_counter: words,
+                ..Default::default()
+            };
+            book.automatic_recall(
+                "Paint an orchard with a copper lantern",
+                &[],
+                &dump,
+                &mut context,
+                &o,
+            );
+            assert!(words(&context.to_json()) <= cap);
+            context.creative_workspace.unwrap().source_ids
+        };
+        let narrow = project(1350);
+        let wide = project(16000);
+        assert!(narrow.len() >= 2 && wide.len() > narrow.len());
+        assert!(wide.starts_with(&narrow));
     }
 }

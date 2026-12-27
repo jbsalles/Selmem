@@ -69,6 +69,8 @@ To diagnose a missing memory, compare the ranked candidates, the selected IDs an
 
 ### Memory profiles
 
+[Compare Adaptive, Minimal and raw BM25 on Lifetime 001](experiments/vangogh-realistic/PROFILES.md) using the saved SQLite book and its original input stream.
+
 New agents and Claire start in **Adaptive**. The first admitted experiences shape personal surprise. Deep nights incubate possible associations. A creative request can bring them back as labeled suggestions when relevant and space permits. Factual requests keep their evidence path. A host-confirmed action result can update preferences.
 
 Choose **Minimal** for standard recall and sleep or **Experimental** to set individual switches. In Claire, open **Options → Memory profile**. An existing book retains its earlier behavior until you switch. [Runtime rules, Rust examples and migration](docs/CREATIVE_DYNAMICS.md#automatic-memory-profiles).

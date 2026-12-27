@@ -15,6 +15,10 @@ impl RecallIntent {
     pub fn from_query(query: &str) -> Self {
         let query = query.trim().to_lowercase().replace('’', "'");
         if [
+            "should we ",
+            "should i ",
+            "dois-je ",
+            "devrions-nous ",
             "where should ",
             "where could ",
             "when should ",
@@ -118,36 +122,109 @@ fn starts_creative(text: &str) -> bool {
     let first = text
         .split(|c: char| !c.is_alphabetic())
         .find(|word| !word.is_empty());
-    first.is_some_and(|word| {
-        matches!(
-            word.to_lowercase().as_str(),
-            "imagine"
-                | "invent"
-                | "brainstorm"
-                | "design"
-                | "transpose"
-                | "propose"
-                | "create"
-                | "imaginez"
-                | "invente"
-                | "conçois"
-                | "crée"
-                | "réinvente"
-                | "écris"
-                | "écrire"
-                | "inventer"
-                | "imaginer"
-                | "créer"
-                | "dessine"
-                | "dessiner"
-                | "compose"
-                | "peins"
-                | "paint"
-                | "sketch"
-                | "draw"
-                | "write"
-        )
-    })
+    functional_brief(text)
+        || first.is_some_and(|word| {
+            matches!(
+                word.to_lowercase().as_str(),
+                "imagine"
+                    | "invent"
+                    | "brainstorm"
+                    | "design"
+                    | "transpose"
+                    | "propose"
+                    | "create"
+                    | "imaginez"
+                    | "invente"
+                    | "conçois"
+                    | "crée"
+                    | "réinvente"
+                    | "écris"
+                    | "écrire"
+                    | "inventer"
+                    | "imaginer"
+                    | "créer"
+                    | "dessine"
+                    | "dessiner"
+                    | "compose"
+                    | "peins"
+                    | "paint"
+                    | "sketch"
+                    | "draw"
+                    | "write"
+            )
+        })
+}
+
+/// Interpret an imperative in terms of its product or a constrained learning
+/// goal. A medium, a restriction or a generic construction verb alone is weak.
+fn functional_brief(text: &str) -> bool {
+    let mut terms = text
+        .split(|c: char| !c.is_alphabetic())
+        .filter(|t| !t.is_empty());
+    let Some(verb) = terms.next() else {
+        return false;
+    };
+    match verb {
+        "choreograph" | "chorégraphie" | "devise" | "improvise" | "composez" => true,
+        "teach" | "apprends" | "enseigne" | "montre" => {
+            let goal = terms.take(12).any(|w| {
+                matches!(
+                    w,
+                    "recognize"
+                        | "recognise"
+                        | "express"
+                        | "distinguish"
+                        | "communicate"
+                        | "convey"
+                        | "explore"
+                        | "reconnaître"
+                        | "distinguer"
+                        | "exprimer"
+                        | "communiquer"
+                        | "explorer"
+                )
+            });
+            goal && [
+                "using only ",
+                "without ",
+                "avec seulement ",
+                "sans ",
+                "uniquement ",
+            ]
+            .iter()
+            .any(|constraint| text.contains(constraint))
+        }
+        "make" | "build" | "stage" | "craft" | "arrange" | "construct" | "shape" | "fais"
+        | "fabrique" | "construis" | "monte" | "réalise" | "mets" => terms.take(8).any(|w| {
+            matches!(
+                w,
+                "portrait"
+                    | "performance"
+                    | "scene"
+                    | "tableau"
+                    | "installation"
+                    | "story"
+                    | "ritual"
+                    | "sculpture"
+                    | "mural"
+                    | "illusion"
+                    | "poem"
+                    | "collage"
+                    | "melody"
+                    | "dance"
+                    | "play"
+                    | "scène"
+                    | "spectacle"
+                    | "récit"
+                    | "rituel"
+                    | "fresque"
+                    | "poème"
+                    | "danse"
+                    | "mélodie"
+            )
+        }),
+        _ => false,
+    }
 }
 
 /// Keep words from the proposal out of the retrieval query for its facts.

@@ -1,7 +1,6 @@
 //! Freeze all contexts before making any paid requests.
-use super::{bm25::Bm25, open, pack, read, save, sha, Result, EXTRA};
+use super::{open, pack, save, sha, Result, EXTRA};
 use selmem::{CreativeMode, RecallBias, RecallWrite};
-use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -23,47 +22,9 @@ const CONDITIONS: [&str; 7] = [
     "wide_propagation",
 ];
 
-#[derive(Deserialize)]
-struct Event {
-    sender: String,
-    recipient: String,
-    text: String,
-}
-
-fn document(line: &str) -> Result<String> {
-    let e: Event = serde_json::from_str(line)?;
-    let sender = e.sender.trim();
-    let recipient = e.recipient.trim();
-    Ok(format!(
-        "{} to {}: {}",
-        if sender.is_empty() {
-            "[unknown sender]"
-        } else {
-            sender
-        },
-        if recipient.is_empty() {
-            "[unknown recipient]"
-        } else {
-            recipient
-        },
-        e.text
-    ))
-}
-
-pub(super) fn raw_index(replay: &Path, summary: &Value) -> Result<(Bm25, String)> {
-    let path = replay.join("../corpus/stream-mixed.jsonl");
-    let stream = fs::read_to_string(path)?;
-    let hash = format!("{:x}", Sha256::digest(stream.as_bytes()));
-    let identity = read(&replay.join("identity.json"))?;
-    if identity["stream_sha256"] != hash || identity["events"] != summary["events"] {
-        return Err("BM25 stream does not match the Lifetime replay".into());
-    }
-    let docs = stream.lines().map(document).collect::<Result<Vec<_>>>()?;
-    if summary["events"] != docs.len() {
-        return Err("incomplete stream".into());
-    }
-    Ok((Bm25::new(docs), hash))
-}
+#[cfg(test)]
+use super::frozen::document;
+pub(super) use super::frozen::raw_index;
 
 fn request(query: &str, memory: &str, factual: bool, followup: bool) -> Value {
     let task = if followup {

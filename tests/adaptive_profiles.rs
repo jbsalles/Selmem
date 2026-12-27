@@ -279,3 +279,68 @@ fn an_unmarked_book_can_upgrade_without_replaying_input() {
     drop(m);
     std::fs::remove_file(path).unwrap();
 }
+
+#[test]
+fn infer_functional_tasks_and_protect_questions() {
+    use RecallIntent::*;
+    for (query, expected) in [
+        ("Could you make a paper sculpture using no glue?", Creative),
+        ("We have a single room. Stage a silent play.", Creative),
+        ("Teach us to communicate without words.", Creative),
+        (
+            "Apprends aux élèves à distinguer deux sons avec seulement un tambour.",
+            Creative,
+        ),
+        ("Mets en scène la traversée du désert.", Creative),
+        ("Build a list of expenses.", Decision),
+        ("Teach me to recognize the symptoms.", Decision),
+        ("Should we stage a scene and make a portrait?", Decision),
+        ("Who taught the class to compose a melody?", Factual),
+        ("What did you use to make a portrait?", Factual),
+        (
+            "When did we meet? Then build a dance about that day.",
+            FactualCreative,
+        ),
+        ("Choisis entre le récit et le spectacle.", Decision),
+    ] {
+        assert_eq!(RecallIntent::from_query(query), expected, "{query}");
+    }
+}
+
+#[test]
+fn automatic_expansion_is_repeatable_and_keeps_only_delivered_directions() {
+    let mut m = SelectiveMemory::new(profile());
+    populate(&mut m);
+    let before = m.creative_stats();
+    for budget in [512, 1100, 16000] {
+        let options = selmem::MemoryContextOptions {
+            words: 12000,
+            token_budget: Some(budget),
+            token_counter: str::len,
+            max_episodes: 64,
+            ..Default::default()
+        };
+        m.set_memory_context_options(options).unwrap();
+        let mut contexts = Vec::new();
+        for _ in 0..2 {
+            let d = m.open_mouth_readonly(QUERY);
+            let c = d.memory_reply().filtered_context();
+            assert!(c.to_json().len() <= budget);
+            if let Some(intent) = &d.creative_intent {
+                let w = c.creative_workspace.as_ref().unwrap();
+                assert!(intent
+                    .hypothesis()
+                    .sources
+                    .iter()
+                    .all(|id| w.source_ids.contains(id)));
+            }
+            if budget == 16000 {
+                assert!(c.creative_workspace.is_some());
+            }
+            contexts.push(c.to_json());
+            m.cancel_mouth(&d);
+        }
+        assert_eq!(contexts[0], contexts[1]);
+    }
+    assert_eq!(m.creative_stats(), before);
+}

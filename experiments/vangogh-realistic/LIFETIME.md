@@ -17,6 +17,8 @@ Do not commit the results or redistribute the corpus. See
 
 ## After the final night
 
+Compare [Adaptive, Minimal and raw BM25](PROFILES.md) on the same completed history with `bash experiments/vangogh-realistic/run-profiles.sh`. Keep the raw stream alongside the replay directory.
+
 Keep the original `corpus/` and `replay/` directories together. Use the
 [offline recall lab](RECALL-LAB.md) for retrieval and sleep profiling.
 The [Grok 4.3 pilot](GROK-56.md) separately compares 56 answers against

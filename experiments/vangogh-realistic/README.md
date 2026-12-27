@@ -1,5 +1,7 @@
 # Van Gogh with 10% realistic conversational distractors
 
+[Adaptive, Minimal and raw BM25](PROFILES.md) compares automatic profile routing on the completed Lifetime snapshot. It freezes 90 creative contexts and a three-round plan offline.
+
 [Creative Focus](creative-focus/README.md) tests brief-conditioned selection
 and propagation on Lifetime 001. The [540-answer comparison](creative-focus/RESULTS.md)
 covers GPT-5.4 and Grok 4.3 on 30 briefs at a 16,000-token memory ceiling.

@@ -378,13 +378,8 @@ impl SelectiveMemory {
             scoped_reading.render()
         };
         let creative_intent = if !axioms_only && bias == RecallBias::Observed {
-            let intent = self.automatic_recall(
-                user,
-                &query_scope,
-                &dump.candidates,
-                &mut memory_context,
-                &options,
-            );
+            let intent =
+                self.automatic_recall(user, &query_scope, &dump, &mut memory_context, &options);
             self.evict_cold_reads();
             intent
         } else {

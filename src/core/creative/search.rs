@@ -127,13 +127,13 @@ fn cue(mask: u16, fallback: u16) -> usize {
 pub(crate) fn explore(
     state: &State,
     pool: &[Source<'_>],
-    mode: Search,
+    mode: Search<'_>,
     now: u64,
 ) -> (Vec<CreativeIntent>, usize) {
     let (night, wide, options) = match mode {
         Search::Night => (true, false, CreativeStrategy::default()),
         Search::Cycle => (true, true, CreativeStrategy::default()),
-        Search::Wake(s) => (false, false, s),
+        Search::Wake(s) | Search::Adaptive(s, _) => (false, false, s),
     };
     if pool.len() < 2 {
         return (Vec::new(), 0);
@@ -352,6 +352,37 @@ pub(crate) fn explore(
         }
     }
     ranked.sort_by(|a, b| b.score.total_cmp(&a.score));
+    if let Search::Adaptive(strategy, query) = mode {
+        if strategy.compete && state.policy.curiosity {
+            // Resolve close alternatives before deduplicating pairs. Each
+            // operation has one ticket regardless of its number of supports.
+            let drive = (1. - state.stats.fatigue).clamp(0., 1.);
+            let mut seen = BTreeSet::new();
+            let mut best = ranked.first().map_or(0., CreativeIntent::score);
+            let mut winner = 0;
+            let salt = crate::util::sha256::hex(query.trim().to_lowercase().as_bytes());
+            for (i, candidate) in ranked.iter().enumerate() {
+                let op = candidate.idea.operation;
+                if !seen.insert(op) {
+                    continue;
+                }
+                let confidence = state.preference(op).confidence();
+                let digest = crate::util::sha256::hex(format!("{salt}/{op:?}").as_bytes());
+                let draw = u16::from_str_radix(&digest[..4], 16).unwrap() as f32 / u16::MAX as f32;
+                // Even at full curiosity an alternative below 1/1.18
+                // of the top supported score cannot displace it.
+                let value = candidate.score * (1. + 0.18 * drive * (1. - confidence) * draw);
+                if value > best {
+                    best = value;
+                    winner = i;
+                }
+            }
+            if winner > 0 {
+                ranked[..=winner].rotate_right(1);
+            }
+        }
+    }
+
     let mut seen = BTreeSet::new();
     ranked.retain(|p| {
         let [a, b] = p.notes;
@@ -360,7 +391,8 @@ pub(crate) fn explore(
     (ranked, attempts)
 }
 
-pub(crate) enum Search {
+pub(crate) enum Search<'a> {
+    Adaptive(CreativeStrategy, &'a str),
     Night,
     Cycle,
     Wake(CreativeStrategy),
@@ -495,6 +527,23 @@ mod tests {
             .remove(0)
         };
         let winner = run(&state);
+        let adaptive = |s: &State, q: &str| {
+            explore(s, &pool, Search::Adaptive(CreativeStrategy::all(), q), 0)
+                .0
+                .remove(0)
+        };
+        let first = adaptive(&state, "one direction");
+        assert_eq!(first.idea, adaptive(&state, "one direction").idea);
+        for i in 0..50 {
+            let choice = adaptive(&state, &format!("task {i}"));
+            assert!(choice.score() * 1.18 >= winner.score());
+        }
+        state.stats.fatigue = 1.;
+        assert_eq!(
+            adaptive(&state, "one direction").idea.operation,
+            run(&state).idea.operation
+        );
+        state.stats.fatigue = 0.;
         assert_eq!(winner.idea.operation, CreativeOperation::ConstraintTransfer);
         for i in 0..10 {
             state.reward(&winner, i.to_string(), false);
