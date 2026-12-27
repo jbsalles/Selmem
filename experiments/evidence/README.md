@@ -2,6 +2,14 @@
 
 These files include exact proposal exports, compact decision tables and descriptive summaries from the supplied local run archives. Creative lots include original blind proposals, condition labels, a recorded result, a reduced design and original-file hashes. Decision lots identify their own exported fields and provenance. No provider credentials, raw transport dumps, caches, journals or vaults are published here.
 
+## Creative Focus · December 2026
+
+The [aggregate release](creative-focus/summary.json) covers three conditions,
+30 briefs and three generations per cell on each of two models. It contains
+axis totals, violation and length counts, lexical distances and 30 paired
+H minus A score sums per model. The [report and arithmetic check](../vangogh-realistic/creative-focus/RESULTS.md#check-the-primary-comparison)
+explain the units and how to reproduce the primary sign tests.
+
 ## Lifetime 001 · December 2026
 
 The [Grok-56 report](../vangogh-realistic/GROK-56.md) links two numeric

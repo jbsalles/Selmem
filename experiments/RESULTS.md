@@ -6,6 +6,14 @@ The [Atelier 004 and Van Gogh pilot results](ATELIER_VAN_GOGH_RESULTS.md)
 record memory delivery and design transfer, the Brussels shipment update,
 and the 30-night transposition readout.
 
+## Creative Focus (December 2026)
+
+[Three recall strategies](vangogh-realistic/creative-focus/RESULTS.md) produced
+540 answers on 30 briefs. Full focus versus enriched recursive recall yielded
+11 wins, 3 ties and 16 losses with GPT-5.4 (p = 0.442), and 11 wins, 1 tie
+and 18 losses with Grok 4.3 (p = 0.265). One AI reviewer scored answers
+blind to condition. [Paired differences](evidence/creative-focus/summary.json).
+
 ## Lifetime creative recall (December 2026)
 
 [Seven conditions on a shared history](vangogh-realistic/GROK-56.md)

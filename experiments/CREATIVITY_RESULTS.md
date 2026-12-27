@@ -2,6 +2,16 @@
 
 **The project has early qualitative indications consistent with creative recombination and memory-conditioned variation. It has not demonstrated a useful creativity advantage attributable to SelMem.** Interesting outputs are a reason to test the hypothesis; they are not evidence that the same model could not produce equally good answers without memory.
 
+## Creative Focus, December 2026
+
+[The 540-answer comparison](vangogh-realistic/creative-focus/RESULTS.md)
+tested three SelMem variants at a 16,000-token memory ceiling. Full focus
+reduced trace overlap across briefs, yet its average originality rating
+was slightly lower than enriched recursive recall with both GPT-5.4
+(2.50 vs 2.53) and Grok 4.3 (2.63 vs 2.74). Only four briefs favored full
+focus on the overall score with both models. The study used one history
+and briefs available during development.
+
 ## Lifetime creative recall, December 2026
 
 [The 56-answer comparison](vangogh-realistic/GROK-56.md) used a completed

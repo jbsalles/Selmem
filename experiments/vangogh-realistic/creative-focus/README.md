@@ -5,6 +5,11 @@ experiences contribute different operations to one idea? This experiment
 measures recall and delivery on Lifetime 001. It cannot establish a creative
 advantage or stylistic individuality without blinded evaluation of outputs.
 
+The [blind comparison of 540 responses](RESULTS.md) covers A, C and H with
+GPT-5.4 and Grok 4.3. The local launcher below prepares the memory blocks
+only. The [numeric release](../../evidence/creative-focus/summary.json) lets
+you check the primary comparison without generating new responses.
+
 ## Run locally
 
 Close the Lifetime writer. Run the following from the repository root with

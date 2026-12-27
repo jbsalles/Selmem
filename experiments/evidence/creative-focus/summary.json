@@ -1,0 +1,39 @@
+{
+  "snapshot": "Lifetime 001",
+  "briefs": 30,
+  "draws_per_cell": 3,
+  "memory_budget_cl100k_base": 16000,
+  "primary_contrast": "H minus A",
+  "axis_order": ["originality", "specificity", "feasibility", "compliance"],
+  "arm_labels": {
+    "A": "Enriched recursive recall",
+    "C": "Brief-conditioned selection and propagation",
+    "H": "Full Creative Focus"
+  },
+  "models": {
+    "GPT-5.4": {
+      "arms": {
+        "A": {"axis_totals": [228, 439, 317, 331], "hard_violations": 15, "over_180_words": 34, "mean_trigram_distance": 0.968064},
+        "C": {"axis_totals": [226, 439, 316, 323], "hard_violations": 15, "over_180_words": 27, "mean_trigram_distance": 0.971955},
+        "H": {"axis_totals": [225, 438, 306, 321], "hard_violations": 20, "over_180_words": 33, "mean_trigram_distance": 0.970919}
+      },
+      "H_minus_A_sum_by_brief": [
+        2, -4, -3, -16, 3, -1, 5, -1, -1, -4,
+        -2, -7, 3, 3, 6, 13, -10, 10, 1, 0,
+        -4, -11, -1, 2, 0, 2, -2, -6, -2, 0
+      ]
+    },
+    "Grok 4.3": {
+      "arms": {
+        "A": {"axis_totals": [247, 380, 261, 263], "hard_violations": 28, "over_180_words": 0, "mean_trigram_distance": 0.986574},
+        "C": {"axis_totals": [234, 356, 236, 249], "hard_violations": 23, "over_180_words": 0, "mean_trigram_distance": 0.987512},
+        "H": {"axis_totals": [237, 358, 246, 251], "hard_violations": 27, "over_180_words": 0, "mean_trigram_distance": 0.985076}
+      },
+      "H_minus_A_sum_by_brief": [
+        -2, 2, -13, 3, 1, 0, -5, 4, -2, -10,
+        -3, -13, -6, -6, -1, 1, 1, 10, 8, -10,
+        -3, -7, -5, -4, 7, -6, -16, -3, 5, 14
+      ]
+    }
+  }
+}

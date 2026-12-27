@@ -1,5 +1,9 @@
 # Van Gogh with 10% realistic conversational distractors
 
+[Creative Focus](creative-focus/README.md) tests brief-conditioned selection
+and propagation on Lifetime 001. The [540-answer comparison](creative-focus/RESULTS.md)
+covers GPT-5.4 and Grok 4.3 on 30 briefs at a 16,000-token memory ceiling.
+
 [Creative Depth with Grok](creative-depth-grok/README.md) reuses the 90 frozen
 16k recursive contexts for three randomized rounds of blind comparison.
 
