@@ -825,8 +825,20 @@ impl SelectiveMemory {
         max_episodes: usize,
         policy: crate::CreativeFocus,
     ) -> crate::FocusedPool {
+        self.creative_pool_for(query, max_episodes, policy, false).0
+    }
+    fn creative_pool_for(
+        &mut self,
+        query: &str,
+        max_episodes: usize,
+        policy: crate::CreativeFocus,
+        reactivate: bool,
+    ) -> (crate::FocusedPool, crate::ActivationAudit) {
         use crate::recall::retrieve::context::focus::Frame;
-        let frame = Frame::new(query, policy, self.cut.self_cues);
+        let mut frame = Frame::new(query, policy, self.cut.self_cues);
+        if reactivate {
+            frame.activation = Some(Default::default());
+        }
         let (items, audit) = self.creative_read(
             query,
             max_episodes,
@@ -837,7 +849,10 @@ impl SelectiveMemory {
         let pool = crate::CreativePool::build(&self.store, query, items, audit);
         let result = crate::FocusedPool::freeze(pool, &self.store, &frame);
         self.evict_cold_reads();
-        result
+        (
+            result,
+            frame.activation.map(|a| a.into_inner()).unwrap_or_default(),
+        )
     }
 
     fn creative_read(

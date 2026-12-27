@@ -1,4 +1,4 @@
-use crate::core::creative::{eligible, explore, Source, MAX_TRIALS};
+use crate::core::creative::{eligible, explore, Search, Source, MAX_TRIALS};
 use crate::{
     ActionChoice, ActionEffect, CreativeDynamics, CreativeFocus, CreativeIntent, CreativeOperation,
     CreativePreference, CreativeStats, CreativeTransform, EncodeDecision, EncodeInput,
@@ -25,7 +25,35 @@ impl Default for CreativeRequest {
         }
     }
 }
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CreativeStrategy {
+    pub reactivate: bool,
+    pub compete: bool,
+    pub multilevel: bool,
+}
+impl CreativeStrategy {
+    pub fn all() -> Self {
+        Self {
+            reactivate: true,
+            compete: true,
+            multilevel: true,
+        }
+    }
+}
+#[derive(Default, Debug)]
+pub struct IncubationReport {
+    pub cycles: usize,
+    pub examined: usize,
+    pub added: usize,
+    pub forgotten: usize,
+    pub retained: usize,
+}
 pub struct CreativePlan {
+    pub activation: crate::ActivationAudit,
+    pub delivered_ids: Vec<String>,
+    pub candidates: usize,
+    pub incubated_candidates: usize,
+    pub incubated_links: usize,
     pub output: FocusedContext,
     pub intent: Option<CreativeIntent>,
     pub pairs_examined: usize,
@@ -74,7 +102,7 @@ impl SelectiveMemory {
                 let t = &self.store.traces[id];
                 if eligible(&self.store, &self.profile, t) {
                     let mask = crate::recall::retrieve::context::focus::memory_mask(t);
-                    self.store.creative.observe(mask);
+                    self.store.creative.observe_episode(mask, t);
                 }
             }
             self.evict_cold_reads();
@@ -90,26 +118,99 @@ impl SelectiveMemory {
         request: CreativeRequest,
         count: impl Fn(&str) -> usize,
     ) -> CreativePlan {
-        let pool = self.focused_creative_pool(query, request.max_episodes, request.focus);
+        self.plan_creative_with(query, request, CreativeStrategy::default(), count)
+    }
+
+    /// Choose the readout independently from the persisted learning policy.
+    pub fn plan_creative_with(
+        &mut self,
+        query: &str,
+        request: CreativeRequest,
+        strategy: CreativeStrategy,
+        count: impl Fn(&str) -> usize,
+    ) -> CreativePlan {
+        let (pool, activation) = self.creative_pool_for(
+            query,
+            request.max_episodes,
+            request.focus,
+            strategy.reactivate,
+        );
+        self.project_creative(&pool, activation, request, Some(strategy), &count)
+    }
+
+    /// Matched readouts from the same frozen retrieval per activation policy.
+    /// None selects the plain Creative Focus control, regardless of learning.
+    pub fn plan_creative_series(
+        &mut self,
+        query: &str,
+        request: CreativeRequest,
+        variants: &[Option<CreativeStrategy>],
+        count: impl Fn(&str) -> usize,
+    ) -> Vec<CreativePlan> {
+        let mut pools = [None, None];
+        variants
+            .iter()
+            .map(|&variant| {
+                let enabled = variant.is_some_and(|s| s.reactivate);
+                let (pool, audit) = pools[usize::from(enabled)].get_or_insert_with(|| {
+                    self.creative_pool_for(query, request.max_episodes, request.focus, enabled)
+                });
+                self.project_creative(pool, audit.clone(), request, variant, &count)
+            })
+            .collect()
+    }
+
+    fn project_creative(
+        &mut self,
+        pool: &crate::FocusedPool,
+        activation: crate::ActivationAudit,
+        request: CreativeRequest,
+        variant: Option<CreativeStrategy>,
+        count: &impl Fn(&str) -> usize,
+    ) -> CreativePlan {
         let budget = request.budget;
-        let render = |cap| pool.render(request.transform, cap, &count);
+        let render = |cap| pool.render(request.transform, cap, count);
+        let routes = &pool.audit().routes;
+        let finish = |mut p: CreativePlan| {
+            p.delivered_ids = p
+                .output
+                .context
+                .selected
+                .iter()
+                .map(|&i| routes[i].trace_id.clone())
+                .collect();
+            p.activation.delivered = p
+                .activation
+                .targets
+                .iter()
+                .filter(|id| p.delivered_ids.contains(id))
+                .count();
+            p
+        };
         let mut plan = CreativePlan {
+            activation,
+            delivered_ids: Vec::new(),
+            candidates: 0,
+            incubated_candidates: 0,
+            incubated_links: 0,
             output: render(budget),
             intent: None,
             pairs_examined: 0,
             links_delivered: 0,
         };
+        let Some(strategy) = variant else {
+            return finish(plan);
+        };
         if self.creative_dynamics() == CreativeDynamics::default()
             || plan.output.context.selected.len() < 2
         {
-            return plan;
+            return finish(plan);
         }
         let _clock = self.enter_clock();
         // Reserve at most a quarter for up to three hypotheses and one intent.
         // On failure return the untouched full-budget control.
         let mut projected = render(budget - budget / 4);
         let prefix_bytes = projected.context.text.len();
-        let routes = &pool.audit().routes;
         let sources: Vec<_> = projected
             .context
             .selected
@@ -126,8 +227,15 @@ impl SelectiveMemory {
                 Source::new(t, r, i + 1, matched, relevance)
             })
             .collect();
-        let (ranked, pairs) = explore(&self.store.creative, &sources, false, crate::now_secs());
+        let (ranked, pairs) = explore(
+            &self.store.creative,
+            &sources,
+            Search::Wake(strategy),
+            crate::now_secs(),
+        );
         plan.pairs_examined = pairs;
+        plan.candidates = ranked.len();
+        plan.incubated_candidates = ranked.iter().filter(|p| p.from_rumination()).count();
         let mut used = std::collections::BTreeSet::new();
         for candidate in ranked {
             let op = candidate.hypothesis().operation;
@@ -146,6 +254,7 @@ impl SelectiveMemory {
             projected.context.text = text;
             projected.context.tokens = tokens;
             used.insert(op);
+            plan.incubated_links += usize::from(candidate.from_rumination());
             if choose {
                 plan.intent = Some(candidate);
             }
@@ -176,7 +285,7 @@ impl SelectiveMemory {
             plan.output = projected;
         }
         self.evict_cold_reads();
-        plan
+        finish(plan)
     }
 
     /// The host attests that this particular operation was actually used.
@@ -214,5 +323,57 @@ impl SelectiveMemory {
             self.store.creative.reward(intent, key, accepted);
         }
         Ok(d)
+    }
+}
+
+impl SelectiveMemory {
+    /// Upgrade an existing v1 book in one pass over retained traces. Does not
+    /// alter its functional counts, trials, episodes, or simulated clock.
+    pub fn seed_creative_levels(&mut self) -> Result<u32, String> {
+        if self.sleep_in_progress() || !self.creative_dynamics().subjective_surprise {
+            return Err("finish sleep and enable surprise before seeding".into());
+        }
+        if self.store.creative.levels.ready {
+            return Ok(self.store.creative.levels.observations);
+        }
+        let _clock = self.enter_clock();
+        self.store.creative.levels.init();
+        let ids: Vec<_> = self.store.traces.keys().cloned().collect();
+        for batch in ids.chunks(256) {
+            for id in batch {
+                let t = &self.store.traces[id];
+                if eligible(&self.store, &self.profile, t) {
+                    let mask = crate::recall::retrieve::context::focus::memory_mask(t);
+                    self.store.creative.levels.observe(mask, t);
+                }
+            }
+            self.evict_cold_reads();
+        }
+        Ok(self.store.creative.levels.observations)
+    }
+
+    /// Independent incubation. Only the private hypothesis cache and cycle
+    /// counter may change. The caller chooses when to checkpoint.
+    pub fn incubate_creative(&mut self, cycles: usize) -> Result<IncubationReport, String> {
+        if self.sleep_in_progress() || !self.creative_dynamics().autonomous_rumination {
+            return Err("incubation requires an idle memory and rumination enabled".into());
+        }
+        let _clock = self.enter_clock();
+        let mut ids: Vec<_> = self.store.traces.keys().cloned().collect();
+        // Spread consecutive observations across the windows reproducibly.
+        ids.sort_by_cached_key(|id| (crate::util::sha256::hex(id.as_bytes()), id.clone()));
+        let mut report = IncubationReport::default();
+        for _ in 0..cycles {
+            crate::dream::creative::cycle(
+                &mut self.store,
+                &self.profile,
+                &ids,
+                crate::now_secs(),
+                &mut report,
+            );
+            self.evict_cold_reads();
+        }
+        report.retained = self.store.creative.ideas.len();
+        Ok(report)
     }
 }

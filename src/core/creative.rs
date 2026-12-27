@@ -1,12 +1,16 @@
 //! Private associative imagination. Only real intake changes expectations.
 //! An imagined link is never inserted into the episode or co-recall graphs.
+mod activation;
 mod codec;
+mod levels;
+pub(crate) use activation::activate;
+pub use activation::ActivationAudit;
 mod search;
-pub(crate) use search::{eligible, explore, still_supported, Source};
+pub(crate) use search::{eligible, explore, still_supported, Search, Source};
 
 use crate::{MemoryTrace, TrackedMap};
 
-pub(crate) const MAX_IDEAS: usize = 2048;
+pub(crate) const MAX_IDEAS: usize = 8192;
 pub(crate) const MAX_TRIALS: usize = 16384;
 const N: usize = 9; // shared Creative Focus facets
 const OPS: usize = 10;
@@ -97,6 +101,7 @@ pub struct CreativeHypothesis {
     pub resonance: f32,
     pub potential: f32,
     pub created_at: u64,
+    pub born_cycle: u64,
     pub applications: u32,
     pub successes: u32,
 }
@@ -114,7 +119,9 @@ pub struct CreativeIntent {
     pub(crate) idea: CreativeHypothesis,
     pub(crate) notes: [usize; 2],
     pub(crate) incubated: bool,
+    pub(crate) incubated_pair: bool,
     pub(crate) score: f32,
+    pub(crate) components: [Option<f32>; 5],
 }
 impl CreativeIntent {
     pub fn hypothesis(&self) -> &CreativeHypothesis {
@@ -123,8 +130,16 @@ impl CreativeIntent {
     pub fn notes(&self) -> [usize; 2] {
         self.notes
     }
+    /// True even if another supported operation won for the same incubated pair.
+    pub fn from_incubated_pair(&self) -> bool {
+        self.incubated_pair
+    }
+    /// Both the stored pair and its original operation survived selection.
     pub fn from_rumination(&self) -> bool {
         self.incubated
+    }
+    pub fn surprise_components(&self) -> [Option<f32>; 5] {
+        self.components
     }
     pub fn score(&self) -> f32 {
         self.score
@@ -142,6 +157,7 @@ impl CreativeIntent {
 pub struct CreativeStats {
     pub observations: u32,
     pub nights: u64,
+    pub cycles: u64,
     pub last_pairs: usize,
     pub last_added: usize,
     pub hypotheses: usize,
@@ -152,6 +168,7 @@ pub struct CreativeStats {
 #[derive(Default)]
 pub(crate) struct State {
     pub policy: CreativeDynamics,
+    pub levels: levels::Levels,
     // Diagonal = number of episodes exposing that cue. Off-diagonal =
     // episodes that also expose the target. Cues can coexist.
     counts: [[u32; N]; N],
@@ -163,6 +180,13 @@ pub(crate) struct State {
 }
 
 impl State {
+    pub fn observe_episode(&mut self, mask: u16, t: &MemoryTrace) {
+        if self.stats.observations == 0 && !self.levels.ready {
+            self.levels.init();
+        }
+        self.levels.observe(mask, t);
+        self.observe(mask);
+    }
     pub fn observe(&mut self, mask: u16) {
         if mask == 0 {
             return;
@@ -256,7 +280,7 @@ mod tests {
         let mut restored = State::default();
         restored.restore(&a.header()).unwrap();
         assert_eq!(a.surprise(0, 1), restored.surprise(0, 1));
-        assert!(restored.restore(&a.header().replace("v1 ", "v2 ")).is_err());
+        assert!(restored.restore(&a.header().replace("v2 ", "v3 ")).is_err());
     }
     #[test]
     fn hypothesis_codec_checks_every_operation_and_rejects_bad_scores() {
@@ -270,6 +294,7 @@ mod tests {
                 resonance: 0.8,
                 potential: 0.7,
                 created_at: 23,
+                born_cycle: 0,
                 applications: 3,
                 successes: 1,
             };

@@ -654,9 +654,10 @@ fn encode_one(
         && crate::core::creative::lived(&trace)
         && store.normative.get(&trace.id).is_none()
     {
-        store
-            .creative
-            .observe(crate::recall::retrieve::context::focus::memory_mask(&trace));
+        store.creative.observe_episode(
+            crate::recall::retrieve::context::focus::memory_mask(&trace),
+            &trace,
+        );
     }
     let tid = store.add_trace(trace);
     EncodeDecision {

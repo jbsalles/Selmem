@@ -143,7 +143,7 @@ counts depths and convergence only for items that fit the prompt.
 
 ### Creative dynamics
 
-[Creative dynamics](docs/CREATIVE_DYNAMICS.md) adds an opt-in planner after Creative Focus. Admitted episodes update personal cue counts. Deep nights can cache bounded hypotheses separately from traces and co-recall edges. At query time the planner checks both delivered sources and fits suggestions and an optional intent into the existing budget. Only explicit admitted outcomes can update operation preferences.
+[Creative dynamics](docs/CREATIVE_DYNAMICS.md) learns conditional cue counts at admission. Deep sleep and independent incubation can store hypotheses separately from traces and co-recall edges. An opt-in pass after direct selection lets one source nominate another through an independently gated link. The ordinary recursive search and reconstruction then run. A second pass compares supported operations on delivered notes and fits suggestions into the memory budget. Only explicit admitted outcomes can update operation preferences.
 
 ## Experiments
 

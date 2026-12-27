@@ -73,7 +73,7 @@ recall continues from newly selected episodes. Spreading activation also
 combines signals from distinct parent observations. Callers opt into these
 policies independently of the usual conversation path.
 
-The optional [creative dynamics](docs/CREATIVE_DYNAMICS.md) planner ranks imagined links between delivered episodes. Deep sleep can propose links, and the host can report the outcome of an executed operation. All four switches default to off.
+The optional [creative dynamics](docs/CREATIVE_DYNAMICS.md) planner can incubate associations independently of sleep. At recall, one eligible endpoint can retrieve its partner. Competing operations and personal surprise scores influence the suggested direction. The [six-arm offline comparison](docs/CREATIVE_DYNAMICS.md#six-arm-incubation-comparison) reuses a saved SQLite book.
 
 ### Services and persistence
 

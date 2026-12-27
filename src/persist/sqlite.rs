@@ -880,14 +880,26 @@ fn load_impl(path: &Path, paged: bool) -> io::Result<Snapshot> {
     let mood = parse_mood(&mood_s)?;
     let mut store = MemoryStore::new();
     if !creative_s.is_empty() {
-        for row in query(&db, "SELECT id,payload FROM creative_hypotheses LIMIT 2049")? {
+        for row in query(
+            &db,
+            &format!(
+                "SELECT id,payload FROM creative_hypotheses LIMIT {}",
+                crate::core::creative::MAX_IDEAS + 1
+            ),
+        )? {
             let h = crate::CreativeHypothesis::decode(&row[1])?;
             if h.key() != row[0] {
                 return Err(crate::dream::incremental::invalid());
             }
             store.creative.ideas.insert(row[0].clone(), h);
         }
-        for row in query(&db, "SELECT id,payload FROM creative_trials LIMIT 16385")? {
+        for row in query(
+            &db,
+            &format!(
+                "SELECT id,payload FROM creative_trials LIMIT {}",
+                crate::core::creative::MAX_TRIALS + 1
+            ),
+        )? {
             store.creative.trials.insert(row[0].clone(), row[1].clone());
         }
         store.creative.restore(&creative_s)?;

@@ -249,3 +249,150 @@ fn shallow_sleep_cannot_incubate_or_reward() {
     m.sleep();
     assert_eq!(m.creative_stats(), before);
 }
+
+#[test]
+fn cycles_are_independent_bounded_durable_and_do_not_self_reward() {
+    let path = std::env::temp_dir().join(format!("creative-cycles-{}.sqlite", std::process::id()));
+    let mut m = SelectiveMemory::open_paged(&path, profile()).unwrap();
+    populate(&mut m);
+    assert!(m.incubate_creative(1).is_err());
+    m.set_creative_dynamics(CreativeDynamics::all()).unwrap();
+    m.seed_creative_expectations().unwrap();
+    assert_eq!(m.seed_creative_levels().unwrap(), 4);
+    let snap = |m: &SelectiveMemory| {
+        (
+            m.clock.jump,
+            m.store.traces.len(),
+            m.store.archives.len(),
+            m.store.axioms.len(),
+            m.store
+                .traces
+                .iter()
+                .map(|(id, t)| {
+                    (
+                        id.clone(),
+                        (
+                            t.gist.clone(),
+                            t.operations.len(),
+                            t.rehearsals,
+                            t.last_recalled_at,
+                        ),
+                    )
+                })
+                .collect::<std::collections::BTreeMap<_, _>>(),
+        )
+    };
+    let before = snap(&m);
+    let r = m.incubate_creative(100).unwrap();
+    assert_eq!(r.cycles, 100);
+    assert!(r.added > 0 && r.added <= 6400 && r.retained <= 6 && r.examined <= 819200);
+    let state = m.creative_stats();
+    assert_eq!(
+        (state.cycles, state.nights, state.trials, state.observations),
+        (100, 0, 0, 4)
+    );
+    let variants = [
+        None,
+        Some(Default::default()),
+        Some(selmem::CreativeStrategy::all()),
+    ];
+    let plans = m.plan_creative_series(QUERY, request(), &variants, str::len);
+    assert_eq!(
+        plans[1].output.context.text,
+        m.plan_creative(QUERY, request(), str::len)
+            .output
+            .context
+            .text
+    );
+    assert!(plans[0].intent.is_none());
+    let components = plans[2].intent.as_ref().unwrap().surprise_components();
+    assert!(components[0].is_some() && components[2].is_some() && components[3].is_some());
+    assert!(components[4].is_none());
+    assert_eq!(m.creative_stats(), state);
+    assert_eq!(before, snap(&m));
+    m.checkpoint_paged().unwrap();
+    drop(m);
+    let mut m = SelectiveMemory::open_paged(&path, profile()).unwrap();
+    assert_eq!(m.creative_stats(), state);
+    assert_eq!(m.seed_creative_levels().unwrap(), 4);
+    let repeat = m.plan_creative_with(QUERY, request(), selmem::CreativeStrategy::all(), str::len);
+    assert_eq!(repeat.intent.unwrap().surprise_components(), components);
+    let expiry = m.incubate_creative(40).unwrap();
+    assert!(expiry.forgotten > 0);
+    assert_eq!(m.creative_stats().trials, 0);
+    drop(m);
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn a_large_window_never_exceeds_its_pair_and_retention_limits() {
+    let path = std::env::temp_dir().join(format!("creative-many-{}.sqlite", std::process::id()));
+    let mut m = SelectiveMemory::open_paged(&path, profile()).unwrap();
+    m.set_creative_dynamics(CreativeDynamics::all()).unwrap();
+    seed(&mut m, 2);
+    let originals: Vec<_> = m.store.traces.values().cloned().collect();
+    for i in 0..1100 {
+        let mut t = originals[i % 2].clone();
+        t.id = format!("duplicate-{i}");
+        t.observation_id = Some(format!("event-{i}"));
+        t.archive_id = None;
+        t.core.push_str(&format!(" {i}"));
+        m.store.traces.insert(t.id.clone(), t);
+    }
+    let report = m.incubate_creative(1).unwrap();
+    assert_eq!((report.examined, report.added), (8192, 64));
+    let r = m.incubate_creative(33).unwrap();
+    assert!(r.retained > 2049 && r.retained <= 2176);
+    let expected = m.creative_stats();
+    m.checkpoint_paged().unwrap();
+    drop(m);
+    let m = SelectiveMemory::open_paged(&path, profile()).unwrap();
+    assert_eq!(m.creative_stats(), expected);
+    drop(m);
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn strategy_is_opt_in_and_does_not_override_a_tiny_budget() {
+    let mut m = SelectiveMemory::new(profile());
+    populate(&mut m);
+    m.set_creative_dynamics(CreativeDynamics::all()).unwrap();
+    m.seed_creative_expectations().unwrap();
+    m.incubate_creative(10).unwrap();
+    let strategy = selmem::CreativeStrategy::all();
+    for budget in [0, 30, 160, 360, 600, 900, 1300, 1600] {
+        let plan = m.plan_creative_with(
+            QUERY,
+            CreativeRequest {
+                budget,
+                ..request()
+            },
+            strategy,
+            str::len,
+        );
+        let c = &plan.output.context;
+        assert!(c.text.len() <= budget);
+        assert!(
+            plan.activation.admitted <= 12 && plan.activation.delivered <= plan.activation.admitted
+        );
+        if let Some(i) = plan.intent {
+            for (&n, id) in i.notes().iter().zip(&i.hypothesis().sources) {
+                assert!(c
+                    .selected
+                    .iter()
+                    .zip(&plan.delivered_ids)
+                    .any(|(idx, k)| idx + 1 == n && k == id));
+            }
+        }
+    }
+    m.set_creative_dynamics(Default::default()).unwrap();
+    let plan = m.plan_creative_with(QUERY, request(), strategy, str::len);
+    assert_eq!(plan.activation.triggered, 0);
+    assert_eq!(
+        plan.output.context.text,
+        m.plan_creative(QUERY, request(), str::len)
+            .output
+            .context
+            .text
+    );
+}

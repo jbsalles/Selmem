@@ -139,10 +139,21 @@ pub(crate) fn recall_impl(
         let recursive = matches!(mode, CreativeMode::Recursive | CreativeMode::Propagation);
         let mut ids = if mode == CreativeMode::Associative || recursive {
             audit.direct = RecallPass::from_ranked(&ranked);
-            let direct = match frame {
+            let mut direct = match frame {
                 Some(f) if f.policy.selection => f.select(&ranked, store, cap),
                 _ => select_transfer(&ranked, store, cap, false),
             };
+            if let Some(f) = frame {
+                if let Some(report) = &f.activation {
+                    crate::core::creative::activate(
+                        store,
+                        profile,
+                        f,
+                        &mut direct,
+                        &mut report.borrow_mut(),
+                    );
+                }
+            }
             audit.routes.extend(direct.iter().map(|id| CreativeRoute {
                 trace_id: id.clone(),
                 via: None,

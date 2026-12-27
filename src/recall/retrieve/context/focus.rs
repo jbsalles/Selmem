@@ -97,6 +97,7 @@ struct Signal {
 }
 
 pub(crate) struct Frame {
+    pub(crate) activation: Option<RefCell<crate::ActivationAudit>>,
     pub(crate) policy: CreativeFocus,
     task: u16,
     terms: BTreeSet<String>,
@@ -156,6 +157,7 @@ impl Frame {
         Self {
             policy,
             task: facets(&cues),
+            activation: None,
             terms: token_set(&super::transfer_terms(query))
                 .into_iter()
                 .collect(),
@@ -164,6 +166,9 @@ impl Frame {
         }
     }
 
+    pub(crate) fn task_anchor(&self, store: &MemoryStore, t: &MemoryTrace) -> bool {
+        self.signal(store, t).mask & self.task != 0
+    }
     fn signal(&self, store: &MemoryStore, t: &MemoryTrace) -> Signal {
         if !usable(store, t) {
             return Signal::default();

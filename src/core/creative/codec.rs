@@ -36,12 +36,14 @@ impl State {
         if p == CreativeDynamics::default()
             && self.stats.observations == 0
             && self.stats.nights == 0
+            && self.stats.cycles == 0
+            && !self.levels.ready
             && self.trials.is_empty()
         {
             return String::new();
         }
         let mut out = format!(
-            "v1 {} {} {} {} {} {} {} {} {} {} {}",
+            "v2 {} {} {} {} {} {} {} {} {} {} {}",
             p.curiosity,
             p.subjective_surprise,
             p.reinforcement,
@@ -61,6 +63,8 @@ impl State {
         for p in &self.preferences {
             write!(out, " {} {} {}", p.attempts, p.successes, p.expected_reward).unwrap();
         }
+        write!(out, " {}", self.stats.cycles).unwrap();
+        self.levels.append(&mut out);
         out
     }
     pub(crate) fn restore(&mut self, header: &str) -> io::Result<()> {
@@ -68,9 +72,11 @@ impl State {
             return Ok(());
         }
         let mut f = Fields(header.split_whitespace());
-        if f.0.next() != Some("v1") {
-            return Err(bad());
-        }
+        let upgraded = match f.0.next() {
+            Some("v1") => false,
+            Some("v2") => true,
+            _ => return Err(bad()),
+        };
         self.policy = CreativeDynamics {
             curiosity: f.next()?,
             subjective_surprise: f.next()?,
@@ -80,6 +86,7 @@ impl State {
         self.stats = CreativeStats {
             observations: f.next()?,
             nights: f.next()?,
+            cycles: 0,
             last_pairs: f.next()?,
             last_added: f.next()?,
             fatigue: f.score(0., 1.)?,
@@ -132,13 +139,28 @@ impl State {
                 return Err(bad());
             }
         }
+        if upgraded {
+            self.stats.cycles = f.next()?;
+            if f.next::<bool>()? {
+                self.levels.read(|| f.next())?;
+            } else if f.next::<u32>()? != 0 {
+                return Err(bad());
+            }
+        }
+        if self
+            .ideas
+            .values()
+            .any(|h| h.born_cycle > self.stats.cycles)
+        {
+            return Err(bad());
+        }
         f.finish()
     }
 }
 impl CreativeHypothesis {
     pub(crate) fn encode(&self) -> String {
         format!(
-            "{} {} {} {} {} {} {} {} {} {} {}",
+            "{} {} {} {} {} {} {} {} {} {} {} {}",
             encode_list(&self.sources),
             self.operation as u8,
             self.facets[0],
@@ -149,7 +171,8 @@ impl CreativeHypothesis {
             self.potential,
             self.created_at,
             self.applications,
-            self.successes
+            self.successes,
+            self.born_cycle
         )
     }
     pub(crate) fn decode(raw: &str) -> io::Result<Self> {
@@ -170,6 +193,10 @@ impl CreativeHypothesis {
             created_at: f.next()?,
             applications: f.next()?,
             successes: f.next()?,
+            born_cycle: match f.0.next() {
+                None => 0,
+                Some(n) => n.parse().map_err(|_| bad())?,
+            },
         };
         f.finish()?;
         if x.sources[0] == x.sources[1]
