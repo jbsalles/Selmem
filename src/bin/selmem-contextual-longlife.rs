@@ -4,7 +4,7 @@
 use selmem::util::json;
 
 use json::{num, obj, text, Json};
-use selmem::core::model::{Bearer, StakeKind};
+use selmem::core::model::{Bearer, ClockGuard, StakeKind};
 use selmem::core::self_model::{consolidate_with_scorer, view_scoped};
 use selmem::encode::embed::HashEmbedder;
 use selmem::recall::narrator::RuleNarrator;
@@ -465,6 +465,11 @@ fn history_path(dir: &Path, d: Domain, reversed: bool, on: bool) -> PathBuf {
         if on { "on" } else { "off" }
     ))
 }
+
+// The synthetic stream specifies event order, not elapsed time. As in GENESIS,
+// a future origin keeps MemoryClock's saturating wall-time delta at zero.
+const LIFE_EPOCH: u64 = 4_102_444_800;
+
 fn build_life(
     dir: &Path,
     d: Domain,
@@ -481,6 +486,9 @@ fn build_life(
     let mut m = SelectiveMemory::open(&path, profile)
         .map_err(|e| e.to_string())?
         .with_scorer(Box::new(FixtureWitness { a: d.a, b: d.b }));
+    m.clock.origin_real = LIFE_EPOCH;
+    // Direct consolidation calls bypass live_with's per-organ clock guard.
+    let _clock = ClockGuard::push(m.clock.clone());
     m.store.contextual_scope.enabled = on;
     // Unlike v3, NO self-belief is seeded. The organ must produce the initial
     // parent from actual, separate observed decisions.

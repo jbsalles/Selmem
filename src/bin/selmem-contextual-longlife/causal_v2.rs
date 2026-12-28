@@ -909,6 +909,15 @@ mod tests {
     #[test]
     fn qualified_plan_is_frozen_and_component_cuts_preserve_other_channels() {
         let (root, c) = fixture("context-cued");
+        // Both mirrored histories must retain the same time through reload,
+        // including beliefs created by direct consolidation.
+        for reversed in [false, true] {
+            let m = load(&c.source, DOMAINS[0], reversed, true).unwrap();
+            assert_eq!(m.clock.now(), LIFE_EPOCH);
+            for trace in m.store.traces.values() {
+                assert_eq!(trace.created_at, LIFE_EPOCH, "trace {}", trace.id);
+            }
+        }
         let source = fs::read(history_path(&c.source, DOMAINS[0], false, true)).unwrap();
         let plan = freeze(&c).unwrap();
         assert_eq!(plan.len(), 288);
