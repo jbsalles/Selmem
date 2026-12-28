@@ -1,0 +1,38 @@
+{
+  "study": "Lifetime 001 / Profiles V2",
+  "briefs": 30,
+  "rounds": 3,
+  "answers": 540,
+  "memory_token_ceiling_cl100k_base": 16000,
+  "original_private_plan_sha256": "52634c77ce9a0ae48bb47ae776128df0ce0fbef835ffb77c0342906553a000df",
+  "profile_order": ["Adaptive", "Minimal", "Raw BM25"],
+  "mean_score_order": ["originality", "relevance", "brief_compliance"],
+  "contrast": "Adaptive minus raw BM25, originality, averaged over three rounds per brief",
+  "runs": [
+    {
+      "model": "Grok 4.3",
+      "generation_settings": {"model": "grok-4.3", "reasoning_effort": "none", "temperature": 0.7, "max_completion_tokens": 640},
+      "mean_scores": [[2.54, 2.80, 3.02], [2.58, 2.96, 3.19], [2.44, 2.61, 3.00]],
+      "all_axes_at_least_4": [2, 0, 2],
+      "over_180_words": [0, 0, 0],
+      "originality_totals_by_round": [[77, 80, 72], [79, 76, 77], [73, 72, 75]],
+      "contrast_sum_by_brief": [2, 0, 0, -2, -2, -3, -1, -1, -2, 3, 2, 1, -1, 2, 1, 2, 1, -1, 2, 1, -1, 1, 0, 1, 3, 2, 0, -1, -1, 1],
+      "wins_ties_losses": [15, 4, 11],
+      "paired_p": 0.36706,
+      "motif_matches_same_different": [89, 111],
+      "minimal_minus_bm25_relevance_sum_by_brief": [0, 3, 1, 3, 2, -3, 0, 2, 1, 1, 0, 1, 4, 1, 0, -2, -1, 0, 2, 2, 2, 3, 3, 1, 3, 1, 0, 1, 1, -1]
+    },
+    {
+      "model": "GPT-6 Luna",
+      "generation_settings": {"model": "gpt-6-luna", "reasoning_effort": "none", "max_completion_tokens": 1024},
+      "mean_scores": [[2.67, 3.77, 3.93], [2.51, 3.70, 3.97], [2.42, 3.60, 3.83]],
+      "all_axes_at_least_4": [2, 5, 1],
+      "over_180_words": [29, 34, 43],
+      "originality_totals_by_round": [[78, 80, 82], [77, 76, 73], [73, 72, 73]],
+      "contrast_sum_by_brief": [2, -1, 1, 1, 1, 2, 0, 1, 2, 0, 0, 1, -2, 1, 0, 2, 2, 3, -1, 1, -1, 1, -1, 2, 1, 0, 0, 1, 1, 2],
+      "wins_ties_losses": [19, 6, 5],
+      "paired_p": 0.00353,
+      "motif_matches_same_different": [111, 181]
+    }
+  ]
+}

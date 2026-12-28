@@ -31,7 +31,7 @@
 </div>
 <section id="findings" aria-labelledby="findings-title">
 <div class="section-head"><h2 id="findings-title">What has actually moved.</h2><p>State change, answer selection and useful creativity are separate outcomes.</p></div>
-<p>The <a href="#memory-profiles">memory profile study</a> compares the context supplied by Adaptive, Minimal and raw BM25 on 30 briefs, before generation.</p>
+<p>The <a href="#memory-profiles">memory profile study</a> compares originality and recurring ideas in 540 answers from Grok 4.3 and GPT-6 Luna.</p>
 <p><a href="#lifetime-grok">Lifetime 001</a> compares seven ways to answer the same eight prompts after 903 simulated nights. <a href="#lifetime-nights">The sleep profile</a> measures the cost of the next night.</p>
 <p>Atelier 003 tracks how recalled trial outcomes affect a design choice. <a href="#atelier-003">See the held-out comparison</a>.</p>
 <div class="grid">
@@ -127,24 +127,23 @@
 <p class="note">The core arm uses about a quarter of the memory tokens at the wider cap. Transfer counts depend on how the rater codes ambiguous interruptions. The utility and originality means describe six commissions and one draw per condition. <a href="https://github.com/jbsalles/Selmem/blob/main/experiments/atelier-recall/ATELIER-004.md#held-out-pilot-results">Read the results and scoring method</a>.</p>
 </section>
 <section id="memory-profiles" aria-labelledby="memory-profiles-title">
-<div class="section-head"><h2 id="memory-profiles-title">What changes before the model answers?</h2><p>Van Gogh · Lifetime 001 · Profile comparison · Offline</p></div>
-<p>On the same 30 briefs, <strong>Adaptive changed 24 memory blocks</strong> compared with Minimal. The set of sources changed on 21 briefs. On three more, the same sources produced different blocks. Both profiles saw the same saved history after 903 nights.</p>
+<div class="section-head"><h2 id="memory-profiles-title">Does the same idea come back?</h2><p>Memory profiles V2 · Lifetime 001 · 540 answers</p></div>
+<p>Grok 4.3 and GPT-6 Luna each answered 30 briefs with Adaptive, Minimal and raw BM25 over three rounds. Both models saw the same 90 frozen inputs and the same system instruction. One AI reviewer scored the answers without knowing the profile or round.</p>
 <div class="table-wrap">
 <table>
-<caption class="label" style="text-align:left;margin:20px 0 8px">V1 · 30 briefs per condition · 16,000 tokens available for memory</caption>
-<thead><tr><th scope="col">Condition</th><th scope="col">Mean tokens</th><th scope="col">Creative route</th><th scope="col">Workspace delivered</th><th scope="col">Preferred direction</th></tr></thead>
+<caption class="label" style="text-align:left;margin:20px 0 8px">Mean originality out of 5 · 90 answers per model and condition</caption>
+<thead><tr><th scope="col">Writer</th><th scope="col">Adaptive</th><th scope="col">Minimal</th><th scope="col">Raw BM25</th><th scope="col">Adaptive − BM25</th><th scope="col">95% interval</th></tr></thead>
 <tbody>
-<tr><th scope="row">Adaptive</th><td>5,476</td><td>24 / 30</td><td>23 / 30</td><td>17 / 30</td></tr>
-<tr><th scope="row">Minimal</th><td>3,627</td><td>24 / 30</td><td>0 / 30</td><td>0 / 30</td></tr>
-<tr><th scope="row">Raw BM25</th><td>15,930</td><td>—</td><td>—</td><td>—</td></tr>
+<tr><th scope="row">Grok 4.3</th><td>2.54</td><td>2.58</td><td>2.44</td><td>+0.10</td><td>−0.09 to +0.29</td></tr>
+<tr><th scope="row">GPT-6 Luna</th><td>2.67</td><td>2.51</td><td>2.42</td><td>+0.24</td><td>+0.10 to +0.38</td></tr>
 </tbody>
 </table>
 </div>
-<p>BM25 searched the original event stream. SelMem used retained memories. Nine Adaptive directions drew on a pair found during incubation. Only two kept the exact operation proposed then. The profiles delivered identical evidence on both additional factual probes.</p>
-<h3>Why change the allocation?</h3>
-<p>Seven Adaptive contexts filled all 32 direct slots. They added an average of just 1.71 sources relative to Minimal. V2 lets Adaptive exchange eligible trailing episodes for new associations. Both profiles can use 64 sources within the same token ceiling.</p>
-<p class="note"><strong>V2 · Protocol only.</strong> The revised intent rules recognize all 30 development briefs in a routing test. The full V2 comparison is pending. No answers were generated in the offline study. These measurements establish what reached the prompt. They cannot establish a creative advantage.</p>
-<p><a href="index.html#C3c">Follow the architecture</a> · <a href="https://github.com/jbsalles/Selmem/blob/main/experiments/vangogh-realistic/PROFILES.md">V1 readout</a> · <a href="https://github.com/jbsalles/Selmem/blob/main/experiments/vangogh-realistic/profiles-v2/reference.jsonl">Paired reference</a> · <a href="https://github.com/jbsalles/Selmem/blob/main/experiments/vangogh-realistic/PROFILES-V2.md">V2 protocol</a></p>
+<p>Differences use unrounded scores paired by brief. Only Luna’s interval excludes zero. The direct comparison of the two gains is inconclusive (p = 0.294).</p>
+<h3>Repetition can preserve a mistake</h3>
+<p>Across rounds on the same brief, Grok repeated the central idea in <strong>33.0%</strong> of pairs with the same profile and <strong>20.6%</strong> across profiles. Luna’s rates were <strong>41.1%</strong> and <strong>33.5%</strong>. These comparisons pool all three conditions. On a bookmark task, all three Grok answers with Adaptive added a ribbon even though the brief allowed just one piece of paper.</p>
+<p class="note">The study used one saved history and one reviewer. The memory blocks differed in length under a common 16,000-token ceiling. These results leave open whether the pattern holds on new tasks.</p>
+<p><a href="index.html#C3c">Follow the architecture</a> · <a href="https://github.com/jbsalles/Selmem/blob/main/experiments/vangogh-realistic/profiles-v2/RESULTS.md">Full ratings and shared instruction</a> · <a href="https://github.com/jbsalles/Selmem/blob/main/experiments/evidence/profiles-v2/summary.json">Numeric evidence</a> · <a href="https://github.com/jbsalles/Selmem/blob/main/experiments/vangogh-realistic/PROFILES-V2.md">Memory preparation</a></p>
 </section>
 <section id="creative-focus" aria-labelledby="creative-focus-title">
 <div class="section-head"><h2 id="creative-focus-title">Does tailoring recall to the brief improve the answer?</h2><p>Creative Focus · December 2026 · 540 responses.</p></div>
@@ -236,7 +235,8 @@
 <tr><th scope="row"><a href="https://github.com/jbsalles/Selmem/blob/main/experiments/evidence/creative-replay-003/provenance.json">Replay 003</a></th><td>72</td><td>Frozen source selection; task-blind retelling and guard</td><td>Controlled readout; no fresh encoding</td></tr>
 <tr><th scope="row"><a href="https://github.com/jbsalles/Selmem/blob/main/experiments/evidence/creative-replay-004/provenance.json">Replay 004</a></th><td>72</td><td>Structured final memory delivery</td><td>Reuses replay 003 readouts; not an independent replication</td></tr>
 <tr><th scope="row"><a href="https://github.com/jbsalles/Selmem/blob/main/experiments/evidence/memory-influence-005/provenance.json">Influence 005</a></th><td>72</td><td>Anonymous grounding reevaluation</td><td>Reuses 24 direct answers, 48 pools and 48 quality results</td></tr>
-<tr><th scope="row"><a href="#memory-profiles">Memory profiles</a><a href="#creative-focus">Creative Focus</a></th><td>540 responses</td><td>Three SelMem conditions on 30 briefs</td><td>Paired scores for two models</td></tr>
+<tr><th scope="row"><a href="#memory-profiles">Memory profiles</a></th><td>540 responses</td><td>Adaptive, Minimal and raw BM25 on 30 briefs</td><td>Paired ratings and motif recurrence</td></tr>
+<tr><th scope="row"><a href="#creative-focus">Creative Focus</a></th><td>540 responses</td><td>Three SelMem conditions on 30 briefs</td><td>Paired scores for two models</td></tr>
 <tr><th scope="row"><a href="#lifetime-grok">Lifetime 001</a></th><td>42 proposals, 14 controls</td><td>Seven conditions on the same prompts</td><td>One blind AI rating per answer</td></tr>
 <tr><th scope="row"><a href="#vangogh-transposition">Memory transposition</a></th><td>8 memory responses, 0 designs</td><td>Different learned associations for the same studio events</td><td>Three retained interpretations, four factual recalls at day 30</td></tr>
 <tr><th scope="row"><a href="#brussels">Brussels shipment</a></th><td>16 responses</td><td>Two cutoffs, two memory budgets and four evidence conditions</td><td>One shipment transition, one response per condition and cutoff</td></tr>

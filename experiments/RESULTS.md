@@ -6,11 +6,11 @@ The [Atelier 004 and Van Gogh pilot results](ATELIER_VAN_GOGH_RESULTS.md)
 record memory delivery and design transfer, the Brussels shipment update,
 and the 30-night transposition readout.
 
-## Van Gogh memory profiles V1 (December 2026)
+## Van Gogh memory profiles V2 (December 2026)
 
-[Offline comparison](vangogh-realistic/PROFILES.md#observed-readout) · [Paired reference](vangogh-realistic/profiles-v2/reference.jsonl) · [V2 protocol](vangogh-realistic/PROFILES-V2.md)
+[540 rated answers](vangogh-realistic/profiles-v2/RESULTS.md) · [Protocol](vangogh-realistic/PROFILES-V2.md) · [Numeric evidence](evidence/profiles-v2/summary.json)
 
-Across 30 briefs, Adaptive and Minimal differed in 24 serialized contexts and 21 source sets. The two additional factual controls matched. Adaptive delivered 17 preferred directions, nine from incubated pairs and two matching the original operation. There were no model calls. The V2 router test covers 30 briefs, with the full readout pending.
+Across 30 briefs, Adaptive led raw BM25 on originality by 0.10 points out of 5 for Grok 4.3 (95% interval −0.09 to +0.29) and 0.24 for GPT-6 Luna (+0.10 to +0.38). The direct comparison of gains was inconclusive (p = 0.294). Both models repeated motifs more often within the same profile than across profiles. One AI judge scored the answers blind to profile and round.
 
 ## Creative Focus (December 2026)
 

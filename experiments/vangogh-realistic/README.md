@@ -1,6 +1,6 @@
 # Van Gogh with 10% realistic conversational distractors
 
-[Memory profiles V2](PROFILES-V2.md) compares Adaptive, Minimal and raw BM25 on one saved Lifetime snapshot. It prepares 90 creative contexts offline. The [V1 reference](PROFILES.md#observed-readout) records the first run, including the six briefs that the earlier router missed.
+[Memory profiles V2](PROFILES-V2.md) prepares 90 contexts from one saved Lifetime snapshot. [Grok 4.3 and GPT-6 Luna](profiles-v2/RESULTS.md) produced 540 answers with Adaptive, Minimal and raw BM25. The report compares originality, relevance, compliance and recurring ideas.
 
 [Creative Focus](creative-focus/README.md) tests brief-conditioned selection
 and propagation on Lifetime 001. The [540-answer comparison](creative-focus/RESULTS.md)

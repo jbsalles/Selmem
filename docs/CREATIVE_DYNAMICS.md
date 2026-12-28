@@ -55,7 +55,7 @@ For creative requests with more than 24 source slots and more than 3,200 words a
 
 Before pair deduplication, Adaptive can give each supported operation's best candidate a deterministic bonus keyed by the normalized request and operation. The bonus is bounded by 18% and shrinks with fatigue and confidence from real feedback. A candidate below 1/1.18 of the best baseline score cannot win through this bonus. Repeated previews do not train the system. Manual planners and incubation retain their own ranking.
 
-See the [offline Van Gogh comparison](../experiments/vangogh-realistic/PROFILES-V2.md) for the matched protocol and interpretation limits.
+The [Van Gogh protocol](../experiments/vangogh-realistic/PROFILES-V2.md) prepares 90 inputs. The [540-answer study](../experiments/vangogh-realistic/profiles-v2/RESULTS.md) measures originality, relevance, compliance and recurring ideas for Grok 4.3 and GPT-6 Luna.
 
 ### Reusing an existing book
 

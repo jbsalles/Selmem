@@ -4,7 +4,9 @@
 
 ## Memory profiles, December 2026
 
-[Offline V1](vangogh-realistic/PROFILES.md#observed-readout) separated recognition of a creative task (24/30), delivery of an associative workspace (23/30) and selection of a preferred operation (17/30). The [V2 protocol](vangogh-realistic/PROFILES-V2.md) measures these steps again with the same briefs and saved history. Creative quality requires a separate evaluation of generated answers.
+In the [memory profile study](vangogh-realistic/profiles-v2/RESULTS.md), Grok 4.3 and GPT-6 Luna produced 270 answers each. Holding the profile fixed increased the observed motif match rate by 12.4 percentage points for Grok and 7.6 for Luna compared with switching profiles. These rates pool Adaptive, Minimal and raw BM25.
+
+Adaptive led BM25 on originality on 15 of 30 briefs for Grok and 19 for Luna. Only Luna’s mean gain had a 95% interval above zero. The difference between models was inconclusive. The same profile could also bring back the same constraint violation.
 
 ## Creative Focus, December 2026
 

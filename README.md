@@ -69,7 +69,7 @@ To diagnose a missing memory, compare the ranked candidates, the selected IDs an
 
 ### Memory profiles
 
-[Follow a creative request through the architecture](https://jbsalles.github.io/Selmem/#C3c) · [Compare profiles on the same saved history](experiments/vangogh-realistic/PROFILES-V2.md)
+[Follow a creative request through the architecture](https://jbsalles.github.io/Selmem/#C3c) · [Compare 540 answers by memory profile](experiments/vangogh-realistic/profiles-v2/RESULTS.md) · [Prepare the 90 contexts](experiments/vangogh-realistic/PROFILES-V2.md)
 
 New agents and Claire start in **Adaptive**. The first admitted experiences shape personal surprise. Deep nights incubate possible associations. A creative request can bring them back as labeled suggestions when relevant and space permits. Factual requests keep their evidence path. A host-confirmed action result can update preferences.
 
@@ -259,7 +259,7 @@ available-noise recipe with all LoCoMo sessions (12.56% of body tokens).
 
 | Pilot | Observed result |
 | --- | --- |
-| [Memory profiles · offline V1](experiments/vangogh-realistic/PROFILES.md#observed-readout) | Adaptive changed the memory block on 24 of 30 briefs relative to Minimal. Source sets changed on 21. The profiles matched on two factual probes. [V2](experiments/vangogh-realistic/PROFILES-V2.md) tests revised routing and allocation. Answer quality remains unmeasured in this comparison. |
+| [Memory profiles · 540 answers](experiments/vangogh-realistic/profiles-v2/RESULTS.md) | On 30 briefs, both models repeated ideas more often when the memory profile stayed the same. Adaptive led raw BM25 on mean originality by 0.10 points out of 5 for Grok 4.3 and 0.24 for GPT-6 Luna. Only Luna’s 95% interval excluded zero. |
 | [Creative Focus · GPT-5.4 and Grok 4.3](experiments/vangogh-realistic/creative-focus/RESULTS.md) | Across 540 responses to 30 briefs, full Creative Focus beat enriched recursive recall on 11 briefs per model. The mean differences were −0.069/5 for GPT and −0.164/5 for Grok. Neither paired sign test showed a reliable advantage. All three conditions used SelMem. |
 | [Lifetime · Grok 4.3](experiments/vangogh-realistic/GROK-56.md) | One blind AI reviewer scored 42 proposals and 14 factual controls. Recursive recall led raw BM25 on all six creative briefs (4.08 vs 3.04 out of 5) and the no-memory control on four. The earlier lexical Adaptive arm and no memory tied for highest originality. [See the seven conditions](https://jbsalles.github.io/Selmem/experiments.html#lifetime-grok). |
 | Memory transposition | Two histories shared 67 letters and the same fictional studio observations. Different co-recall pairings made one print placement suggest gradual revelation in one history and contrast in the other. Three of four Grok 4.3 retellings passed the automated check and survived 30 nights in storage. At day 30, the rule narrator returned the factual core on all four probes. The rejected retelling blocked collection of all 72 planned proposals. [Recall audit](experiments/VANGOGH_TRANSPOSITION_RESULTS.md). |

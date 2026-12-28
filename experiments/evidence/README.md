@@ -2,6 +2,10 @@
 
 These files include exact proposal exports, compact decision tables and descriptive summaries from the supplied local run archives. Creative lots include original blind proposals, condition labels, a recorded result, a reduced design and original-file hashes. Decision lots identify their own exported fields and provenance. No provider credentials, raw transport dumps, caches, journals or vaults are published here.
 
+## Memory profiles V2 · December 2026
+
+The [numeric summary](profiles-v2/summary.json) covers 540 answers from Grok 4.3 and GPT-6 Luna. The [offline check](profiles-v2/check.jq) uses paired rating sums by brief to compute exact sign-flip tests. See [methods and results](../vangogh-realistic/profiles-v2/RESULTS.md#check-the-calculations) for the common instruction, denominators and limits of the release.
+
 ## Creative Focus · December 2026
 
 The [aggregate release](creative-focus/summary.json) covers three conditions,

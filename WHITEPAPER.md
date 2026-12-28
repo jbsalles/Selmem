@@ -8,11 +8,11 @@ Selective reconstructive memory for LLM entities. v0.5
 
 A single history can support several ways of solving a task. SelMem estimates how unusual a combination is from the agent’s admitted experiences. Deep sleep can retain a candidate link. On a later request the agent checks whether both sources are still available and whether the link fits the task. It may suggest a transformation such as transferring a constraint or shifting perspective. A host-reported outcome can affect later preferences. [Architecture and learning rules](ARCHITECTURE.md#creative-dynamics).
 
-The [first offline comparison](experiments/vangogh-realistic/PROFILES.md#observed-readout) held the saved Van Gogh history fixed. Compared with Minimal, Adaptive changed 24 of 30 memory blocks and 21 sets of sources. It delivered 23 creative workspaces and 17 preferred directions. Nine of those directions used an incubated pair. Only two kept the operation originally attached to that pair. This distinction matters because retrieving a pair and deciding what to do with it are separate events.
+The [memory profile experiment](experiments/vangogh-realistic/profiles-v2/RESULTS.md) held one Van Gogh history and 30 briefs fixed. Each model saw the same 90 inputs over three rounds. Adaptive, Minimal and raw BM25 averaged 12,694, 4,490 and 15,930 memory tokens respectively under a shared 16,000-token ceiling. Source selection, format and length varied together.
 
-Actual exposure differed. Adaptive averaged 5,476 memory tokens, Minimal 3,627 and raw BM25 15,930 under the same 16,000-token ceiling. BM25 could search events the agent had discarded. The experiment measured readout after a shared lifetime. It generated no answers and cannot show whether different memory policies produce different personalities over time.
+An idea recurred more often between rounds when the profile stayed fixed. The same-profile and cross-profile rates were 33.0% and 20.6% for Grok 4.3, and 41.1% and 33.5% for GPT-6 Luna. Recurrence can preserve a mistake. All three Grok Adaptive answers added a ribbon to a bookmark that had to consist of one piece of paper.
 
-The [second protocol](experiments/vangogh-realistic/PROFILES-V2.md) reuses the 30 development briefs. It changes routing, source allocation, exploration and progressive expansion together. Both profiles receive a larger source allowance. The router test recognizes 30 of 30 briefs. The full V2 readout remains pending. Generalization and creative quality require separate evaluation.
+In the 540 answers, Adaptive’s mean originality advantage over raw BM25 was 0.10 points out of 5 for Grok and 0.24 for Luna. Only the Luna interval excluded zero. The direct comparison of the two gains was inconclusive (p = 0.294). One AI judge rated the models separately. The study has one history and no empty-memory control.
 
 ## Recursive recall and spreading activation, December 2026
 
