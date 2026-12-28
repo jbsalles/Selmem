@@ -177,7 +177,7 @@ fn run(book: &mut SelectiveMemory, index: &Bm25, private: &Path, cycles: usize) 
     let mut rows = Vec::new();
     let mut pairs = Vec::new();
     let mut controls = Vec::new();
-    let mut inputs = Vec::new();
+    let mut inputs_by_brief = Vec::with_capacity(reference.len());
     for (i, query) in BRIEFS.lines().chain(CONTROLS).enumerate() {
         let q = i + 1;
         let mut blocks: [Block; 3] = Default::default();
@@ -204,10 +204,12 @@ fn run(book: &mut SelectiveMemory, index: &Bm25, private: &Path, cycles: usize) 
         let [a, m, _] = &blocks;
         if i < reference.len() {
             pairs.push(pair(q, a, m, &reference[i]));
+            let mut arms = Vec::with_capacity(ARMS.len());
             for (arm, b) in ARMS.iter().zip(&blocks) {
-                inputs.push(freeze(private, q, query, arm, b)?);
+                arms.push(freeze(private, q, query, arm, b)?);
                 rows.push(b.row.clone());
             }
+            inputs_by_brief.push(arms);
         } else {
             if a.text != m.text
                 || [a, m].iter().any(|b| {
@@ -224,9 +226,9 @@ fn run(book: &mut SelectiveMemory, index: &Bm25, private: &Path, cycles: usize) 
     }
     let mut plan = Vec::new();
     for round in 0..3 {
-        for (i, arms) in inputs.chunks_exact(3).enumerate() {
-            for k in 0..3 {
-                let mut entry = arms[(i + round + k) % 3].clone();
+        for (i, arms) in inputs_by_brief.iter().enumerate() {
+            for k in 0..arms.len() {
+                let mut entry = arms[(i + round + k) % arms.len()].clone();
                 entry["round"] = json!(round + 1);
                 plan.push(entry);
             }
@@ -362,7 +364,12 @@ mod tests {
         assert_eq!(report["planned_generations"], 270);
         assert_eq!(report["http_calls"], 0);
         let plan = read(&dir.join("plan.json"))?;
-        for entry in plan.as_array().unwrap() {
+        for (position, entry) in plan.as_array().unwrap().iter().enumerate() {
+            let round = position / 90;
+            let brief = (position % 90) / 3;
+            assert_eq!(entry["round"], round + 1);
+            assert_eq!(entry["brief"], brief + 1);
+            assert_eq!(entry["arm"], ARMS[(brief + round + position % 3) % 3]);
             let file = dir.join(entry["file"].as_str().unwrap());
             assert_eq!(sha(&file)?, entry["messages_sha256"]);
         }
