@@ -140,11 +140,9 @@ impl SelectiveMemory {
             )
         };
         let external_axiom_allowed = |a: &crate::core::model::IdentityAxiom| {
-            let external = a
-                .support_trace_ids
-                .iter()
-                .filter_map(|id| self.store.traces.get(id))
-                .any(|t| t.attribution == crate::core::model::Attribution::External);
+            let external = a.support_trace_ids.iter().any(|id| {
+                self.store.trace_attribution(id) == Some(crate::core::model::Attribution::External)
+            });
             !external || scoped_reading.axioms.contains(&a.statement)
         };
         // Isolated probes: retrieved scenes + living axioms.
@@ -378,13 +376,11 @@ impl SelectiveMemory {
             scoped_reading.render()
         };
         let creative_intent = if !axioms_only && bias == RecallBias::Observed {
-            let intent =
-                self.automatic_recall(user, &query_scope, &dump, &mut memory_context, &options);
-            self.evict_cold_reads();
-            intent
+            self.automatic_recall(user, &query_scope, &dump, &mut memory_context, &options)
         } else {
             None
         };
+        self.evict_cold_reads();
         MouthDraft {
             creative_intent,
             user: user.to_string(),

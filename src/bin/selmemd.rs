@@ -16,6 +16,7 @@ fn main() {
     let kind = cfg.resolve_or(flag(&args, "--profile"), "profile", "tender");
     let key = cfg.resolve(flag(&args, "--api-key"), "api_key");
     let embed_url = cfg.resolve(flag(&args, "--embed"), "embed");
+    let scaling = cfg.resolve(flag(&args, "--scaling"), "scaling");
     let public_demo = cfg
         .resolve(None, "public_demo")
         .map(|s| matches!(s.as_str(), "1" | "true" | "yes"))
@@ -41,18 +42,53 @@ fn main() {
         _ => EntityProfile::tender(name),
     };
 
+    let mut embedder = if public_demo {
+        None
+    } else {
+        embed_url.as_deref().and_then(|url| {
+            let model = cfg.resolve_or(
+                flag(&args, "--embed-model"),
+                "embed_model",
+                "text-embedding-3-small",
+            );
+            HttpEmbedder::parse(url, model, key.clone())
+        })
+    };
+
+    let paged = match scaling.as_deref() {
+        Some("paged") if !public_demo => true,
+        Some("paged") => {
+            eprintln!("paged scaling requires a private SQLite book");
+            std::process::exit(1);
+        }
+        None | Some("exact" | "adaptive") => false,
+        Some(other) => {
+            eprintln!("unknown scaling mode: {other} (use exact, adaptive or paged)");
+            std::process::exit(1);
+        }
+    };
+
     let mut mem = if public_demo {
         SelectiveMemory::new(profile)
+    } else if paged {
+        let mut book = match embedder.take() {
+            Some(embedder) => {
+                eprintln!("HTTP embeddings attached");
+                SelectiveMemory::open_paged_with_embedder(&path, profile, Box::new(embedder))
+            }
+            None => SelectiveMemory::open_paged(&path, profile),
+        }
+        .expect("failed to open paged memory");
+        if !book.is_paged() {
+            book.checkpoint_paged()
+                .expect("failed to create paged memory");
+        }
+        book
     } else {
         SelectiveMemory::open(&path, profile).expect("failed to open memory")
     };
-    match cfg.resolve(flag(&args, "--scaling"), "scaling").as_deref() {
-        Some("adaptive") => mem.set_scalability(selmem::ScalabilityOptions::adaptive()),
-        None | Some("exact") => {}
-        Some(other) => {
-            eprintln!("unknown scaling mode: {other} (use exact or adaptive)");
-            std::process::exit(1);
-        }
+    if scaling.as_deref() == Some("adaptive") {
+        mem.set_scalability(selmem::ScalabilityOptions::adaptive());
     }
     mem.set_memory_context_options(
         selmem::MemoryContextOptions::from_config(cfg).unwrap_or_else(|e| {
@@ -108,16 +144,9 @@ fn main() {
         } else {
             eprintln!("scorer absent");
         }
-        if let Some(url) = embed_url {
-            let emodel = cfg.resolve_or(
-                flag(&args, "--embed-model"),
-                "embed_model",
-                "text-embedding-3-small",
-            );
-            if let Some(e) = HttpEmbedder::parse(&url, emodel, key.clone()) {
-                mem = mem.with_embedder(Box::new(e));
-                eprintln!("HTTP embeddings attached");
-            }
+        if let Some(embedder) = embedder {
+            mem = mem.with_embedder(Box::new(embedder));
+            eprintln!("HTTP embeddings attached");
         }
     }
 
@@ -370,7 +399,12 @@ fn dispatch_unlocked(
             });
         }
         g.close_mouth(&draft, &reply);
-        if let Err(e) = g.save() {
+        let saved = if g.is_paged() {
+            g.checkpoint_paged()
+        } else {
+            g.save()
+        };
+        if let Err(e) = saved {
             return Ok(api::HttpResponse {
                 status: 500,
                 body: format!(

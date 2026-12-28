@@ -308,8 +308,10 @@ pub(super) fn subject_matcher(
         let name = words(subject);
         !name.is_empty() && q.windows(name.len()).any(|p| p == name)
     };
-    let named = if !factual && store.scalability.candidates_per_lane > 0 {
-        store.indexed_has_subject(&contains)
+    let indexed =
+        store.scalability.candidates_per_lane > 0 && (!factual || store.page_source.is_some());
+    let named = if indexed {
+        store.indexed_has_subject(factual, &contains)
     } else {
         store
             .traces

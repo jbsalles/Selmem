@@ -36,9 +36,16 @@ impl Changes {
 }
 
 pub(crate) type Loader<V> = std::sync::Arc<dyn Fn(&str) -> std::io::Result<V> + Send + Sync>;
+/// A batch uses one read snapshot and yields complete values or index projections.
+pub(crate) type BatchLoader<V> = std::sync::Arc<
+    dyn Fn(&[&str], bool, &mut dyn FnMut(&str, V)) -> std::io::Result<()> + Send + Sync,
+>;
 #[derive(Clone, Debug, Default)]
 pub(crate) struct PageHeader {
     pub status: Option<crate::TraceStatus>,
+    pub suppressed: Option<bool>,
+    pub observation_id: Option<String>,
+    pub attribution: Option<crate::core::model::Attribution>,
     pub proposition: bool,
     pub archive_id: Option<String>,
     pub released_from: Option<String>,
@@ -58,12 +65,13 @@ impl<V> Page<V> {
         if let Some(value) = self.value.get() {
             return Ok(value.as_ref());
         }
-        let value = (self.loader)(id)?;
-        let cached_value = self.value.get_or_init(|| {
+        Ok(self.cache(id, (self.loader)(id)?, cached))
+    }
+    fn cache(&self, id: &str, value: V, cached: &Mutex<HashSet<String>>) -> &V {
+        self.value.get_or_init(|| {
             cached.lock().unwrap().insert(id.to_owned());
             Box::new(value)
-        });
-        Ok(cached_value.as_ref())
+        })
     }
     fn value(&self, id: &str, cached: &Mutex<HashSet<String>>) -> &V {
         self.try_value(id, cached)
@@ -83,6 +91,7 @@ impl<V> Page<V> {
 pub struct TrackedMap<V> {
     data: HashMap<String, V>,
     cold: HashMap<String, Page<V>>,
+    batch_loader: Option<BatchLoader<V>>,
     // Only the payloads loaded by a borrowed read need cache eviction.
     cached: Mutex<HashSet<String>>,
     generation: u64,
@@ -100,6 +109,7 @@ impl<V> From<HashMap<String, V>> for TrackedMap<V> {
         Self {
             data,
             cold: HashMap::new(),
+            batch_loader: None,
             cached: Mutex::default(),
             generation: NEXT.fetch_add(1, Ordering::Relaxed),
             saved: Mutex::new(Changes::All),
@@ -357,20 +367,60 @@ impl<V> TrackedMap<V> {
         }
         count
     }
-    /// Only the derived index may consume incomplete projections. Never
-    /// return them to callers as a lived trace or cache them as full records.
-    pub(crate) fn visit_index(&self, mut f: impl FnMut(&String, &V)) {
-        for (id, v) in &self.data {
-            f(id, v);
+    pub(crate) fn set_batch_loader(&mut self, loader: BatchLoader<V>) {
+        self.batch_loader = Some(loader);
+    }
+
+    /// Fetch only cache misses, leaving already promoted values authoritative.
+    pub(crate) fn prefetch_pages<'a>(&self, ids: impl IntoIterator<Item = &'a str>) {
+        let Some(loader) = &self.batch_loader else {
+            return;
+        };
+        let mut missing: Vec<_> = ids
+            .into_iter()
+            .filter(|id| {
+                self.cold
+                    .get(*id)
+                    .is_some_and(|page| page.value.get().is_none())
+            })
+            .collect();
+        if missing.is_empty() {
+            return;
         }
-        for (id, p) in &self.cold {
-            if let Some(v) = p.value.get() {
-                f(id, v.as_ref());
-            } else {
-                let loader = p.projection.as_ref().unwrap_or(&p.loader);
-                let v = loader(id).unwrap_or_else(|e| panic!("SelMem page {id}: {e}"));
-                f(id, &v);
+        missing.sort_unstable();
+        missing.dedup();
+        loader(&missing, false, &mut |id, value| {
+            self.cold[id].cache(id, value, &self.cached);
+        })
+        .unwrap_or_else(|e| panic!("SelMem batch page read: {e}"));
+    }
+
+    /// Projections are consumed without caching them as complete records.
+    pub(crate) fn visit_index<'a>(
+        &'a self,
+        ids: impl IntoIterator<Item = &'a String>,
+        mut f: impl FnMut(&str, &V),
+    ) {
+        let mut missing = Vec::new();
+        for id in ids {
+            if let Some(v) = self.data.get(id) {
+                f(id, v);
+            } else if let Some(page) = self.cold.get(id) {
+                if let Some(v) = page.value.get() {
+                    f(id, v);
+                } else if self.batch_loader.is_some() {
+                    missing.push(id.as_str());
+                } else {
+                    let project = page.projection.as_ref().unwrap_or(&page.loader);
+                    let v = project(id).unwrap_or_else(|e| panic!("SelMem page {id}: {e}"));
+                    f(id, &v);
+                }
             }
+        }
+        if let Some(loader) = self.batch_loader.as_ref().filter(|_| !missing.is_empty()) {
+            missing.sort_unstable();
+            loader(&missing, true, &mut |id, value| f(id, &value))
+                .unwrap_or_else(|e| panic!("SelMem batch projection read: {e}"));
         }
     }
     pub(crate) fn generation(&self) -> u64 {
@@ -390,6 +440,49 @@ impl<V> TrackedMap<V> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn batch_reads_keep_projections_separate_from_complete_pages() {
+        let mut book = TrackedMap::default();
+        let single: Loader<String> = std::sync::Arc::new(|id| panic!("individual read for {id}"));
+        for id in ["a", "b", "c", "d"] {
+            book.add_page(id.into(), PageHeader::default(), single.clone(), None);
+        }
+        let calls = std::sync::Arc::new(Mutex::new(Vec::new()));
+        let recorded = calls.clone();
+        book.set_batch_loader(std::sync::Arc::new(move |ids, projection, visit| {
+            recorded.lock().unwrap().push((
+                ids.iter().map(|id| id.to_string()).collect::<Vec<_>>(),
+                projection,
+            ));
+            let prefix = if projection { "index" } else { "complete" };
+            for id in ids {
+                visit(id, format!("{prefix}-{id}"));
+            }
+            Ok(())
+        }));
+
+        book.prefetch_pages(["b", "a", "b", "missing"]);
+        book.prefetch_pages(["a"]);
+        *book.get_mut("a").unwrap() = "edited-a".into();
+        let mut indexed = std::collections::BTreeMap::new();
+        book.visit_index(book.keys(), |id, value| {
+            indexed.insert(id.to_owned(), value.clone());
+        });
+        assert_eq!(indexed["a"], "edited-a");
+        assert_eq!(indexed["b"], "complete-b");
+        assert_eq!(indexed["c"], "index-c");
+        assert_eq!(book.resident_len(), 2);
+        assert_eq!(book.evict_reads(), 1);
+        assert_eq!(book.resident_len(), 1);
+        assert_eq!(
+            *calls.lock().unwrap(),
+            vec![
+                (vec!["a".to_owned(), "b".to_owned()], false),
+                (vec!["c".to_owned(), "d".to_owned()], true)
+            ]
+        );
+    }
 
     #[test]
     fn unloaded_page_header_has_constant_size_across_payload_types() {

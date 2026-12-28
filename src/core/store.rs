@@ -78,10 +78,20 @@ impl MemoryStore {
         }
     }
 
-    pub(crate) fn indexed_has_subject(&self, contains: impl Fn(&str) -> bool) -> bool {
+    pub(crate) fn indexed_has_subject(
+        &self,
+        factual: bool,
+        contains: impl Fn(&str) -> bool,
+    ) -> bool {
         let mut index = self.index.lock().unwrap();
         index.sync(&self.traces);
-        index.has_subject(contains)
+        index.has_subject(factual, contains)
+    }
+
+    pub(crate) fn indexed_factual_ids(&self, query: &str) -> Vec<String> {
+        let mut index = self.index.lock().unwrap();
+        index.sync(&self.traces);
+        index.factual_candidates(query)
     }
 
     pub(crate) fn indexed_novelty(&self, query: &str) -> f32 {
@@ -96,6 +106,9 @@ impl MemoryStore {
         let mut index = self.index.lock().unwrap();
         index.sync(&self.traces);
         let seeds = index.candidates(&self.traces, query, embedding, quota);
+        if self.scalability.sparse_links && !self.skip_cue_links {
+            self.traces.prefetch_pages(seeds.iter().map(String::as_str));
+        }
         let visible = |id: &str| index.live(id);
         let mut related = BTreeSet::new();
         let now = crate::now_secs();
@@ -478,9 +491,36 @@ impl MemoryStore {
             && !axiom
                 .support_trace_ids
                 .iter()
-                .any(|id| self.traces.get(id).is_some_and(|trace| trace.suppressed))
+                .any(|id| self.trace_suppressed(id))
             && (!crate::dream::ladder::is_contextual_trait(axiom)
                 || crate::dream::ladder::contextual_trait_available(self, axiom))
+    }
+
+    fn trace_suppressed(&self, id: &str) -> bool {
+        self.traces
+            .page_header(id)
+            .and_then(|header| header.suppressed)
+            .unwrap_or_else(|| self.traces.get(id).is_some_and(|trace| trace.suppressed))
+    }
+
+    pub(crate) fn trace_observation_id<'a>(&'a self, id: &'a str) -> Option<&'a str> {
+        if let Some(header) = self
+            .traces
+            .page_header(id)
+            .filter(|h| h.suppressed.is_some())
+        {
+            return Some(header.observation_id.as_deref().unwrap_or(id));
+        }
+        self.traces
+            .get(id)
+            .map(|trace| trace.observation_id.as_deref().unwrap_or(&trace.id))
+    }
+
+    pub(crate) fn trace_attribution(&self, id: &str) -> Option<crate::core::model::Attribution> {
+        self.traces
+            .page_header(id)
+            .and_then(|header| header.attribution)
+            .or_else(|| self.traces.get(id).map(|trace| trace.attribution))
     }
 
     /// Strongest first, with deterministic content/time/id ties.

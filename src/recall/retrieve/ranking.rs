@@ -15,8 +15,7 @@ fn axiom_support_strengths(store: &MemoryStore) -> std::collections::HashMap<&st
         let observations: HashSet<_> = axiom
             .support_trace_ids
             .iter()
-            .filter_map(|id| store.traces.get(id))
-            .map(|trace| trace.observation_id.as_deref().unwrap_or(&trace.id))
+            .filter_map(|id| store.trace_observation_id(id))
             .collect();
         if observations.len() < 2 {
             continue;
@@ -66,8 +65,8 @@ pub(super) fn rank_candidates(
     } else {
         axiom_support_strengths(store)
     };
-    // Keep factual, marked and lineage protocols exhaustive. A small book also
-    // uses the reference path. Approximation affects candidate discovery only.
+    // Marked and lineage protocols retain their reference candidates. Paged
+    // factual recall uses an exact lexical superset plus explicit records.
     let quota = store.scalability.candidates_per_lane.min(4096);
     let indexed = quota > 0
         && !factual
@@ -92,7 +91,12 @@ pub(super) fn rank_candidates(
                 ids.insert(boundary.clone());
             }
         }
+        store.traces.prefetch_pages(ids.iter().map(String::as_str));
         ids.into_iter().collect()
+    } else if factual && store.page_source.is_some() && quota > 0 && bias == RecallBias::Observed {
+        let ids = store.indexed_factual_ids(query);
+        store.traces.prefetch_pages(ids.iter().map(String::as_str));
+        ids
     } else {
         store.active_ids()
     };

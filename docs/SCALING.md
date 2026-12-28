@@ -21,9 +21,11 @@ memory at a million traces.
 | `open_paged` / `open_paged_with_embedder` | Adaptive by default | SQLite cold pages and an independent organ clock; ordinary saves or commit-and-evict checkpoints |
 | `sleep_step(units, force_deep)` on a SQLite path | Current retrieval policy | Durable scheduled night, independent of the legacy weather quota; checkpoints also enable paging |
 
-The default Rust mode is exhaustive. The HTTP daemon exposes `--scaling adaptive`
-or `SELMEM_SCALING=adaptive`; this alone does not select cold paging or the
-resumable night API. Use distinct books for reference/adaptive experiments.
+The default Rust mode is exhaustive. The private HTTP daemon accepts
+`--scaling adaptive` or `--scaling paged` (`SELMEM_SCALING`). Paged mode
+opens a SQLite book, supplies the configured embedder at open, and commits
+and re-pages at the end of `/turn`. Use distinct books for reference and
+adaptive experiments. The resumable night API is available to Rust hosts.
 The runtime scaling options are not memory content; reapply custom options on
 reopen. Switching a sparse book back to exact does not recover its missing
 historical explicit edges.
@@ -80,17 +82,20 @@ changing it can require a whole-book reindex.
 The in-process index uses lexical postings, deterministic locality-sensitive
 vector signatures, personal salience, strong identity support and graph
 neighbors to nominate candidates. In paged mode the initial index scans
-compact trace projections rather than loading complete drift and operation
-histories. It is rebuilt on reopen. A bounded signature shortlist precedes
-exact cosine verification for paged vector candidates. SelMem's native
-ranking, grounding, intent, scope, selection and context budgets still
-determine what reaches the actor.
+compact trace projections in SQLite batches of up to 512 rows, under one
+checked read transaction. It is rebuilt on the first indexed operation
+after reopen. Candidate payloads are read in batches before scoring and
+reconstruction. Reading disposition uses compact affect ranks and loads
+the required episodes and supports on demand. SelMem's native ranking,
+grounding, intent, scope and context budgets determine what reaches the actor.
 
-Factual and marked/lineage intervention retrieval and small books remain
-exhaustive. Adaptive lexical novelty uses exact token sets; semantic
-novelty still scans stored vectors. Multipart novelty keeps a frozen
-pre-event reference. The index tracks mutation, reconstruction, suppression
-and removal.
+In paged mode, ordinary factual recall uses an exact lexical superset of
+the traces with a positive topic anchor and includes explicit records for
+parent resolution. It does not impose a candidate quota on this path.
+Marked and lineage intervention retrieval retain their exhaustive reference
+path. Adaptive lexical novelty uses exact token sets. Semantic novelty still
+scans stored vectors. Multipart novelty keeps a frozen pre-event reference.
+The index tracks mutation, reconstruction, suppression and removal.
 
 Sparse relationships replace new pairwise common-cue/schema edges with
 membership indexes. Explicit merge edges and learned co-recall remain

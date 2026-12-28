@@ -844,6 +844,10 @@ fn cloud_anchor(
     token_coverage(cloud, &tokens)
 }
 
+pub(crate) fn is_explicit_record(trace: &crate::MemoryTrace) -> bool {
+    super::dependency::record(trace).is_some()
+}
+
 /// Query-topic overlap, excluding task boilerplate and the observed speaker.
 /// This lexical check deliberately does not trust hash collisions.
 pub fn topic_relevance(query: &str, core: &str) -> f32 {

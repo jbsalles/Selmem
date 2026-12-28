@@ -1,7 +1,7 @@
 //! Reading profile. A disposition derived from the book, never from the seal.
 //! The mouth may speak from it. It is not an order and not a verb map.
 
-use crate::core::model::{AxiomLayer, Mood, TraceStatus};
+use crate::core::model::{AxiomLayer, MemoryTrace, Mood, TraceStatus};
 use crate::core::store::MemoryStore;
 
 #[derive(Clone, Debug, Default)]
@@ -41,7 +41,25 @@ impl ReadingProfile {
     pub fn for_query(store: &MemoryStore, mood: &Mood, query: &str, selected: &[String]) -> Self {
         let query_words = crate::encode::scoring::token_set(query);
         let mut scoped = MemoryStore::new();
-        for (id, t) in &store.traces {
+        let paged = store.page_source.as_ref().map(|_| {
+            let mut index = store.index.lock().unwrap();
+            index.sync(&store.traces);
+            let (mut sources, has_internal) = index.reading_sources();
+            sources.extend_from_slice(selected);
+            sources.sort_unstable();
+            sources.dedup();
+            (sources, has_internal)
+        });
+        let candidates: Box<dyn Iterator<Item = (&String, &MemoryTrace)> + '_> =
+            if let Some((ids, _)) = &paged {
+                store.traces.prefetch_pages(ids.iter().map(String::as_str));
+                Box::new(ids.iter().filter_map(|id| store.traces.get_key_value(id)))
+            } else {
+                Box::new(store.traces.iter())
+            };
+        let subject_matches = (!selected.is_empty())
+            .then(|| crate::recall::interpretation::subject_matcher(store, query, false));
+        for (id, t) in candidates {
             if t.channel != crate::core::model::Channel::Selfhood {
                 continue;
             }
@@ -52,7 +70,7 @@ impl ReadingProfile {
                 if !selected.contains(id) {
                     continue;
                 }
-                if !crate::recall::interpretation::subject_matches(store, t, query) {
+                if subject_matches.as_ref().is_some_and(|matches| !matches(t)) {
                     continue;
                 }
                 if crate::recall::interpretation::for_query(t, query).is_some() {
@@ -73,33 +91,63 @@ impl ReadingProfile {
             }
             scoped.traces.insert(id.clone(), t.clone());
         }
+        let index = paged.as_ref().map(|_| store.index.lock().unwrap());
         for (id, a) in &store.axioms {
             if !a.support_trace_ids.is_empty()
-                && a.support_trace_ids
-                    .iter()
-                    .all(|id| scoped.traces.contains_key(id))
+                && a.support_trace_ids.iter().all(|id| {
+                    scoped.traces.contains_key(id)
+                        || index
+                            .as_ref()
+                            .is_some_and(|index| index.reading_internal(id))
+                })
             {
                 scoped.axioms.insert(id.clone(), a.clone());
+            }
+        }
+        drop(index);
+        // Contextual traits read their parent beliefs' full support records.
+        if paged.is_some()
+            && scoped
+                .axioms
+                .values()
+                .any(crate::dream::ladder::is_contextual_trait)
+        {
+            let ids: std::collections::BTreeSet<_> = scoped
+                .axioms
+                .values()
+                .flat_map(|axiom| &axiom.support_trace_ids)
+                .collect();
+            store
+                .traces
+                .prefetch_pages(ids.iter().map(|id| id.as_str()));
+            for id in ids {
+                if let Some(trace) = store.traces.get(id) {
+                    scoped.traces.insert(id.clone(), trace.clone());
+                }
             }
         }
         let mut interpretations: Vec<_> = selected
             .iter()
             .filter_map(|id| store.traces.get(id))
-            .filter(|t| crate::recall::interpretation::subject_matches(store, t, query))
+            .filter(|t| subject_matches.as_ref().is_some_and(|matches| matches(t)))
             .filter_map(|t| crate::recall::interpretation::for_query(t, query).map(|i| i.render(t)))
             .collect();
         interpretations.sort();
         interpretations.dedup();
-        if scoped.traces.is_empty() {
+        let has_internal = paged
+            .as_ref()
+            .is_some_and(|(_, has_internal)| *has_internal);
+        if scoped.traces.is_empty() && !has_internal {
             return Self {
                 axioms: interpretations,
                 ..Self::empty()
             };
         }
-        let observed_only = scoped
-            .traces
-            .values()
-            .all(|t| t.attribution == crate::core::model::Attribution::External);
+        let observed_only = !has_internal
+            && scoped
+                .traces
+                .values()
+                .all(|t| t.attribution == crate::core::model::Attribution::External);
         let neutral = Mood::default();
         let scoped_mood = if observed_only { &neutral } else { mood };
         let mut reading = Self::from_book(&scoped, scoped_mood);

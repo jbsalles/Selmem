@@ -468,6 +468,11 @@ impl SelectiveMemory {
         self.store.set_scalability(options);
     }
 
+    /// Whether a committed SQLite book can read its cold payloads on demand.
+    pub fn is_paged(&self) -> bool {
+        self.store.page_source.is_some()
+    }
+
     pub fn save(&self) -> std::io::Result<()> {
         let Some(path) = &self.path else {
             return Ok(());
@@ -774,7 +779,7 @@ impl SelectiveMemory {
         bias: RecallBias,
         marked: &[String],
     ) -> (Vec<RecalledMemory>, RetrievalDump) {
-        self.remember_inner(
+        let recalled = self.remember_inner(
             query,
             write,
             bias,
@@ -783,7 +788,9 @@ impl SelectiveMemory {
                 inline_interpretation: true,
                 ..RecallDelivery::default()
             },
-        )
+        );
+        self.evict_cold_reads();
+        recalled
     }
 
     /// Opt-in, read-only creative transfer. Indirect episodes are analogies.
@@ -951,7 +958,6 @@ impl SelectiveMemory {
                 );
             }
         }
-        self.evict_cold_reads();
         (out.memories, out.dump)
     }
 

@@ -82,11 +82,20 @@ struct Entry {
     words: Vec<String>,
     gist_words: Vec<String>,
     subject: Option<String>,
+    factual_subject: Option<String>,
+    reading_internal: bool,
     live: bool,
     cues: Vec<String>,
     schema: Option<String>,
     vectors: Vec<(usize, usize, u16)>,
     salience: Option<u32>,
+}
+
+struct ReadingRank {
+    core: String,
+    valence: f32,
+    fidelity: f32,
+    access: f32,
 }
 
 // Compact secondary cues. Never use words, schema names or hash embeddings
@@ -139,6 +148,10 @@ pub(crate) struct TraceIndex {
     schemas: HashMap<String, BTreeSet<String>>,
     vectors: HashMap<(usize, usize, u16), BTreeSet<String>>,
     salient: BTreeSet<(u32, String)>,
+    reading_marks: HashMap<String, ReadingRank>,
+    reading_internal: usize,
+    action_traces: BTreeSet<String>,
+    factual_records: BTreeSet<String>,
 }
 
 fn unlink<K: std::hash::Hash + Eq>(map: &mut HashMap<K, BTreeSet<String>>, key: &K, id: &str) {
@@ -171,6 +184,12 @@ impl TraceIndex {
             if let Some(score) = old.salience {
                 self.salient.remove(&(score, id.to_owned()));
             }
+            if old.reading_internal {
+                self.reading_internal -= 1;
+                self.reading_marks.remove(id);
+            }
+            self.action_traces.remove(id);
+            self.factual_records.remove(id);
         }
     }
 
@@ -194,8 +213,30 @@ impl TraceIndex {
         }
         if let Some(effect) = &trace.personal.action_effect {
             words.extend(token_set(&effect.outcome));
+            self.action_traces.insert(id.to_owned());
         }
         let cues: BTreeSet<_> = trace.cues.iter().map(|c| c.to_ascii_lowercase()).collect();
+        let factual = crate::recall::intent::evidence(trace);
+        if factual.is_some() && crate::recall::retrieve::is_explicit_record(trace) {
+            self.factual_records.insert(id.to_owned());
+        }
+        let reading_internal = trace.channel == super::model::Channel::Selfhood
+            && trace.status != TraceStatus::Latent
+            && trace.attribution != super::model::Attribution::External;
+        if reading_internal {
+            self.reading_internal += 1;
+            if trace.valence.abs() >= 0.40 || trace.self_relevance >= 0.80 {
+                self.reading_marks.insert(
+                    id.to_owned(),
+                    ReadingRank {
+                        core: trace.core.clone(),
+                        valence: trace.valence,
+                        fidelity: trace.fidelity,
+                        access: trace.access,
+                    },
+                );
+            }
+        }
         let entry = Entry {
             shape: (visible(trace) && !trace.channel.verbatim()).then_some(EpisodeShape {
                 stake: trace.stake_kind,
@@ -213,6 +254,10 @@ impl TraceIndex {
             } else {
                 None
             },
+            factual_subject: factual
+                .and_then(crate::encode::core::reported_speech)
+                .map(|(subject, _)| subject.to_owned()),
+            reading_internal,
             live: trace.status != TraceStatus::Latent,
             cues: cues.into_iter().collect(),
             schema: trace.schema.clone(),
@@ -256,14 +301,12 @@ impl TraceIndex {
                 generation: traces.generation(),
                 ..Self::default()
             };
-            traces.visit_index(|id, trace| self.insert(id, trace));
+            traces.visit_index(traces.keys(), |id, trace| self.insert(id, trace));
         } else if let Changes::Keys(keys) = changes {
-            for id in keys {
-                self.remove(&id);
-                if let Some(trace) = traces.get(&id) {
-                    self.insert(&id, trace);
-                }
+            for id in &keys {
+                self.remove(id);
             }
+            traces.visit_index(&keys, |id, trace| self.insert(id, trace));
         }
     }
 
@@ -309,8 +352,11 @@ impl TraceIndex {
             .into_iter()
             .filter(|(id, _)| self.entries.get(*id).is_some_and(|e| e.salience.is_some()))
             .collect();
-        lexical.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(b.0)));
-        out.extend(lexical.into_iter().take(quota).map(|(id, _)| id.to_owned()));
+        if lexical.len() > quota {
+            lexical.select_nth_unstable_by(quota, |a, b| b.1.total_cmp(&a.1).then(a.0.cmp(b.0)));
+            lexical.truncate(quota);
+        }
+        out.extend(lexical.into_iter().map(|(id, _)| id.to_owned()));
 
         let mut vector_ids = HashMap::<&str, usize>::new();
         for (dim, table, signature) in signatures(embedding) {
@@ -327,8 +373,12 @@ impl TraceIndex {
         }
         let mut vector_ids: Vec<_> = vector_ids.into_iter().collect();
         if traces.has_pages() {
-            vector_ids.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
-            vector_ids.truncate(quota.saturating_mul(4));
+            let limit = quota.saturating_mul(4);
+            if vector_ids.len() > limit {
+                vector_ids.select_nth_unstable_by(limit, |a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
+                vector_ids.truncate(limit);
+            }
+            traces.prefetch_pages(vector_ids.iter().map(|(id, _)| *id));
         }
         let mut semantic: Vec<_> = vector_ids
             .into_iter()
@@ -384,11 +434,60 @@ impl TraceIndex {
     pub(crate) fn schema_of(&self, id: &str) -> Option<&str> {
         self.entries.get(id).and_then(|e| e.schema.as_deref())
     }
-    pub(crate) fn has_subject(&self, contains: impl Fn(&str) -> bool) -> bool {
+    pub(crate) fn has_subject(&self, factual: bool, contains: impl Fn(&str) -> bool) -> bool {
         self.entries
             .values()
-            .filter_map(|e| e.subject.as_deref())
+            .filter_map(|e| {
+                if factual {
+                    e.factual_subject.as_deref()
+                } else {
+                    e.subject.as_deref()
+                }
+            })
             .any(contains)
+    }
+
+    /// A positive factual anchor needs a shared topic word in the evidence or a cue.
+    /// Keep explicit records available for parent resolution, even at zero relevance.
+    pub(crate) fn factual_candidates(&self, query: &str) -> Vec<String> {
+        let mut ids = self.factual_records.clone();
+        for word in token_set(query) {
+            if crate::recall::retrieve::topic_relevance(&word, &word) > 0.0 {
+                if let Some(matches) = self.postings.get(&word) {
+                    ids.extend(matches.iter().cloned());
+                }
+            }
+        }
+        ids.into_iter().collect()
+    }
+
+    pub(crate) fn reading_internal(&self, id: &str) -> bool {
+        self.entries.get(id).is_some_and(|e| e.reading_internal)
+    }
+
+    pub(crate) fn reading_sources(&self) -> (Vec<String>, bool) {
+        let mut ranks: Vec<_> = self.reading_marks.iter().collect();
+        if ranks.len() > 4 {
+            ranks.select_nth_unstable_by(4, |(a_id, a), (b_id, b)| {
+                b.valence
+                    .abs()
+                    .total_cmp(&a.valence.abs())
+                    .then(a.core.cmp(&b.core))
+                    .then(b.valence.total_cmp(&a.valence))
+                    .then(b.fidelity.total_cmp(&a.fidelity))
+                    .then(b.access.total_cmp(&a.access))
+                    .then(a_id.cmp(b_id))
+            });
+            ranks.truncate(4);
+        }
+        (
+            ranks.into_iter().map(|(id, _)| id.clone()).collect(),
+            self.reading_internal > 0,
+        )
+    }
+
+    pub(crate) fn action_traces(&self) -> Vec<String> {
+        self.action_traces.iter().cloned().collect()
     }
     pub(crate) fn schema_members(&self, schema: &str) -> Option<&BTreeSet<String>> {
         self.schemas.get(schema)

@@ -955,6 +955,9 @@ fn load_impl(path: &Path, paged: bool) -> io::Result<Snapshot> {
         let tl = trace_loader(source.clone(), false);
         let projection = trace_loader(source.clone(), true);
         let al = archive_loader(source.clone());
+        store
+            .traces
+            .set_batch_loader(trace_batch_loader(source.clone()));
         for row in query(&db, "SELECT id,released_from FROM archives")? {
             store.archives.add_page(
                 row[0].clone(),
@@ -966,12 +969,17 @@ fn load_impl(path: &Path, paged: bool) -> io::Result<Snapshot> {
                 None,
             );
         }
-        for row in query(&db, "SELECT id,status,archive_id,created,last_consolidated,schema,substr(personal,1,20) FROM traces WHERE status IN ('cold','myth','latent')")? {
+        for row in query(&db, "SELECT id,status,archive_id,created,last_consolidated,schema,substr(personal,1,20),suppressed,observation_id,attribution FROM traces WHERE status IN ('cold','myth','latent')")? {
             store.traces.add_page(row[0].clone(), PageHeader {
                 status: Some(parse_st(&row[1])), archive_id: empty_none(&row[2]),
                 created: row[3].parse().unwrap_or(0), consolidated: parse_opt_u64(&row[4]),
                 schema: empty_none(&row[5]), proposition: !row[6].is_empty()
                     && !row[6].get(3..).is_some_and(|s| s.starts_with("7:episode")),
+                suppressed: Some(row[7] == "1"), observation_id: empty_none(&row[8]),
+                attribution: match row[9].as_str() {
+                    raw @ ("internal" | "external" | "none") => Some(Attribution::parse(raw)),
+                    _ => None,
+                },
                 ..PageHeader::default()
             }, tl.clone(), Some(projection.clone()));
         }
@@ -1346,7 +1354,7 @@ fn load_traces(
     Ok(())
 }
 
-use crate::core::tracked::{Loader, PageHeader};
+use crate::core::tracked::{BatchLoader, Loader, PageHeader};
 use std::sync::{Arc, Mutex};
 
 /// A paged book is tied to one committed database generation. Refuse an
@@ -1420,6 +1428,31 @@ fn trace_loader(source: Arc<PageSource>, projection: bool) -> Loader<crate::Memo
         book.traces.remove(id).ok_or_else(|| missing(id))
     })
 }
+fn trace_batch_loader(source: Arc<PageSource>) -> BatchLoader<crate::MemoryTrace> {
+    Arc::new(move |ids, projection, visit| {
+        let db = source.open_read()?;
+        for batch in ids.chunks(512) {
+            let keys = batch
+                .iter()
+                .map(|id| literal(id))
+                .collect::<Vec<_>>()
+                .join(",");
+            let mut rows = MemoryStore::new();
+            load_traces(
+                &db,
+                &mut rows,
+                &format!("WHERE id IN ({keys})"),
+                &format!("WHERE trace_id IN ({keys})"),
+                projection,
+            )?;
+            for id in batch {
+                let trace = rows.traces.remove(*id).ok_or_else(|| missing(id))?;
+                visit(id, trace);
+            }
+        }
+        Ok(())
+    })
+}
 fn archive_loader(source: Arc<PageSource>) -> Loader<crate::core::model::ArchiveRecord> {
     Arc::new(move |id| {
         let db = source.open_read()?;
@@ -1431,6 +1464,9 @@ fn archive_loader(source: Arc<PageSource>) -> Loader<crate::core::model::Archive
 fn trace_header(t: &crate::MemoryTrace) -> PageHeader {
     PageHeader {
         status: Some(t.status),
+        suppressed: Some(t.suppressed),
+        observation_id: t.observation_id.clone(),
+        attribution: Some(t.attribution),
         archive_id: t.archive_id.clone(),
         created: t.created_at,
         consolidated: t.last_consolidated_at,
@@ -1487,6 +1523,9 @@ pub(crate) fn page_committed(store: &mut MemoryStore, path: &Path) -> io::Result
     let tl = trace_loader(source.clone(), false);
     let projection = trace_loader(source.clone(), true);
     let al = archive_loader(source.clone());
+    store
+        .traces
+        .set_batch_loader(trace_batch_loader(source.clone()));
     for (id, h) in traces {
         store
             .traces
@@ -1707,6 +1746,48 @@ mod integrity_migrations {
         assert_eq!(m.store.traces.resident_len(), 0);
         assert_eq!(m.store.traces[&id].status, crate::TraceStatus::Cold);
         drop(db);
+        std::fs::remove_file(p).unwrap();
+    }
+    #[test]
+    fn sqlite_recall_batches_read_across_chunks_without_caching_projections() {
+        let p = path("recall-batches");
+        let mut book = initial(&p);
+        let sample = book.store.traces.values().next().unwrap().clone();
+        let ids: Vec<_> = (0..515).map(|i| format!("batch_{i:04}")).collect();
+        for id in &ids {
+            let mut trace = sample.clone();
+            trace.id = id.clone();
+            trace.status = crate::TraceStatus::Cold;
+            trace.cues = vec![id.clone()];
+            trace.interpretation.valence = 0.1;
+            book.store.traces.insert(id.clone(), trace);
+        }
+        book.checkpoint_paged().unwrap();
+        drop(book);
+        let mut book = crate::SelectiveMemory::open_paged(&p, EntityProfile::new("test")).unwrap();
+        let mut visited = 0;
+        book.store.traces.visit_index(&ids, |id, trace| {
+            assert_eq!(trace.cues, [id]);
+            assert!(trace.operations.is_empty());
+            visited += 1;
+        });
+        assert_eq!(visited, ids.len());
+        assert_eq!(book.store.traces.resident_len(), 1);
+
+        book.store
+            .traces
+            .prefetch_pages(ids.iter().map(String::as_str));
+        assert_eq!(book.store.traces.resident_len(), ids.len() + 1);
+        let last = ids.last().unwrap();
+        assert!(book.store.traces[last]
+            .operations
+            .iter()
+            .any(|op| op.kind == "encode"));
+        book.store.traces.get_mut(last).unwrap().core = "Locally edited core".into();
+        book.store.traces.prefetch_pages([last.as_str()]);
+        book.evict_cold_reads();
+        assert_eq!(book.store.traces[last].core, "Locally edited core");
+        drop(book);
         std::fs::remove_file(p).unwrap();
     }
     #[test]

@@ -117,6 +117,102 @@ fn checkpoint_repages_changes_committed_by_multiple_plain_saves() {
 }
 
 #[test]
+fn paged_factual_turn_matches_exact_evidence_and_subject_selection() {
+    use selmem::{Attribution, RecallIntent};
+
+    let dir = Fixture::new();
+    let path = dir.db();
+    let mut book = SelectiveMemory::open_paged(&path, profile()).unwrap();
+    let mira = admit(&mut book, "Cobalt lantern illuminated the gallery.");
+    let caro = admit(&mut book, "Silver compass was inspected by the curator.");
+    let suppressed = admit(&mut book, "Copper cable tied the wooden packages together.");
+    for (id, name, day) in [
+        (&mira, "Mira", 6),
+        (&caro, "Caro", 11),
+        (&suppressed, "Mira", 13),
+    ] {
+        let trace = book.store.traces.get_mut(id).unwrap();
+        trace.status = TraceStatus::Cold;
+        trace.attribution = Attribution::External;
+        trace.gist = format!("{name} said: A rhodonite seal reached Arles on {day} March 1888.");
+        trace.core = "A retained shipping report.".into();
+        trace.suppressed = id == &suppressed;
+    }
+    book.checkpoint_paged().unwrap();
+    drop(book);
+
+    let mut paged = SelectiveMemory::open_paged(&path, profile()).unwrap();
+    let mut exact = SelectiveMemory::open(&path, profile()).unwrap();
+    let query = "When did Mira say the rhodonite seal reached Arles?";
+    let actual = paged.open_mouth_with_intent(query, RecallIntent::Factual);
+    let expected = exact.open_mouth_with_intent(query, RecallIntent::Factual);
+    assert_eq!(actual.dump.selected, vec![mira]);
+    assert_eq!(actual.dump.selected, expected.dump.selected);
+    assert_eq!(
+        actual.memory_context.to_json(),
+        expected.memory_context.to_json()
+    );
+}
+
+#[test]
+fn paged_reading_keeps_supported_dispositions_outside_the_top_marks() {
+    use selmem::core::model::{Bearer, IdentityAxiom, LossKind, StakeKind};
+    use selmem::recall::reading::ReadingProfile;
+    use selmem::{Attribution, AxiomLayer};
+
+    let dir = Fixture::new();
+    let path = dir.db();
+    let mut book = SelectiveMemory::open_paged(&path, profile()).unwrap();
+    let mut ids = Vec::new();
+    for (n, event) in [
+        "Copper cable tied the wooden packages together.",
+        "Cobalt lantern illuminated the gallery.",
+        "Silver compass was inspected by the curator.",
+        "Indigo ink soaked through a handwritten label.",
+        "Yesterday a bicycle blocked the delivery door.",
+        "A quiet rain softened shadows along the rooftop.",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let id = admit(&mut book, event);
+        let trace = book.store.traces.get_mut(&id).unwrap();
+        trace.status = TraceStatus::Cold;
+        trace.channel = Channel::Selfhood;
+        trace.attribution = Attribution::Internal;
+        trace.valence = n as f32 * 0.1;
+        trace.self_relevance = 0.85;
+        ids.push(id);
+    }
+    let statement = "I keep the receipts from small inspections.";
+    book.store.add_axiom(IdentityAxiom {
+        id: "ax_paged_reading".into(),
+        statement: statement.into(),
+        support_trace_ids: ids[..2].to_vec(),
+        valence: 0.1,
+        strength: 0.8,
+        created_at: 4_000_000_000,
+        superseded_by: None,
+        schema: None,
+        layer: AxiomLayer::Belief,
+        stake_kind: StakeKind::None,
+        bearer: Bearer::Self_,
+        loss_kind: LossKind::None,
+        stake_mark: String::new(),
+    });
+    book.checkpoint_paged().unwrap();
+    drop(book);
+
+    let paged = SelectiveMemory::open_paged(&path, profile()).unwrap();
+    let exact = SelectiveMemory::open(&path, profile()).unwrap();
+    let query = "How would you approach a workshop inspection?";
+    let actual = ReadingProfile::for_query(&paged.store, &paged.mood, query, &[]);
+    let expected = ReadingProfile::for_query(&exact.store, &exact.mood, query, &[]);
+    assert_eq!(actual.render(), expected.render());
+    assert_eq!(actual.axioms, [statement]);
+}
+
+#[test]
 fn concurrent_generation_change_is_not_an_absent_trace() {
     let dir = Fixture::new();
     let path = dir.db();
