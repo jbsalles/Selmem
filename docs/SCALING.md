@@ -50,6 +50,13 @@ non-active traces and archives evictable. `evict_cold_reads()` only drops
 immutable caches, never unsaved edits. `resident_len()` counts materialized
 records (including read caches); `len()` counts logical IDs, not bytes.
 
+An unloaded locator uses a fixed-size slot for its payload. The payload is
+allocated when a read caches it. After paging is established, eviction
+visits the payloads cached by reads.
+Checkpoints inspect the trace and archive keys committed since the last
+checkpoint, including keys committed by ordinary `save()` calls. The first
+checkpoint and a bulk map replacement can inspect all resident records.
+
 SQLite synchronizes changed parent records and their dependent rows in
 one transaction. Unchanged metadata values are not rewritten; several
 whole-map metadata values still require serialization. New databases,
@@ -234,12 +241,27 @@ Remaining bottlenecks include:
   postings, family dependencies and active trace payloads are still resident.
 - Semantic novelty, exhaustive recall, identity-support checks, and some
   rewrite guards can still hydrate broad portions of the book.
-- Temporal queues, cache eviction and whole metadata serialization still
-  involve linear work. Large dependency families may need substantial RAM.
+- Temporal queues and whole metadata serialization still involve linear work.
+  Large dependency families may need substantial RAM.
 - The two-clean-family review quota trades structural review frequency for
   cost. A rare clean family in a very large lane may wait many nights.
 - There is no measured guarantee yet of exact/adaptive parity or of
   improved long-run creativity and identity. Retain the exhaustive baseline.
+
+### Single-book scale target
+
+Fifty times the Lifetime 001 snapshot is roughly 450,000 retained traces
+and 1.2 million sealed archives. Use 500,000 traces and 1.2 million archives
+as the product benchmark, with a second run at 1 million traces for headroom.
+Measure the first turn after reopening, steady-state admission and recall,
+memory use and the age of pending maintenance work. Include old facts with
+later corrections and varied access states in the fixture.
+
+For this target, the next storage changes are batched projections and
+SQLite-backed access to archive metadata and candidate indexes under a
+bounded payload cache. Index the next maintenance due time and checkpoint
+autonomous work by cursor. Keep checking factual, suppression and
+long-lived creative recall against the research reference.
 
 For paired GENESIS, contextual and Van Gogh runs, record admission parity,
 suppression/factual retrieval, selected-ID overlap, belief/scope revisions,

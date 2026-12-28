@@ -84,6 +84,39 @@ fn cold_rows_are_lazy_and_dirty_pages_survive_checkpoint() {
 }
 
 #[test]
+fn checkpoint_repages_changes_committed_by_multiple_plain_saves() {
+    let dir = Fixture::new();
+    let path = dir.db();
+    let mut m = SelectiveMemory::open_paged(&path, profile()).unwrap();
+    let a = admit(&mut m, "Cobalt lantern illuminated the gallery.");
+    let b = admit(&mut m, "Silver compass was inspected by the curator.");
+    let a_archive = m.store.traces[&a].archive_id.clone().unwrap();
+    let b_archive = m.store.traces[&b].archive_id.clone().unwrap();
+    m.checkpoint_paged().unwrap();
+    assert_eq!(m.store.traces.resident_len(), 2);
+    assert_eq!(m.store.archives.resident_len(), 0);
+
+    m.store.traces.get_mut(&a).unwrap().status = TraceStatus::Cold;
+    m.store.archives.get_mut(&a_archive).unwrap().core = "First archive core".into();
+    m.save().unwrap();
+    m.store.traces.get_mut(&b).unwrap().status = TraceStatus::Myth;
+    m.store.archives.get_mut(&b_archive).unwrap().core = "Second archive core".into();
+    m.save().unwrap();
+    assert_eq!(m.store.traces.resident_len(), 2);
+    assert_eq!(m.store.archives.resident_len(), 2);
+
+    m.checkpoint_paged().unwrap();
+    assert_eq!(m.store.traces.resident_len(), 0);
+    assert_eq!(m.store.archives.resident_len(), 0);
+    drop(m);
+    let m = SelectiveMemory::open_paged(&path, profile()).unwrap();
+    assert_eq!(m.store.traces[&a].status, TraceStatus::Cold);
+    assert_eq!(m.store.traces[&b].status, TraceStatus::Myth);
+    assert_eq!(m.store.archives[&a_archive].core, "First archive core");
+    assert_eq!(m.store.archives[&b_archive].core, "Second archive core");
+}
+
+#[test]
 fn concurrent_generation_change_is_not_an_absent_trace() {
     let dir = Fixture::new();
     let path = dir.db();

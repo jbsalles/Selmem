@@ -1,7 +1,7 @@
 //! Map mutations are tracked independently for persistence and the derived search index.
 //! Bulk mutable access conservatively invalidates the whole map.
 use std::borrow::Borrow;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt;
 use std::hash::Hash;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -12,14 +12,26 @@ pub(crate) enum Changes {
     All,
     Keys(BTreeSet<String>),
 }
+impl Default for Changes {
+    fn default() -> Self {
+        Self::Keys(BTreeSet::new())
+    }
+}
 impl Changes {
     fn mark(&mut self, key: String) {
         if let Self::Keys(keys) = self {
             keys.insert(key);
         }
     }
-    fn empty() -> Self {
-        Self::Keys(BTreeSet::new())
+    pub(crate) fn merge(&mut self, changes: &Self) {
+        match changes {
+            Self::All => *self = Self::All,
+            Self::Keys(changed) => {
+                if let Self::Keys(keys) = self {
+                    keys.extend(changed.iter().cloned());
+                }
+            }
+        }
     }
 }
 
@@ -38,23 +50,30 @@ struct Page<V> {
     loader: Loader<V>,
     header: PageHeader,
     projection: Option<Loader<V>>,
-    value: std::sync::OnceLock<V>,
+    // An unloaded locator allocates the payload only on its first read.
+    value: std::sync::OnceLock<Box<V>>,
 }
 impl<V> Page<V> {
-    fn try_value(&self, id: &str) -> std::io::Result<&V> {
-        if self.value.get().is_none() {
-            let _ = self.value.set((self.loader)(id)?);
+    fn try_value(&self, id: &str, cached: &Mutex<HashSet<String>>) -> std::io::Result<&V> {
+        if let Some(value) = self.value.get() {
+            return Ok(value.as_ref());
         }
-        Ok(self.value.get().expect("page initialized"))
+        let value = (self.loader)(id)?;
+        let cached_value = self.value.get_or_init(|| {
+            cached.lock().unwrap().insert(id.to_owned());
+            Box::new(value)
+        });
+        Ok(cached_value.as_ref())
     }
-    fn value(&self, id: &str) -> &V {
-        self.try_value(id)
+    fn value(&self, id: &str, cached: &Mutex<HashSet<String>>) -> &V {
+        self.try_value(id, cached)
             .unwrap_or_else(|e| panic!("SelMem page {id}: {e}"))
     }
     fn owned(self, id: &str) -> V {
         let Self { loader, value, .. } = self;
         value
             .into_inner()
+            .map(|value| *value)
             .unwrap_or_else(|| loader(id).unwrap_or_else(|e| panic!("SelMem page {id}: {e}")))
     }
 }
@@ -64,6 +83,8 @@ impl<V> Page<V> {
 pub struct TrackedMap<V> {
     data: HashMap<String, V>,
     cold: HashMap<String, Page<V>>,
+    // Only the payloads loaded by a borrowed read need cache eviction.
+    cached: Mutex<HashSet<String>>,
     generation: u64,
     saved: Mutex<Changes>,
     indexed: Mutex<Changes>,
@@ -79,6 +100,7 @@ impl<V> From<HashMap<String, V>> for TrackedMap<V> {
         Self {
             data,
             cold: HashMap::new(),
+            cached: Mutex::default(),
             generation: NEXT.fetch_add(1, Ordering::Relaxed),
             saved: Mutex::new(Changes::All),
             indexed: Mutex::new(Changes::All),
@@ -169,9 +191,11 @@ impl<V> TrackedMap<V> {
         self.data.keys().chain(self.cold.keys())
     }
     pub fn iter(&self) -> impl Iterator<Item = (&String, &V)> {
-        self.data
-            .iter()
-            .chain(self.cold.iter().map(|(id, p)| (id, p.value(id))))
+        self.data.iter().chain(
+            self.cold
+                .iter()
+                .map(move |(id, p)| (id, p.value(id, &self.cached))),
+        )
     }
     pub fn values(&self) -> impl Iterator<Item = &V> {
         self.iter().map(|(_, v)| v)
@@ -185,7 +209,7 @@ impl<V> TrackedMap<V> {
         }
         self.cold
             .get_key_value(key)
-            .map(|(id, p)| p.try_value(id))
+            .map(|(id, p)| p.try_value(id, &self.cached))
             .transpose()
     }
     pub fn get<Q: ?Sized + Hash + Eq>(&self, key: &Q) -> Option<&V>
@@ -202,7 +226,7 @@ impl<V> TrackedMap<V> {
         self.data.get_key_value(key).or_else(|| {
             self.cold
                 .get_key_value(key)
-                .map(|(id, p)| (id, p.value(id)))
+                .map(|(id, p)| (id, p.value(id, &self.cached)))
         })
     }
     fn promote<Q: ?Sized + Hash + Eq>(&mut self, key: &Q)
@@ -210,21 +234,23 @@ impl<V> TrackedMap<V> {
         String: Borrow<Q>,
     {
         if let Some((id, p)) = self.cold.get_key_value(key) {
-            p.value(id);
+            p.value(id, &self.cached);
         }
         if let Some((id, p)) = self.cold.remove_entry(key) {
+            self.cached.get_mut().unwrap().remove(key);
             let v = p.owned(&id);
             self.data.insert(id, v);
         }
     }
     fn materialize(&mut self) {
         for (id, p) in &self.cold {
-            p.value(id);
+            p.value(id, &self.cached);
         }
         for (id, p) in self.cold.drain() {
             let v = p.owned(&id);
             self.data.insert(id, v);
         }
+        *self.cached.get_mut().unwrap() = HashSet::new();
     }
     pub fn get_mut<Q: ?Sized + Hash + Eq>(&mut self, key: &Q) -> Option<&mut V>
     where
@@ -250,6 +276,7 @@ impl<V> TrackedMap<V> {
         self.data.remove(key)
     }
     pub(crate) fn discard(&mut self, key: &str) {
+        self.cached.get_mut().unwrap().remove(key);
         if self.cold.remove(key).is_some() || self.data.remove(key).is_some() {
             self.mark(key.to_owned());
         }
@@ -278,6 +305,7 @@ impl<V> TrackedMap<V> {
         self.invalidate();
         self.cold.clear();
         self.data.clear();
+        *self.cached.get_mut().unwrap() = HashSet::new();
     }
     pub fn retain<F: FnMut(&String, &mut V) -> bool>(&mut self, f: F) {
         self.materialize();
@@ -288,15 +316,13 @@ impl<V> TrackedMap<V> {
         !self.cold.is_empty()
     }
     pub fn resident_len(&self) -> usize {
-        self.data.len()
-            + self
-                .cold
-                .values()
-                .filter(|p| p.value.get().is_some())
-                .count()
+        self.data.len() + self.cached.lock().unwrap().len()
     }
     pub(crate) fn resident(&self) -> impl Iterator<Item = (&String, &V)> {
         self.data.iter()
+    }
+    pub(crate) fn get_resident(&self, id: &str) -> Option<&V> {
+        self.data.get(id)
     }
     pub(crate) fn page_header(&self, id: &str) -> Option<&PageHeader> {
         self.cold.get(id).map(|p| &p.header)
@@ -312,6 +338,7 @@ impl<V> TrackedMap<V> {
         projection: Option<Loader<V>>,
     ) {
         self.data.remove(&id);
+        self.cached.get_mut().unwrap().remove(id.as_str());
         self.cold.insert(
             id,
             Page {
@@ -322,10 +349,13 @@ impl<V> TrackedMap<V> {
             },
         );
     }
-    pub(crate) fn evict_reads(&mut self) {
-        for p in self.cold.values_mut() {
-            p.value.take();
+    pub(crate) fn evict_reads(&mut self) -> usize {
+        let cached = std::mem::take(self.cached.get_mut().unwrap());
+        let count = cached.len();
+        for id in cached {
+            self.cold.get_mut(&id).unwrap().value.take();
         }
+        count
     }
     /// Only the derived index may consume incomplete projections. Never
     /// return them to callers as a lived trace or cache them as full records.
@@ -335,7 +365,7 @@ impl<V> TrackedMap<V> {
         }
         for (id, p) in &self.cold {
             if let Some(v) = p.value.get() {
-                f(id, v);
+                f(id, v.as_ref());
             } else {
                 let loader = p.projection.as_ref().unwrap_or(&p.loader);
                 let v = loader(id).unwrap_or_else(|e| panic!("SelMem page {id}: {e}"));
@@ -350,9 +380,53 @@ impl<V> TrackedMap<V> {
         self.saved.lock().unwrap().clone()
     }
     pub(crate) fn saved(&self) {
-        *self.saved.lock().unwrap() = Changes::empty();
+        *self.saved.lock().unwrap() = Changes::default();
     }
     pub(crate) fn take_index_changes(&self) -> Changes {
-        std::mem::replace(&mut *self.indexed.lock().unwrap(), Changes::empty())
+        std::mem::take(&mut *self.indexed.lock().unwrap())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unloaded_page_header_has_constant_size_across_payload_types() {
+        assert_eq!(
+            std::mem::size_of::<Page<u8>>(),
+            std::mem::size_of::<Page<[u8; 8192]>>()
+        );
+    }
+
+    #[test]
+    fn eviction_visits_only_cached_pages_and_keeps_promoted_writes() {
+        let mut book = TrackedMap::default();
+        let loader: Loader<String> = std::sync::Arc::new(|id| Ok(id.to_owned()));
+        for i in 0..4096 {
+            book.add_page(
+                format!("page-{i}"),
+                PageHeader::default(),
+                loader.clone(),
+                None,
+            );
+        }
+        assert_eq!(book.evict_reads(), 0);
+        assert_eq!(book.try_get("page-1").unwrap().unwrap(), "page-1");
+        assert_eq!(book.get_key_value("page-2").unwrap().1, "page-2");
+        assert_eq!(book.get("page-2").unwrap(), "page-2");
+        assert_eq!(book.resident_len(), 2);
+
+        book.get_mut("page-1").unwrap().push_str(" edited");
+        assert_eq!(book.evict_reads(), 1);
+        assert_eq!(book.evict_reads(), 0);
+        assert_eq!(book.get("page-1").unwrap(), "page-1 edited");
+        assert_eq!(book.resident_len(), 1);
+
+        // A shared iterator reads the resident records before paging cold ones.
+        assert_eq!(book.values().take(3).count(), 3);
+        assert_eq!(book.resident_len(), 3);
+        assert_eq!(book.evict_reads(), 2);
+        assert_eq!(book.len(), 4096);
     }
 }

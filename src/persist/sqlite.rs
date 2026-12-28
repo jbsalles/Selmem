@@ -748,7 +748,11 @@ pub fn save(
     store.creative.ideas.saved();
     store.creative.trials.saved();
     if let Some(source) = &store.page_source {
-        *source.token.lock().unwrap() = token.clone();
+        let mut state = source.state.lock().unwrap();
+        state.token.clone_from(&token);
+        // A plain save can commit several deltas before the next checkpoint.
+        state.archives_to_page.merge(&changes[0]);
+        state.traces_to_page.merge(&changes[1]);
     }
     *state = Some(SaveCursor {
         path: path.to_path_buf(),
@@ -827,10 +831,7 @@ fn load_impl(path: &Path, paged: bool) -> io::Result<Snapshot> {
             .find(|r| r[0] == "_selmem_generation")
             .map(|r| r[1].clone())
             .ok_or_else(|| io::Error::other("open and save legacy database before paging"))?;
-        Some(Arc::new(PageSource {
-            path: path.canonicalize()?,
-            token: Mutex::new(token),
-        }))
+        Some(Arc::new(PageSource::new(path.canonicalize()?, token)))
     } else {
         None
     };
@@ -1061,7 +1062,7 @@ fn load_impl(path: &Path, paged: bool) -> io::Result<Snapshot> {
         if legacy_axioms.is_empty() {
             store.axioms.saved();
         }
-        let token = source.token.lock().unwrap().clone();
+        let token = source.state.lock().unwrap().token.clone();
         *store.sqlite_state.lock().unwrap() = Some(SaveCursor {
             path: path.to_path_buf(),
             token,
@@ -1352,9 +1353,25 @@ use std::sync::{Arc, Mutex};
 /// external writer rather than mixing records from different generations.
 pub(crate) struct PageSource {
     path: std::path::PathBuf,
-    token: Mutex<String>,
+    state: Mutex<PageSourceState>,
+}
+struct PageSourceState {
+    token: String,
+    archives_to_page: Changes,
+    traces_to_page: Changes,
 }
 impl PageSource {
+    fn new(path: std::path::PathBuf, token: String) -> Self {
+        Self {
+            path,
+            state: Mutex::new(PageSourceState {
+                token,
+                archives_to_page: Changes::default(),
+                traces_to_page: Changes::default(),
+            }),
+        }
+    }
+
     fn open_read(&self) -> io::Result<Db> {
         if !self.path.is_file() {
             return Err(io::Error::new(
@@ -1368,9 +1385,9 @@ impl PageSource {
         Ok(db)
     }
     fn check(&self, db: &Db) -> io::Result<()> {
-        let token = self.token.lock().unwrap();
+        let state = self.state.lock().unwrap();
         let actual = query(db, "SELECT v FROM meta WHERE k='_selmem_generation'")?;
-        if actual.first().and_then(|r| r.first()) != Some(&*token) {
+        if actual.first().and_then(|r| r.first()) != Some(&state.token) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 "paged database changed outside this memory",
@@ -1422,40 +1439,51 @@ fn trace_header(t: &crate::MemoryTrace) -> PageHeader {
         ..PageHeader::default()
     }
 }
+
+fn resident_headers<V>(
+    book: &TrackedMap<V>,
+    changes: &Changes,
+    header: impl Fn(&V) -> Option<PageHeader>,
+) -> Vec<(String, PageHeader)> {
+    let records: Box<dyn Iterator<Item = (&String, &V)> + '_> = match changes {
+        Changes::All => Box::new(book.resident()),
+        Changes::Keys(keys) => Box::new(
+            keys.iter()
+                .filter_map(|id| book.get_resident(id).map(|record| (id, record))),
+        ),
+    };
+    records
+        .filter_map(|(id, record)| header(record).map(|page| (id.clone(), page)))
+        .collect()
+}
+
 /// Re-page only after save() committed; borrowed-read caches cannot be evicted
 /// through &self, so this is an explicit exclusive checkpoint.
 pub(crate) fn page_committed(store: &mut MemoryStore, path: &Path) -> io::Result<()> {
-    let source = if let Some(source) = &store.page_source {
-        source.clone()
+    let (source, archives_to_page, traces_to_page) = if let Some(source) = &store.page_source {
+        let mut state = source.state.lock().unwrap();
+        (
+            source.clone(),
+            std::mem::take(&mut state.archives_to_page),
+            std::mem::take(&mut state.traces_to_page),
+        )
     } else {
         let cursor = store.sqlite_state.lock().unwrap();
         let cursor = cursor
             .as_ref()
             .ok_or_else(|| io::Error::other("save before paging"))?;
-        Arc::new(PageSource {
-            path: path.canonicalize()?,
-            token: Mutex::new(cursor.token.clone()),
-        })
+        let source = PageSource::new(path.canonicalize()?, cursor.token.clone());
+        (Arc::new(source), Changes::All, Changes::All)
     };
-    let traces: Vec<_> = store
-        .traces
-        .resident()
-        .filter(|(_, t)| t.status != TraceStatus::Active)
-        .map(|(id, t)| (id.clone(), trace_header(t)))
-        .collect();
-    let archives: Vec<_> = store
-        .archives
-        .resident()
-        .map(|(id, a)| {
-            (
-                id.clone(),
-                PageHeader {
-                    released_from: a.released_from.clone(),
-                    ..PageHeader::default()
-                },
-            )
+    let traces = resident_headers(&store.traces, &traces_to_page, |t| {
+        (t.status != TraceStatus::Active).then(|| trace_header(t))
+    });
+    let archives = resident_headers(&store.archives, &archives_to_page, |a| {
+        Some(PageHeader {
+            released_from: a.released_from.clone(),
+            ..PageHeader::default()
         })
-        .collect();
+    });
     let tl = trace_loader(source.clone(), false);
     let projection = trace_loader(source.clone(), true);
     let al = archive_loader(source.clone());
@@ -1649,6 +1677,36 @@ mod integrity_migrations {
         let loaded = load(&p).unwrap();
         assert_eq!(loaded.profile.name, "before");
         assert_eq!(loaded.store.traces.len(), 1);
+        std::fs::remove_file(p).unwrap();
+    }
+    #[test]
+    fn failed_checkpoint_keeps_the_uncommitted_page_resident_for_retry() {
+        let p = path("rollback-page");
+        let mut m = initial(&p);
+        m.checkpoint_paged().unwrap();
+        let id = m.store.traces.keys().next().unwrap().clone();
+        let db = Db::open(&p).unwrap();
+        db.exec("CREATE TRIGGER reject_write BEFORE INSERT ON traces BEGIN SELECT RAISE(ABORT,'injected storage failure'); END;")
+            .unwrap();
+        m.store.traces.get_mut(&id).unwrap().status = crate::TraceStatus::Cold;
+
+        assert!(m.checkpoint_paged().is_err());
+        assert_eq!(m.store.traces.resident_len(), 1);
+        assert_eq!(
+            load(&p).unwrap().store.traces[&id].status,
+            crate::TraceStatus::Active
+        );
+        let source = m.store.page_source.as_ref().unwrap();
+        assert!(matches!(
+            &source.state.lock().unwrap().traces_to_page,
+            Changes::Keys(keys) if keys.is_empty()
+        ));
+
+        db.exec("DROP TRIGGER reject_write").unwrap();
+        m.checkpoint_paged().unwrap();
+        assert_eq!(m.store.traces.resident_len(), 0);
+        assert_eq!(m.store.traces[&id].status, crate::TraceStatus::Cold);
+        drop(db);
         std::fs::remove_file(p).unwrap();
     }
     #[test]
