@@ -605,8 +605,12 @@ impl MemoryStore {
         if let Some(aid) = trace.archive_id.clone() {
             let still = self
                 .traces
-                .values()
-                .any(|t| t.archive_id.as_deref() == Some(aid.as_str()));
+                .resident()
+                .any(|(_, t)| t.archive_id.as_deref() == Some(aid.as_str()))
+                || self
+                    .traces
+                    .page_headers()
+                    .any(|(_, page)| page.archive_id.as_deref() == Some(aid.as_str()));
             if !still {
                 if let Some(a) = self.archives.get_mut(&aid) {
                     a.released_from = Some(trace.id.clone());
@@ -629,17 +633,39 @@ impl MemoryStore {
         if let Some(a) = self.archives.get(trace_id) {
             return Some(a.verbatim.as_str());
         }
-        let id = self
+        if let Some((_, archive)) = self
             .archives
             .resident()
             .find(|(_, a)| a.released_from.as_deref() == Some(trace_id))
-            .map(|(id, _)| id)
-            .or_else(|| {
-                self.archives
-                    .page_headers()
-                    .find(|(_, h)| h.released_from.as_deref() == Some(trace_id))
-                    .map(|(id, _)| id)
-            })?;
-        self.archives.get(id).map(|a| a.verbatim.as_str())
+        {
+            return Some(archive.verbatim.as_str());
+        }
+        let source = self
+            .page_source
+            .as_ref()
+            .filter(|_| self.archives.has_disk_records())?;
+        source
+            .released_archive_ids(trace_id)
+            .unwrap_or_else(|e| panic!("SelMem release lookup: {e}"))
+            .iter()
+            .filter_map(|id| self.archives.get(id))
+            .find(|a| a.released_from.as_deref() == Some(trace_id))
+            .map(|a| a.verbatim.as_str())
+    }
+
+    pub(crate) fn has_talk_archive(&self, event: &str) -> bool {
+        let matches = |a: &ArchiveRecord| a.source == "talk" && a.verbatim == event;
+        if let Some(source) = self
+            .page_source
+            .as_ref()
+            .filter(|_| self.archives.has_disk_records())
+        {
+            self.archives.resident().any(|(_, a)| matches(a))
+                || source
+                    .has_talk_archive(event, |id| self.archives.disk_record_visible(id))
+                    .unwrap_or_else(|e| panic!("SelMem talk archive lookup: {e}"))
+        } else {
+            self.archives.values().any(matches)
+        }
     }
 }

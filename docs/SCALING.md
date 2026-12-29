@@ -43,21 +43,28 @@ for persistence and the derived search index. Bulk mutable operations
 conservatively invalidate the whole map. Map keys must match record IDs.
 
 A paged open keeps active traces, axioms, centers, graphs and compact
-metadata in memory. Cold, Myth and Latent traces retain logical IDs and
-page headers; their full gist, vectors, cues, factual passages, operations
-and drift history are loaded on demand. Sealed archives also use lazy
-locators. A read may cache a value; a mutation promotes it into the dirty
-resident map. Successful checkpoints commit the mutation before making
-non-active traces and archives evictable. `evict_cold_reads()` only drops
-immutable caches, never unsaved edits. `resident_len()` counts materialized
-records (including read caches); `len()` counts logical IDs, not bytes.
+metadata in memory. Opening streams the page headers for Cold, Myth and
+Latent traces from SQLite. Their full gist, vectors, cues, factual passages, operations
+and drift history are loaded on demand. Sealed archives use a SQLite-backed
+map with a logical count. Opening does not create per-archive locators.
+Audit looks up the requested archive ID or release provenance in SQLite.
+An explicit archive listing enumerates IDs on demand. A generation-stamped
+archive ID high-water mark protects ID allocation. Older books supply it
+by streaming IDs from SQLite.
+
+A read may cache a value. A mutation promotes it into the dirty resident
+map. Successful checkpoints commit the mutation before evicting non-active
+traces and archives. `evict_cold_reads()` drops immutable caches and keeps
+unsaved edits. `resident_len()` counts materialized records including read
+caches. `len()` counts logical IDs.
 
 An unloaded locator uses a fixed-size slot for its payload. The payload is
 allocated when a read caches it. After paging is established, eviction
 visits the payloads cached by reads.
-Checkpoints inspect the trace and archive keys committed since the last
-checkpoint, including keys committed by ordinary `save()` calls. The first
-checkpoint and a bulk map replacement can inspect all resident records.
+Checkpoints re-page trace keys committed since the last checkpoint,
+including keys committed by ordinary `save()` calls. The archive map resets
+its read cache and keeps its committed count. The first checkpoint and a
+bulk map replacement can inspect all resident records.
 
 SQLite synchronizes changed parent records and their dependent rows in
 one transaction. Unchanged metadata values are not rewritten; several
@@ -66,8 +73,9 @@ ordinary non-paged reopens, changed paths or bulk replacements can require
 full synchronization. SELMEM1 remains a full snapshot format.
 
 Use a single owner of a database. Paged reads on cache misses and paged
-saves check the original path and commit generation. A missing row or a
-stale generation is an error, not absence of evidence.
+saves check the original path and commit generation. A missing registered
+trace row or a stale generation is an error. Point lookups may return an
+absent archive ID.
 `TrackedMap::try_get` exposes fallible reads; legacy borrowed getters
 fail-stop on disk errors. Normal non-paged saves may fall back to a full
 replacement on a token mismatch: this is **not** concurrent conflict
@@ -270,8 +278,8 @@ Measure the first turn after reopening, steady-state admission and recall,
 memory use and the age of pending maintenance work. Include old facts with
 later corrections and varied access states in the fixture.
 
-For this target, the next storage changes are on-demand archive metadata
-and a bounded cache for recall payloads. Index the next maintenance due time
+For this target, bound the cache for recall payloads. Index the next
+maintenance due time
 and checkpoint autonomous work by cursor. Keep checking factual, suppression
 and long-lived creative recall against the research reference.
 

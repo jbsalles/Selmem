@@ -1,11 +1,13 @@
 //! Map mutations are tracked independently for persistence and the derived search index.
 //! Bulk mutable access conservatively invalidates the whole map.
-use std::borrow::Borrow;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt;
-use std::hash::Hash;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
+
+mod disk;
+use disk::Directory;
+pub(crate) use disk::DiskRecords;
 
 #[derive(Clone, Debug)]
 pub(crate) enum Changes {
@@ -48,7 +50,6 @@ pub(crate) struct PageHeader {
     pub attribution: Option<crate::core::model::Attribution>,
     pub proposition: bool,
     pub archive_id: Option<String>,
-    pub released_from: Option<String>,
     pub created: u64,
     pub consolidated: Option<u64>,
     pub schema: Option<String>,
@@ -91,6 +92,7 @@ impl<V> Page<V> {
 pub struct TrackedMap<V> {
     data: HashMap<String, V>,
     cold: HashMap<String, Page<V>>,
+    disk: Option<Box<Directory<V>>>,
     batch_loader: Option<BatchLoader<V>>,
     // Only the payloads loaded by a borrowed read need cache eviction.
     cached: Mutex<HashSet<String>>,
@@ -109,6 +111,7 @@ impl<V> From<HashMap<String, V>> for TrackedMap<V> {
         Self {
             data,
             cold: HashMap::new(),
+            disk: None,
             batch_loader: None,
             cached: Mutex::default(),
             generation: NEXT.fetch_add(1, Ordering::Relaxed),
@@ -138,13 +141,10 @@ impl<V: PartialEq> PartialEq for TrackedMap<V> {
     }
 }
 impl<V: Eq> Eq for TrackedMap<V> {}
-impl<V, Q: ?Sized + Hash + Eq> std::ops::Index<&Q> for TrackedMap<V>
-where
-    String: Borrow<Q>,
-{
+impl<V, Q: ?Sized + AsRef<str>> std::ops::Index<&Q> for TrackedMap<V> {
     type Output = V;
     fn index(&self, key: &Q) -> &V {
-        self.get(key).expect("no entry found for key")
+        self.get(key.as_ref()).expect("no entry found for key")
     }
 }
 impl<'a, V> IntoIterator for &'a TrackedMap<V> {
@@ -186,63 +186,83 @@ impl<V> TrackedMap<V> {
         *self.indexed.get_mut().unwrap() = Changes::All;
     }
     pub fn len(&self) -> usize {
-        self.data.len() + self.cold.len()
+        self.data.len() + self.cold.len() + self.disk.as_deref().map_or(0, Directory::len)
     }
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
-    pub fn contains_key<Q: ?Sized + Hash + Eq>(&self, key: &Q) -> bool
-    where
-        String: Borrow<Q>,
-    {
-        self.data.contains_key(key) || self.cold.contains_key(key)
+    pub fn contains_key<Q: ?Sized + AsRef<str>>(&self, key: &Q) -> bool {
+        let key = key.as_ref();
+        self.data.contains_key(key)
+            || self.cold.contains_key(key)
+            || self.disk.as_ref().is_some_and(|disk| {
+                disk.contains(key)
+                    .unwrap_or_else(|e| panic!("SelMem disk membership: {e}"))
+            })
     }
     pub fn keys(&self) -> impl Iterator<Item = &String> {
-        self.data.keys().chain(self.cold.keys())
+        self.data
+            .keys()
+            .chain(self.cold.keys())
+            .chain(self.disk.iter().flat_map(|disk| disk.keys()))
     }
     pub fn iter(&self) -> impl Iterator<Item = (&String, &V)> {
-        self.data.iter().chain(
-            self.cold
-                .iter()
-                .map(move |(id, p)| (id, p.value(id, &self.cached))),
-        )
+        self.data
+            .iter()
+            .chain(
+                self.cold
+                    .iter()
+                    .map(move |(id, p)| (id, p.value(id, &self.cached))),
+            )
+            .chain(self.disk.iter().flat_map(|disk| {
+                disk.keys().map(|id| {
+                    disk.get(id)
+                        .unwrap_or_else(|e| panic!("SelMem disk record {id}: {e}"))
+                        .unwrap_or_else(|| panic!("missing disk record {id}"))
+                })
+            }))
     }
     pub fn values(&self) -> impl Iterator<Item = &V> {
         self.iter().map(|(_, v)| v)
     }
-    pub fn try_get<Q: ?Sized + Hash + Eq>(&self, key: &Q) -> std::io::Result<Option<&V>>
-    where
-        String: Borrow<Q>,
-    {
-        if let Some(v) = self.data.get(key) {
-            return Ok(Some(v));
-        }
-        self.cold
-            .get_key_value(key)
-            .map(|(id, p)| p.try_value(id, &self.cached))
-            .transpose()
+    pub fn try_get<Q: ?Sized + AsRef<str>>(&self, key: &Q) -> std::io::Result<Option<&V>> {
+        Ok(self
+            .try_get_key_value(key.as_ref())?
+            .map(|(_, value)| value))
     }
-    pub fn get<Q: ?Sized + Hash + Eq>(&self, key: &Q) -> Option<&V>
-    where
-        String: Borrow<Q>,
-    {
+    fn try_get_key_value(&self, key: &str) -> std::io::Result<Option<(&String, &V)>> {
+        if let Some(entry) = self.data.get_key_value(key) {
+            return Ok(Some(entry));
+        }
+        if let Some((id, page)) = self.cold.get_key_value(key) {
+            return Ok(Some((id, page.try_value(id, &self.cached)?)));
+        }
+        match &self.disk {
+            Some(disk) => disk.get(key),
+            None => Ok(None),
+        }
+    }
+    pub fn get<Q: ?Sized + AsRef<str>>(&self, key: &Q) -> Option<&V> {
         self.try_get(key)
             .unwrap_or_else(|e| panic!("SelMem page read: {e}"))
     }
-    pub fn get_key_value<Q: ?Sized + Hash + Eq>(&self, key: &Q) -> Option<(&String, &V)>
-    where
-        String: Borrow<Q>,
-    {
-        self.data.get_key_value(key).or_else(|| {
-            self.cold
-                .get_key_value(key)
-                .map(|(id, p)| (id, p.value(id, &self.cached)))
-        })
+    pub fn get_key_value<Q: ?Sized + AsRef<str>>(&self, key: &Q) -> Option<(&String, &V)> {
+        self.try_get_key_value(key.as_ref())
+            .unwrap_or_else(|e| panic!("SelMem page read: {e}"))
     }
-    fn promote<Q: ?Sized + Hash + Eq>(&mut self, key: &Q)
-    where
-        String: Borrow<Q>,
-    {
+    fn promote(&mut self, key: &str) {
+        if self.data.contains_key(key) {
+            return;
+        }
+        if let Some(disk) = self.disk.as_mut() {
+            let value = disk
+                .promote(key)
+                .unwrap_or_else(|e| panic!("SelMem disk promotion: {e}"));
+            if let Some(value) = value {
+                self.data.insert(key.to_owned(), value);
+            }
+            return;
+        }
         if let Some((id, p)) = self.cold.get_key_value(key) {
             p.value(id, &self.cached);
         }
@@ -253,6 +273,20 @@ impl<V> TrackedMap<V> {
         }
     }
     fn materialize(&mut self) {
+        if let Some(disk) = &self.disk {
+            for id in disk.keys() {
+                disk.get(id)
+                    .unwrap_or_else(|e| panic!("SelMem disk record {id}: {e}"));
+            }
+        }
+        if let Some(mut disk) = self.disk.take() {
+            let ids: Vec<_> = disk.keys().cloned().collect();
+            for id in ids {
+                if let Some(value) = disk.promote(&id).expect("materialized disk record") {
+                    self.data.insert(id, value);
+                }
+            }
+        }
         for (id, p) in &self.cold {
             p.value(id, &self.cached);
         }
@@ -262,10 +296,8 @@ impl<V> TrackedMap<V> {
         }
         *self.cached.get_mut().unwrap() = HashSet::new();
     }
-    pub fn get_mut<Q: ?Sized + Hash + Eq>(&mut self, key: &Q) -> Option<&mut V>
-    where
-        String: Borrow<Q>,
-    {
+    pub fn get_mut<Q: ?Sized + AsRef<str>>(&mut self, key: &Q) -> Option<&mut V> {
+        let key = key.as_ref();
         self.promote(key);
         let id = self.data.get_key_value(key)?.0.clone();
         self.mark(id);
@@ -273,13 +305,14 @@ impl<V> TrackedMap<V> {
     }
     pub fn insert(&mut self, key: String, value: V) -> Option<V> {
         self.promote(&key);
+        if let Some(disk) = self.disk.as_mut() {
+            disk.shadow(&key);
+        }
         self.mark(key.clone());
         self.data.insert(key, value)
     }
-    pub fn remove<Q: ?Sized + Hash + Eq>(&mut self, key: &Q) -> Option<V>
-    where
-        String: Borrow<Q>,
-    {
+    pub fn remove<Q: ?Sized + AsRef<str>>(&mut self, key: &Q) -> Option<V> {
+        let key = key.as_ref();
         self.promote(key);
         let id = self.data.get_key_value(key)?.0.clone();
         self.mark(id);
@@ -289,10 +322,18 @@ impl<V> TrackedMap<V> {
         self.cached.get_mut().unwrap().remove(key);
         if self.cold.remove(key).is_some() || self.data.remove(key).is_some() {
             self.mark(key.to_owned());
+        } else if self.disk.as_ref().is_some_and(|disk| {
+            disk.contains(key)
+                .unwrap_or_else(|e| panic!("SelMem disk membership: {e}"))
+        }) {
+            self.discard_disk_record(key);
         }
     }
     pub fn entry(&mut self, key: String) -> std::collections::hash_map::Entry<'_, String, V> {
         self.promote(&key);
+        if let Some(disk) = self.disk.as_mut() {
+            disk.shadow(&key);
+        }
         self.mark(key.clone());
         self.data.entry(key)
     }
@@ -315,6 +356,7 @@ impl<V> TrackedMap<V> {
         self.invalidate();
         self.cold.clear();
         self.data.clear();
+        self.disk = None;
         *self.cached.get_mut().unwrap() = HashSet::new();
     }
     pub fn retain<F: FnMut(&String, &mut V) -> bool>(&mut self, f: F) {
@@ -323,10 +365,12 @@ impl<V> TrackedMap<V> {
         self.data.retain(f);
     }
     pub(crate) fn has_pages(&self) -> bool {
-        !self.cold.is_empty()
+        !self.cold.is_empty() || self.disk.is_some()
     }
     pub fn resident_len(&self) -> usize {
-        self.data.len() + self.cached.lock().unwrap().len()
+        self.data.len()
+            + self.cached.lock().unwrap().len()
+            + self.disk.as_deref().map_or(0, Directory::resident_len)
     }
     pub(crate) fn resident(&self) -> impl Iterator<Item = (&String, &V)> {
         self.data.iter()
@@ -347,6 +391,7 @@ impl<V> TrackedMap<V> {
         loader: Loader<V>,
         projection: Option<Loader<V>>,
     ) {
+        debug_assert!(self.disk.is_none());
         self.data.remove(&id);
         self.cached.get_mut().unwrap().remove(id.as_str());
         self.cold.insert(
@@ -365,7 +410,32 @@ impl<V> TrackedMap<V> {
         for id in cached {
             self.cold.get_mut(&id).unwrap().value.take();
         }
-        count
+        count + self.disk.as_deref_mut().map_or(0, Directory::evict_reads)
+    }
+
+    pub(crate) fn set_disk_records(&mut self, count: usize, reader: Arc<dyn DiskRecords<V>>) {
+        self.data = HashMap::new();
+        self.cold = HashMap::new();
+        *self.cached.get_mut().unwrap() = HashSet::new();
+        self.disk = Some(Box::new(Directory::new(count, reader)));
+    }
+
+    pub(crate) fn has_disk_records(&self) -> bool {
+        self.disk.is_some()
+    }
+
+    pub(crate) fn disk_record_visible(&self, id: &str) -> bool {
+        self.disk.as_ref().is_some_and(|disk| disk.visible(id))
+    }
+
+    pub(crate) fn discard_disk_record(&mut self, id: &str) {
+        if self
+            .disk
+            .as_mut()
+            .is_some_and(|disk| disk.discard_known(id))
+        {
+            self.mark(id.to_owned());
+        }
     }
     pub(crate) fn set_batch_loader(&mut self, loader: BatchLoader<V>) {
         self.batch_loader = Some(loader);

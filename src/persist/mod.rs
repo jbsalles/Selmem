@@ -8,21 +8,24 @@ pub use snapshot::Snapshot;
 use crate::core::model;
 use crate::core::store::MemoryStore;
 
+pub(crate) fn id_sequence(id: &str) -> Option<u64> {
+    u64::from_str_radix(id.rsplit('_').next()?, 16).ok()
+}
+
 pub fn bump_id_counter(store: &MemoryStore) {
-    let mut max = 0u64;
-    for id in store
+    let resident = store
         .traces
         .keys()
-        .chain(store.archives.keys())
         .chain(store.axioms.keys())
-    {
-        if let Some(hex) = id.rsplit('_').next() {
-            if let Ok(n) = u64::from_str_radix(hex, 16) {
-                max = max.max(n);
-            }
-        }
-    }
-    model::set_next_id(max + 1);
+        .chain(store.archives.resident().map(|(id, _)| id))
+        .filter_map(|id| id_sequence(id))
+        .max()
+        .unwrap_or(0);
+    let archive_high_water = store
+        .page_source
+        .as_ref()
+        .map_or(0, |source| source.archive_high_water());
+    model::set_next_id(resident.max(archive_high_water).saturating_add(1));
 }
 
 pub fn prune_orphaned_archives(store: &mut MemoryStore) {
@@ -42,16 +45,22 @@ pub fn prune_orphaned_archives(store: &mut MemoryStore) {
         .resident()
         .filter(|(id, a)| !used.contains(*id) && a.released_from.is_none())
         .map(|(id, _)| id.clone())
-        .chain(
-            store
-                .archives
-                .page_headers()
-                .filter(|(id, h)| !used.contains(*id) && h.released_from.is_none())
-                .map(|(id, _)| id.clone()),
-        )
         .collect();
     for id in orphans {
         store.archives.discard(&id);
+    }
+    if let Some(source) = store
+        .page_source
+        .as_ref()
+        .filter(|_| store.archives.has_disk_records())
+    {
+        source
+            .visit_unreleased_archives(|id| {
+                if !used.contains(id) && store.archives.disk_record_visible(id) {
+                    store.archives.discard_disk_record(id);
+                }
+            })
+            .unwrap_or_else(|e| panic!("SelMem archive maintenance: {e}"));
     }
 }
 

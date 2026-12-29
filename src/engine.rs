@@ -1197,12 +1197,7 @@ impl SelectiveMemory {
             let named = declared_human_name(chunk)
                 .map(|name| format!("The human speaking with me said their name is {name}."));
             let event = named.as_deref().unwrap_or(chunk);
-            if self
-                .store
-                .archives
-                .values()
-                .any(|a| a.source == "talk" && a.verbatim == event)
-            {
+            if self.store.has_talk_archive(event) {
                 continue;
             }
             let (v, a, d, schema) = encode::affect::guess(event);

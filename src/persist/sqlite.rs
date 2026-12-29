@@ -356,6 +356,7 @@ pub(crate) struct SaveCursor {
     path: std::path::PathBuf,
     token: String,
     generations: [u64; 7],
+    archive_high_water: u64,
 }
 
 use crate::core::tracked::{Changes, TrackedMap};
@@ -487,6 +488,18 @@ pub fn save(
     }
     let previous = query(&db, "SELECT v FROM meta WHERE k='_selmem_generation'")?;
     let token = query(&db, "SELECT lower(hex(randomblob(16)))")?[0][0].clone();
+    let archive_high_water = store
+        .archives
+        .resident()
+        .filter_map(|(id, _)| crate::persist::id_sequence(id))
+        .max()
+        .unwrap_or(0)
+        .max(
+            store
+                .page_source
+                .as_ref()
+                .map_or(0, |source| source.archive_high_water()),
+        );
     let generations = revisions(store);
     let valid = state.as_ref().filter(|cursor| {
         cursor.path.as_path() == path
@@ -572,6 +585,10 @@ pub fn save(
             .unwrap_or_else(|| "-".into());
         for (k, v) in [
             ("_selmem_generation", token.as_str()),
+            (
+                "_selmem_archive_ids",
+                &format!("{token}:{archive_high_water}"),
+            ),
             (
                 "sleep_progress",
                 &store
@@ -827,8 +844,8 @@ pub fn save(
     if let Some(source) = &store.page_source {
         let mut state = source.state.lock().unwrap();
         state.token.clone_from(&token);
+        state.archive_high_water = archive_high_water;
         // A plain save can commit several deltas before the next checkpoint.
-        state.archives_to_page.merge(&changes[0]);
         state.traces_to_page.merge(&changes[1]);
     }
     if let (Some(index), Some(slots)) = (recall_index.as_mut(), recall_slots) {
@@ -838,6 +855,7 @@ pub fn save(
         path: path.to_path_buf(),
         token,
         generations,
+        archive_high_water,
     });
     Ok(())
 }
@@ -905,6 +923,7 @@ fn load_impl(path: &Path, paged: bool) -> io::Result<Snapshot> {
     migrate(&db)?;
     if paged {
         recall::ensure(&db)?;
+        archives::ensure_indexes(&db)?;
     }
     db.exec("BEGIN")?;
     let meta = query(&db, "SELECT k,v FROM meta")?;
@@ -914,7 +933,12 @@ fn load_impl(path: &Path, paged: bool) -> io::Result<Snapshot> {
             .find(|r| r[0] == "_selmem_generation")
             .map(|r| r[1].clone())
             .ok_or_else(|| io::Error::other("open and save legacy database before paging"))?;
-        Some(Arc::new(PageSource::new(path.canonicalize()?, token)))
+        let archive_high_water = archives::high_water(&db, &token)?;
+        Some(Arc::new(PageSource::new(
+            path.canonicalize()?,
+            token,
+            archive_high_water,
+        )))
     } else {
         None
     };
@@ -1037,34 +1061,44 @@ fn load_impl(path: &Path, paged: bool) -> io::Result<Snapshot> {
     if let Some(source) = &source {
         let tl = trace_loader(source.clone(), false);
         let projection = trace_loader(source.clone(), true);
-        let al = archive_loader(source.clone());
+        store.archives.set_disk_records(
+            archives::count(&db)?,
+            Arc::new(archives::ArchiveRows(source.clone())),
+        );
         store
             .traces
             .set_batch_loader(trace_batch_loader(source.clone()));
-        for row in query(&db, "SELECT id,released_from FROM archives")? {
-            store.archives.add_page(
-                row[0].clone(),
-                PageHeader {
-                    released_from: empty_none(&row[1]),
-                    ..PageHeader::default()
-                },
-                al.clone(),
-                None,
-            );
-        }
-        for row in query(&db, "SELECT id,status,archive_id,created,last_consolidated,schema,substr(personal,1,20),suppressed,observation_id,attribution FROM traces WHERE status IN ('cold','myth','latent')")? {
-            store.traces.add_page(row[0].clone(), PageHeader {
-                status: Some(parse_st(&row[1])), archive_id: empty_none(&row[2]),
-                created: row[3].parse().unwrap_or(0), consolidated: parse_opt_u64(&row[4]),
-                schema: empty_none(&row[5]), proposition: !row[6].is_empty()
-                    && !row[6].get(3..).is_some_and(|s| s.starts_with("7:episode")),
-                suppressed: Some(row[7] == "1"), observation_id: empty_none(&row[8]),
-                attribution: match row[9].as_str() {
+        let mut headers = db.prepare(
+            "SELECT id,status,archive_id,created,last_consolidated,schema,
+                    substr(personal,1,20),suppressed,observation_id,attribution
+             FROM traces WHERE status IN ('cold','myth','latent')",
+        )?;
+        while headers.next_row()? {
+            let field = |column| -> io::Result<&str> { Ok(headers.text(column)?.unwrap_or("")) };
+            let personal = field(6)?;
+            let header = PageHeader {
+                status: Some(parse_st(field(1)?)),
+                archive_id: empty_none(field(2)?),
+                created: field(3)?.parse().unwrap_or(0),
+                consolidated: parse_opt_u64(field(4)?),
+                schema: empty_none(field(5)?),
+                proposition: !personal.is_empty()
+                    && !personal
+                        .get(3..)
+                        .is_some_and(|s| s.starts_with("7:episode")),
+                suppressed: Some(field(7)? == "1"),
+                observation_id: empty_none(field(8)?),
+                attribution: match field(9)? {
                     raw @ ("internal" | "external" | "none") => Some(Attribution::parse(raw)),
                     _ => None,
                 },
-                ..PageHeader::default()
-            }, tl.clone(), Some(projection.clone()));
+            };
+            store.traces.add_page(
+                field(0)?.to_owned(),
+                header,
+                tl.clone(),
+                Some(projection.clone()),
+            );
         }
         let hot = "status NOT IN ('cold','myth','latent') OR status IS NULL";
         load_traces(
@@ -1153,15 +1187,19 @@ fn load_impl(path: &Path, paged: bool) -> io::Result<Snapshot> {
         if legacy_axioms.is_empty() {
             store.axioms.saved();
         }
-        let token = source.state.lock().unwrap().token.clone();
+        let state = source.state.lock().unwrap();
         *store.sqlite_state.lock().unwrap() = Some(SaveCursor {
             path: path.to_path_buf(),
-            token,
+            token: state.token.clone(),
             generations: revisions(&store),
+            archive_high_water: state.archive_high_water,
         });
+        drop(state);
         store.page_source = Some(source);
+        archives::visit_orphans(&db, |id| store.archives.discard_disk_record(id))?;
+    } else {
+        crate::persist::prune_orphaned_archives(&mut store);
     }
-    crate::persist::prune_orphaned_archives(&mut store);
     crate::persist::bump_id_counter(&store);
     Ok(Snapshot {
         profile,
@@ -1442,6 +1480,7 @@ use std::sync::{Arc, Mutex};
 
 mod recall;
 pub(crate) use recall::{RecallReader, RecallSlots};
+mod archives;
 
 /// A paged book is tied to one committed database generation. Refuse an
 /// external writer rather than mixing records from different generations.
@@ -1451,19 +1490,23 @@ pub(crate) struct PageSource {
 }
 struct PageSourceState {
     token: String,
-    archives_to_page: Changes,
+    archive_high_water: u64,
     traces_to_page: Changes,
 }
 impl PageSource {
-    fn new(path: std::path::PathBuf, token: String) -> Self {
+    fn new(path: std::path::PathBuf, token: String, archive_high_water: u64) -> Self {
         Self {
             path,
             state: Mutex::new(PageSourceState {
                 token,
-                archives_to_page: Changes::default(),
+                archive_high_water,
                 traces_to_page: Changes::default(),
             }),
         }
+    }
+
+    pub(crate) fn archive_high_water(&self) -> u64 {
+        self.state.lock().unwrap().archive_high_water
     }
 
     fn open_read(&self) -> io::Result<Db> {
@@ -1543,14 +1586,6 @@ fn trace_batch_loader(source: Arc<PageSource>) -> BatchLoader<crate::MemoryTrace
         Ok(())
     })
 }
-fn archive_loader(source: Arc<PageSource>) -> Loader<crate::core::model::ArchiveRecord> {
-    Arc::new(move |id| {
-        let db = source.open_read()?;
-        let mut book = MemoryStore::new();
-        load_archives(&db, &mut book, &format!("WHERE id={}", literal(id)))?;
-        book.archives.remove(id).ok_or_else(|| missing(id))
-    })
-}
 fn trace_header(t: &crate::MemoryTrace) -> PageHeader {
     PageHeader {
         status: Some(t.status),
@@ -1586,34 +1621,29 @@ fn resident_headers<V>(
 /// Re-page only after save() committed; borrowed-read caches cannot be evicted
 /// through &self, so this is an explicit exclusive checkpoint.
 pub(crate) fn page_committed(store: &mut MemoryStore, path: &Path) -> io::Result<()> {
-    let (source, archives_to_page, traces_to_page) = if let Some(source) = &store.page_source {
+    let (source, traces_to_page) = if let Some(source) = &store.page_source {
         let mut state = source.state.lock().unwrap();
-        (
-            source.clone(),
-            std::mem::take(&mut state.archives_to_page),
-            std::mem::take(&mut state.traces_to_page),
-        )
+        (source.clone(), std::mem::take(&mut state.traces_to_page))
     } else {
         let cursor = store.sqlite_state.lock().unwrap();
         let cursor = cursor
             .as_ref()
             .ok_or_else(|| io::Error::other("save before paging"))?;
-        recall::ensure(&Db::open(path)?)?;
-        let source = PageSource::new(path.canonicalize()?, cursor.token.clone());
-        (Arc::new(source), Changes::All, Changes::All)
+        let db = Db::open(path)?;
+        recall::ensure(&db)?;
+        archives::ensure_indexes(&db)?;
+        let source = PageSource::new(
+            path.canonicalize()?,
+            cursor.token.clone(),
+            cursor.archive_high_water,
+        );
+        (Arc::new(source), Changes::All)
     };
     let traces = resident_headers(&store.traces, &traces_to_page, |t| {
         (t.status != TraceStatus::Active).then(|| trace_header(t))
     });
-    let archives = resident_headers(&store.archives, &archives_to_page, |a| {
-        Some(PageHeader {
-            released_from: a.released_from.clone(),
-            ..PageHeader::default()
-        })
-    });
     let tl = trace_loader(source.clone(), false);
     let projection = trace_loader(source.clone(), true);
-    let al = archive_loader(source.clone());
     store
         .traces
         .set_batch_loader(trace_batch_loader(source.clone()));
@@ -1622,11 +1652,11 @@ pub(crate) fn page_committed(store: &mut MemoryStore, path: &Path) -> io::Result
             .traces
             .add_page(id, h, tl.clone(), Some(projection.clone()));
     }
-    for (id, h) in archives {
-        store.archives.add_page(id, h, al.clone(), None);
-    }
     store.traces.evict_reads();
-    store.archives.evict_reads();
+    store.archives.set_disk_records(
+        store.archives.len(),
+        Arc::new(archives::ArchiveRows(source.clone())),
+    );
     store.page_source = Some(source);
     Ok(())
 }
@@ -1755,6 +1785,62 @@ mod integrity_migrations {
         m.save().unwrap();
         m
     }
+
+    #[test]
+    fn paged_archives_query_tombs_and_keep_plain_save_edits_visible() {
+        let p = path("lazy-archive-directory");
+        drop(initial(&p));
+        let db = Db::open(&p).unwrap();
+        db.exec(
+            "INSERT INTO archives(id,created,source,verbatim,released_from,released_at,core)
+             VALUES ('ar_tomb',1,'talk','A sealed exchange.','released_hour',2,''),
+                    ('ar_orphan',1,'lab','An unlinked archive.',NULL,NULL,'');",
+        )
+        .unwrap();
+        drop(db);
+
+        let mut book = crate::SelectiveMemory::open_paged(&p, EntityProfile::new("disk")).unwrap();
+        assert_eq!(book.store.archives.len(), 2);
+        assert_eq!(book.store.archives.resident_len(), 0);
+        assert_eq!(book.audit("missing\0archive"), None);
+        assert!(book.store.archives.contains_key("ar_tomb"));
+        assert!(!book.store.archives.contains_key("ar_orphan"));
+        assert!(book.store.has_talk_archive("A sealed exchange."));
+        assert_eq!(book.store.archives.resident_len(), 0);
+        assert_eq!(book.audit("released_hour"), Some("A sealed exchange."));
+        assert_eq!(book.store.archives.resident_len(), 1);
+        book.evict_cold_reads();
+        assert_eq!(book.store.archives.resident_len(), 0);
+
+        let tomb = book.store.archives.get_mut("ar_tomb").unwrap();
+        tomb.released_from = Some("moved_hour".into());
+        let mut added = tomb.clone();
+        added.id = "ar_added".into();
+        added.verbatim = "A later exchange.".into();
+        added.released_from = Some("new_hour".into());
+        book.store.archives.insert(added.id.clone(), added);
+        assert_eq!(book.audit("released_hour"), None);
+        assert_eq!(book.audit("moved_hour"), Some("A sealed exchange."));
+        book.save().unwrap();
+        assert_eq!(book.store.archives.keys().count(), 3);
+        assert!(book.store.archives.remove("ar_added").is_some());
+        assert!(!book.store.has_talk_archive("A later exchange."));
+        assert!(book.store.archives.get("ar_added").is_none());
+        assert_eq!(book.store.archives.keys().count(), 2);
+        book.checkpoint_paged().unwrap();
+        assert_eq!(book.store.archives.resident_len(), 0);
+        assert_eq!(book.store.archives.len(), 2);
+        drop(book);
+
+        let book = crate::SelectiveMemory::open_paged(&p, EntityProfile::new("disk")).unwrap();
+        assert_eq!(book.store.archives.resident_len(), 0);
+        assert_eq!(book.audit("moved_hour"), Some("A sealed exchange."));
+        assert!(!book.store.archives.contains_key("ar_orphan"));
+        assert!(!book.store.archives.contains_key("ar_added"));
+        drop(book);
+        std::fs::remove_file(p).unwrap();
+    }
+
     #[test]
     fn old_archives_and_trace_columns_migrate_together() {
         let p = path("old");
