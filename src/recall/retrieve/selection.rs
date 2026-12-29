@@ -40,6 +40,8 @@ pub(super) fn select_creative_pair(
     chosen: &mut Vec<String>,
     protected: usize,
     options: &crate::MemoryContextOptions,
+    preferred: Option<&str>,
+    scope: Option<&[crate::ContextFacet]>,
 ) -> Option<[String; 2]> {
     use crate::encode::scoring::{access_value, token_set, token_similarity};
     use crate::recall::creative::review_memory;
@@ -63,6 +65,10 @@ pub(super) fn select_creative_pair(
             let trace = store.traces.get(&candidate.trace_id)?;
             let source = evidence(trace)?;
             if trace.channel != crate::Channel::Selfhood
+                || scope.is_some_and(|s| {
+                    !crate::core::creative::eligible(store, profile, trace)
+                        || crate::core::self_model::facets_conflict(&trace.personal.scope_facets, s)
+                })
                 || trace.personal.evidence != crate::SelfEvidence::Observation
                 || trace.source == "sleep"
                 || source.split_whitespace().count() > options.episode_words
@@ -106,6 +112,12 @@ pub(super) fn select_creative_pair(
                 && trace.observation_id == first.observation_id;
             let same_archive = trace.archive_id.is_some() && trace.archive_id == first.archive_id;
             if trace.id == first.id
+                || (scope.is_some()
+                    && (functional::key(trace) == functional::key(first)
+                        || crate::core::self_model::facets_conflict(
+                            &trace.personal.scope_facets,
+                            &first.personal.scope_facets,
+                        )))
                 || same_episode
                 || same_archive
                 || reserved.contains(&trace.id)
@@ -144,7 +156,10 @@ pub(super) fn select_creative_pair(
             .then_with(|| a.salience_distance.total_cmp(&b.salience_distance))
             .then_with(|| b.trace.id.cmp(&a.trace.id))
     };
-    let fallback = candidates.iter().max_by(compare_methods)?;
+    let fallback = candidates
+        .iter()
+        .find(|c| Some(c.trace.id.as_str()) == preferred)
+        .or_else(|| candidates.iter().max_by(compare_methods))?;
 
     // Let strong distant memories and concrete methods both reach the review.
     let mut shortlist = vec![fallback];
@@ -194,8 +209,12 @@ pub(super) fn select_creative_pair(
     if chosen.is_empty() {
         chosen.push(first.id.clone());
     }
-    chosen.retain(|id| id != &other.id);
-    chosen.insert(protected, other.id.clone());
+    let tail = chosen.split_off(protected);
+    chosen.push(other.id.clone());
+    chosen.extend(tail.into_iter().filter(|id| {
+        id != &other.id
+            && (scope.is_none() || functional::key(&store.traces[id]) != functional::key(other))
+    }));
     chosen.truncate(cap);
     Some([first.id.clone(), other.id.clone()])
 }

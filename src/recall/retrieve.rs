@@ -64,6 +64,8 @@ impl ScoredTrace {
 
 #[derive(Clone, Debug, Default)]
 pub struct RetrievalDump {
+    /// Personal transfer evidence before selection. Empty for other intents.
+    pub associative_potential: std::collections::BTreeMap<String, AssociativePotential>,
     pub associations_used: Vec<AssociationUse>,
     pub associations_reinforced: Vec<AssociationChange>,
     pub candidates: Vec<ScoredTrace>,
@@ -138,11 +140,14 @@ pub fn recall_cut(
 
 mod adaptive;
 mod automatic;
+mod functional;
 pub use adaptive::{CreativeAudit, CreativeRoute, RecallPass};
 mod associative;
 pub use associative::CreativeMode;
 pub mod context;
 mod pipeline;
+mod potential;
+pub use potential::AssociativePotential;
 mod ranking;
 mod selection;
 pub use pipeline::recall_with;

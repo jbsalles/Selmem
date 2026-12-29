@@ -1,4 +1,4 @@
-//! Learned co-recall links. They never supply facts or change retrieval scores.
+//! Learned co-recall links can inform Adaptive creative transfer. They never supply facts.
 use super::model::Attribution;
 use std::collections::BTreeMap;
 

@@ -53,6 +53,8 @@ pub(super) fn rank_candidates(
             Vec::new()
         };
     let transfer_query = transfer_terms(query);
+    let brief = (cut.reconstruct && functional::enabled(store, delivery))
+        .then(|| crate::encode::scoring::token_set(query));
     let is_episode_query = episode_ask(query);
     let asks_when = query
         .split(|c: char| !c.is_alphanumeric())
@@ -138,6 +140,11 @@ pub(super) fn rank_candidates(
                 None
             };
             let talk = trace.source == "talk";
+            if brief.as_ref().is_some_and(|q| functional::echo(q, trace))
+                && delivery.transfer_fit(trace, query) == 0.0
+            {
+                return None;
+            }
             let access = if store.normative.get(&trace_id).is_some() {
                 1.0
             } else {
@@ -320,6 +327,11 @@ pub(super) fn rank_candidates(
             })
         })
         .collect();
+    sort(store, &mut ranked);
+    ranked
+}
+
+pub(super) fn sort(store: &MemoryStore, ranked: &mut [ScoredTrace]) {
     ranked.sort_by(|a, b| {
         b.score
             .partial_cmp(&a.score)
@@ -335,6 +347,4 @@ pub(super) fn rank_candidates(
                     .then(a.trace_id.cmp(&b.trace_id))
             })
     });
-
-    ranked
 }

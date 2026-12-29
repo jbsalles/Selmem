@@ -398,6 +398,7 @@ struct Lens {
 }
 
 pub struct FocusedPool {
+    pub(crate) functional_pair: Option<[String; 2]>,
     pool: CreativePool,
     lenses: Vec<Lens>,
     task: u16,
@@ -459,6 +460,7 @@ impl FocusedPool {
             pool,
             lenses,
             task: f.task,
+            functional_pair: None,
         }
     }
 
@@ -497,6 +499,13 @@ impl FocusedPool {
             if !lens.usable { return; }
             let s = lens.signal;
             let matched = s.mask & self.task;
+            if i == 1 && prior.first() == Some(&0) && policy.recombine && policy.abstract_relations {
+                if let Some([a,b]) = &self.functional_pair {
+                    note.push_str(&format!("\nImagined link (not evidence): [1] {a} + [2] {b}. These cues recur in prior observations. Could the effect in one note supply an input to the other? Check both against the brief."));
+                    flags[i].combination = true;
+                    used.extend([0,1]);
+                }
+            }
             if policy.reconstruct && matched != 0 {
                 let bit = first(matched);
                 let occurrences = views.entry(bit).or_default();
@@ -816,6 +825,7 @@ mod tests {
             });
         }
         let mut p = FocusedPool {
+            functional_pair: None,
             pool,
             lenses,
             task: CHANGE,

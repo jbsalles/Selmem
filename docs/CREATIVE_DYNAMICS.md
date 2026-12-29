@@ -30,7 +30,7 @@ Profile changes preserve counts, trials, memories and cached ideas. Finish a dra
 
 | Question | Compare | What stays shared |
 | --- | --- | --- |
-| Does the runtime profile change delivery? | Adaptive and Minimal through `open_mouth_readonly` | Intent rules, history, clock, ordinary creative pair and configured limits |
+| Does the runtime profile change delivery? | Adaptive and Minimal through `open_mouth_readonly` | Intent rules, history, clock and configured limits |
 | Does one mechanism matter? | Two Experimental masks differing in one switch | All other switches and the same frozen inputs |
 | Does indexed discovery alter ranking? | Exhaustive and indexed discovery | Memory profile and final delivery limits |
 | Does access to the original stream matter? | SelMem and raw BM25 | Brief and token ceiling. The source material available to each method differs. |
@@ -48,6 +48,31 @@ Source exchanges, wide expansion and the request-dependent operation bonus are s
 ### Adaptive creative readout
 
 English and French rules combine the requested action with an artifact or a constrained teaching goal. The same router runs for Minimal. Choice and factual cues have precedence. A host that knows the task can still supply an explicit intent.
+
+With the full structured Experience packet and reconstruction enabled, a pure creative turn in Adaptive also uses [functional source selection](../src/recall/retrieve/functional.rs). Minimal, Experimental, mixed requests, decisions and factual recall retain their existing selection rules. This change affects comparisons with earlier Adaptive runs even on the same book.
+
+1. A near-copy of the request cannot seed a creative workspace. The check compares sets of at least five query tokens, requiring 80% query coverage and two-thirds source coverage. Direct transfer keeps protected effect witnesses. The original observation remains available for factual questions.
+2. The [associative potential](../src/recall/retrieve/potential.rs) of a source depends on this book's accessible observation history. The automatic path uses no predefined list of actions for this adjustment. It leaves the separate nine-facet incubation planner intact.
+3. Before allocating episode slots, repeated observations share one place. A first sentence of at least twelve words can identify a repeated observation despite trailing details. Explicit effect witnesses and their boundaries retain priority. Among the first 256 eligible anchored candidates, up to 32 distinct observations enter the joint search. The geometric mean of transfer scores receives a 25% bonus per additional query term covered by the companion, capped at two terms. That relevance must reach half the leading eligible score. The geometric mean of the two personal strengths then weights competition among qualifying pairs.
+4. An explicit association requires distinct cues and distinct details. When the reviewed pair leads the workspace, the second note can suggest a tentative link between the two learned associations. A dynamic operation can receive preferred status alongside it only for the same sources. A read-only preview never trains the graph, beliefs, trial ledger or preferences.
+
+#### Personal associations
+
+The query selects which co-occurrence counts to inspect. Only retained, accessible, in-scope observations from the ranking pool contribute. Each observation ID counts once even when split into fragments. A missing ID falls back to the archive identifier or trace identifier. No sealed text is accessed. At most 32 normalized query terms and 64 terms per source are used. With indexed recall, the available population is the candidate pool. The calculation is read-only and needs no migration or separate learned dictionary.
+
+For a query cue and a detail outside the query, hold out the candidate's entire observation. Let `N` count remaining observations, `C` those with the cue, `D` those with the detail, and `J` those with both. The strength of that link is
+
+```text
+max(0, (J - C * D / N) / (D + 2)) * sqrt(1 - J / C)
+```
+
+Missing support gives zero. The first factor discounts common background terms and small samples. The second requires the cue to occur in other contexts too. A repeated phrase that accounts for every use of its cue gains nothing. A revised interpretation can supply a cue only with independent support and a confidence discount.
+
+The strongest association combines with the strongest decayed co-recall edge, when enabled, as `1 - (1 - association) * (1 - edge)`. Only recorded trials on retained hypotheses with both endpoints still available contribute signed feedback, `(2 * successes - attempts) / (attempts + 2)`. Positive feedback fills a fraction of the remaining headroom. Negative feedback subtracts from the score. Untried imagined links carry no trial credit. Eligibility checks exclude suppressed, retired, latent and normative sources.
+
+For strength `p` clipped to [0, 1] and existing access `a`, the transfer multiplier becomes `a + p * (sqrt(a) - a + 0.24 * a)`. Zero strength preserves ordinary scoring. No new topic match is created. The usual access floor and final eligibility threshold still apply. The underlying decay, fidelity and sleep rules are unchanged. Inspect `draft.dump.associative_potential` for per-source cues, independent support counts and score components. The score measures personal association. It cannot establish causal relevance or the quality of a proposed solution.
+
+The [regression tests](../tests/functional_recall.rs) cover source delivery, profile boundaries, suppression and budget cuts. Source coverage alone cannot establish an improvement in the generated proposals. Evaluate new briefs and matched controls with independent blind ratings.
 
 Adaptive can trade at most the last third of direct episodes for additional eligible sources, one for one. It protects the leading anchors, explicit support, interpretations, pairs, associations and dependency records. An unused reservation costs nothing. New sources and their parents pass the ordinary scope and access checks. A failed projection leaves the prior context intact.
 

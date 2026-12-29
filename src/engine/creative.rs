@@ -271,7 +271,11 @@ impl SelectiveMemory {
                 continue;
             }
             let mut text = format!("{}\n\n{}", projected.context.text, candidate.describe());
-            let choose = request.select_intent && plan.intent.is_none();
+            // A functional pair already suggests a direction. Do not mark an
+            // unrelated dynamic link as preferred or give it the feedback handle.
+            let aligned =
+                pool.functional_pair.is_none() || matches!(candidate.notes(), [1, 2] | [2, 1]);
+            let choose = request.select_intent && plan.intent.is_none() && aligned;
             if choose {
                 text.push_str("\nPreferred creative direction: try this link first. Discard it if it conflicts with the brief.");
             }
@@ -287,7 +291,7 @@ impl SelectiveMemory {
                 plan.intent = Some(candidate);
             }
             plan.links_delivered += 1;
-            if plan.links_delivered == 3 {
+            if plan.links_delivered + usize::from(pool.functional_pair.is_some()) == 3 {
                 break;
             }
         }

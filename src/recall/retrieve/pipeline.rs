@@ -129,9 +129,17 @@ pub(crate) fn recall_impl(
     };
     let live = write == RecallWrite::Live;
     let (main_query, proposal_query) = delivery.mixed_queries.unwrap_or((query, query));
+    let functional = cut.reconstruct && super::functional::enabled(store, delivery);
     let mut ranked = rank_candidates(
         store, profile, embedder, main_query, mood, cut, bias, delivery,
     );
+    let associative_potential = if functional {
+        let history = super::potential::apply(&mut ranked, store, profile, main_query, delivery);
+        super::ranking::sort(store, &mut ranked);
+        history
+    } else {
+        Default::default()
+    };
     let mut chosen_ids = if let Some((audit, mode, expanded, frame)) = adaptive {
         debug_assert_eq!(write, RecallWrite::ReadOnly);
         debug_assert_eq!(bias, RecallBias::Transfer);
@@ -212,8 +220,10 @@ pub(crate) fn recall_impl(
                 }
             }
         }
+        let unique =
+            functional.then(|| super::functional::unique(&ranked, store, main_query, delivery));
         let chosen = choose_trace_ids(
-            &ranked,
+            unique.as_deref().unwrap_or(&ranked),
             store,
             profile,
             main_query,
@@ -283,6 +293,19 @@ pub(crate) fn recall_impl(
         }
     }
     let creative_pair = delivery.creative_options.and_then(|options| {
+        let preferred = if functional {
+            super::functional::propose(
+                &ranked,
+                &associative_potential,
+                store,
+                profile,
+                main_query,
+                delivery,
+                &mut chosen_ids,
+            )
+        } else {
+            None
+        };
         let protected = chosen_ids
             .iter()
             .rposition(|id| {
@@ -299,6 +322,8 @@ pub(crate) fn recall_impl(
             &mut chosen_ids,
             protected,
             options,
+            preferred.as_deref(),
+            functional.then_some(delivery.observed_facets),
         )
     });
 
@@ -566,6 +591,7 @@ pub(crate) fn recall_impl(
     RecallOutcome {
         memories: recalled,
         dump: RetrievalDump {
+            associative_potential,
             associations_used,
             associations_reinforced,
             candidates: ranked,

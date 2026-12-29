@@ -119,9 +119,13 @@ impl SelectiveMemory {
             divergence: creative && s.divergence,
         };
         let frame = Frame::new(query, focus, self.cut.self_cues);
+        let brief = adaptive.then(|| crate::encode::scoring::token_set(query));
         let allowed = |id: &str| {
             store.traces.get(id).is_some_and(|t| {
                 eligible(store, &profile, t)
+                    && !brief
+                        .as_ref()
+                        .is_some_and(|q| super::functional::echo(q, t))
                     && !crate::core::self_model::facets_conflict(&t.personal.scope_facets, scope)
                     && !t.core.trim().is_empty()
                     && words(&t.gist) <= o.episode_words
@@ -156,6 +160,18 @@ impl SelectiveMemory {
             activate(store, &profile, &frame, &mut ids, &mut activation);
         }
         ids.retain(|id| allowed(id));
+        if adaptive {
+            if let Some(pair) = &base.creative_pair {
+                if pair
+                    .iter()
+                    .all(|id| allowed(id) && candidates.iter().any(|r| r.trace_id == *id))
+                {
+                    ids.retain(|id| !pair.contains(id));
+                    ids.splice(0..0, pair.iter().cloned());
+                    ids.truncate(seeds);
+                }
+            }
+        }
         let mut audit = CreativeAudit::default();
         if s.lexical {
             let cap = ids.len()
@@ -209,9 +225,12 @@ impl SelectiveMemory {
         }
         // Filter indirect sources too. Never retain a link without its parent.
         let mut kept = BTreeSet::new();
+        let mut distinct = BTreeSet::new();
         audit.routes.retain(|r| {
             allowed(&r.trace_id)
                 && r.via.as_ref().map_or(true, |p| kept.contains(p))
+                && (!adaptive
+                    || distinct.insert(super::functional::key(&store.traces[&r.trace_id])))
                 && kept.insert(r.trace_id.clone())
         });
         let build = |audit: CreativeAudit| {
@@ -274,7 +293,27 @@ impl SelectiveMemory {
         if selected.routes.len() < 2 {
             return None;
         }
-        let pool = FocusedPool::freeze(build(selected), store, &frame);
+        let mut pool = FocusedPool::freeze(build(selected), store, &frame);
+        if adaptive {
+            if let Some([a, b]) = &base.creative_pair {
+                if pool
+                    .audit()
+                    .routes
+                    .iter()
+                    .take(2)
+                    .map(|r| &r.trace_id)
+                    .eq([a, b])
+                {
+                    let history = &dump.associative_potential;
+                    if let Some((x, y)) = history.get(a).zip(history.get(b)) {
+                        if super::functional::complementary(x, y) {
+                            pool.functional_pair =
+                                Some([x, y].map(|p| format!("‘{}’ with ‘{}’", p.cue, p.detail)));
+                        }
+                    }
+                }
+            }
+        }
         let strategy = creative.then_some(CreativeStrategy {
             reactivate: s.reactivate,
             compete: s.compete,
