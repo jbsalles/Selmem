@@ -42,8 +42,7 @@ impl ReadingProfile {
         let query_words = crate::encode::scoring::token_set(query);
         let mut scoped = MemoryStore::new();
         let paged = store.page_source.as_ref().map(|_| {
-            let mut index = store.index.lock().unwrap();
-            index.sync(&store.traces);
+            let index = store.recall_index();
             let (mut sources, has_internal) = index.reading_sources();
             sources.extend_from_slice(selected);
             sources.sort_unstable();

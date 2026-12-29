@@ -78,34 +78,39 @@ impl MemoryStore {
         }
     }
 
+    pub(crate) fn recall_index(&self) -> std::sync::MutexGuard<'_, TraceIndex> {
+        let mut index = self.index.lock().unwrap();
+        index.sync(&self.traces, self.page_source.as_deref());
+        index
+    }
+
     pub(crate) fn indexed_has_subject(
         &self,
         factual: bool,
         contains: impl Fn(&str) -> bool,
     ) -> bool {
-        let mut index = self.index.lock().unwrap();
-        index.sync(&self.traces);
-        index.has_subject(factual, contains)
+        self.recall_index().has_subject(factual, contains)
     }
 
     pub(crate) fn indexed_factual_ids(&self, query: &str) -> Vec<String> {
-        let mut index = self.index.lock().unwrap();
-        index.sync(&self.traces);
-        index.factual_candidates(query)
+        let index = self.recall_index();
+        let reader = index.reader(self.page_source.as_deref());
+        index.factual_candidates(reader.as_ref(), query)
     }
 
     pub(crate) fn indexed_novelty(&self, query: &str) -> f32 {
-        let mut index = self.index.lock().unwrap();
-        index.sync(&self.traces);
-        index.novelty(&self.traces, query)
+        let index = self.recall_index();
+        let reader = index.reader(self.page_source.as_deref());
+        index.novelty(reader.as_ref(), query)
     }
 
     pub(crate) fn indexed_candidates(&self, query: &str, embedding: &[f32]) -> Vec<String> {
         use std::collections::BTreeSet;
         let quota = self.scalability.candidates_per_lane.clamp(1, 4096);
-        let mut index = self.index.lock().unwrap();
-        index.sync(&self.traces);
-        let seeds = index.candidates(&self.traces, query, embedding, quota);
+        let index = self.recall_index();
+        let reader = index.reader(self.page_source.as_deref());
+        let seeds = index.candidates(&self.traces, reader.as_ref(), query, embedding, quota);
+        drop(reader);
         if self.scalability.sparse_links && !self.skip_cue_links {
             self.traces.prefetch_pages(seeds.iter().map(String::as_str));
         }
@@ -182,8 +187,7 @@ impl MemoryStore {
         let Some(trace) = self.traces.get(id) else {
             return Vec::new();
         };
-        let mut index = self.index.lock().unwrap();
-        index.sync(&self.traces);
+        let index = self.recall_index();
         let mut out = BTreeSet::new();
         for cue in &trace.cues {
             if let Some(members) = index.cue_members(&cue.to_ascii_lowercase()) {
@@ -216,8 +220,7 @@ impl MemoryStore {
             .into_iter()
             .collect();
         if let Some(schema) = self.traces.get(id).and_then(|t| t.schema.as_deref()) {
-            let mut index = self.index.lock().unwrap();
-            index.sync(&self.traces);
+            let index = self.recall_index();
             if let Some(members) = index.schema_members(schema) {
                 candidates.extend(
                     members
@@ -232,8 +235,7 @@ impl MemoryStore {
     }
 
     pub(crate) fn indexed_schema_ids(&self, schema: &str) -> Vec<String> {
-        let mut index = self.index.lock().unwrap();
-        index.sync(&self.traces);
+        let index = self.recall_index();
         index
             .schema_members(schema)
             .map(|ids| ids.iter().cloned().collect())
@@ -427,9 +429,7 @@ impl MemoryStore {
         // Schema/cue membership acts as an implicit hyperedge. Visit each
         // membership list once instead of allocating or traversing a clique.
         let mut sparse = if self.scalability.sparse_links && !self.skip_cue_links {
-            let mut index = self.index.lock().unwrap();
-            index.sync(&self.traces);
-            Some(index)
+            Some(self.recall_index())
         } else {
             None
         };

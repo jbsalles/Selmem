@@ -124,11 +124,10 @@ pub(crate) fn transfer_evidence(
 ) -> BTreeMap<String, TransferEvidence> {
     let mut groups: BTreeMap<Scope<'_>, Vec<&MemoryTrace>> = BTreeMap::new();
     let mut acquired = BTreeSet::new();
-    let ids = store.page_source.as_ref().map(|_| {
-        let mut index = store.index.lock().unwrap();
-        index.sync(&store.traces);
-        index.action_traces()
-    });
+    let ids = store
+        .page_source
+        .as_ref()
+        .map(|_| store.recall_index().action_traces());
     let traces: Box<dyn Iterator<Item = &MemoryTrace> + '_> = if let Some(ids) = &ids {
         store.traces.prefetch_pages(ids.iter().map(String::as_str));
         Box::new(ids.iter().filter_map(|id| store.traces.get(id)))

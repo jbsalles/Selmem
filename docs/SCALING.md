@@ -79,15 +79,23 @@ changing it can require a whole-book reindex.
 
 ## Candidate generation and memory delivery
 
-The in-process index uses lexical postings, deterministic locality-sensitive
+Indexed recall uses lexical postings, deterministic locality-sensitive
 vector signatures, personal salience, strong identity support and graph
-neighbors to nominate candidates. In paged mode the initial index scans
-compact trace projections in SQLite batches of up to 512 rows, under one
-checked read transaction. It is rebuilt on the first indexed operation
-after reopen. Candidate payloads are read in batches before scoring and
-reconstruction. Reading disposition uses compact affect ranks and loads
-the required episodes and supports on demand. SelMem's native ranking,
-grounding, intent, scope and context budgets determine what reaches the actor.
+neighbors to nominate candidates. Paged SQLite books keep lexical postings
+and vector buckets on disk as compact blocks of trace slots. A writable open
+prepares the derived tables once for a legacy book. It streams trace projections in batches of up to
+512 rows. Indexed operations after reopening read compact metadata for
+schema and cue membership, affect, subjects and structural recall. They
+query postings for the current text and embedding. Exact cosine on the
+shortlist reads embeddings before full candidate payloads are fetched.
+
+The postings and trace rows share a transaction and a generation marker.
+A checkpoint updates changed trace IDs. Recall before a checkpoint takes
+edits, suppressions and deletions from the live store into account. A
+durable generation written by an older binary triggers a rebuild on the
+next paged open. The in-memory adaptive mode retains its in-process index.
+SelMem's native ranking, grounding, intent, scope and context budgets
+determine what reaches the actor.
 
 In paged mode, ordinary factual recall uses an exact lexical superset of
 the traces with a positive topic anchor and includes explicit records for
@@ -242,8 +250,8 @@ reopen process to isolate cold-open RSS.
 
 Remaining bottlenecks include:
 
-- Initial projection/index and family catalog construction; logical IDs,
-  postings, family dependencies and active trace payloads are still resident.
+- Initial index migration, compact recall metadata and family catalog loading.
+  Logical IDs, family dependencies and active trace payloads are still resident.
 - Semantic novelty, exhaustive recall, identity-support checks, and some
   rewrite guards can still hydrate broad portions of the book.
 - Temporal queues and whole metadata serialization still involve linear work.
@@ -262,11 +270,10 @@ Measure the first turn after reopening, steady-state admission and recall,
 memory use and the age of pending maintenance work. Include old facts with
 later corrections and varied access states in the fixture.
 
-For this target, the next storage changes are batched projections and
-SQLite-backed access to archive metadata and candidate indexes under a
-bounded payload cache. Index the next maintenance due time and checkpoint
-autonomous work by cursor. Keep checking factual, suppression and
-long-lived creative recall against the research reference.
+For this target, the next storage changes are on-demand archive metadata
+and a bounded cache for recall payloads. Index the next maintenance due time
+and checkpoint autonomous work by cursor. Keep checking factual, suppression
+and long-lived creative recall against the research reference.
 
 For paired GENESIS, contextual and Van Gogh runs, record admission parity,
 suppression/factual retrieval, selected-ID overlap, belief/scope revisions,

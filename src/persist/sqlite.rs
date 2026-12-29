@@ -53,6 +53,19 @@ extern "C" {
     fn sqlite3_bind_double(stmt: *mut SqliteStmt, idx: c_int, val: f64) -> c_int;
     fn sqlite3_bind_null(stmt: *mut SqliteStmt, idx: c_int) -> c_int;
     fn sqlite3_step(stmt: *mut SqliteStmt) -> c_int;
+    fn sqlite3_column_text(stmt: *mut SqliteStmt, col: c_int) -> *const u8;
+    fn sqlite3_column_int64(stmt: *mut SqliteStmt, col: c_int) -> i64;
+    fn sqlite3_column_double(stmt: *mut SqliteStmt, col: c_int) -> f64;
+    fn sqlite3_column_blob(stmt: *mut SqliteStmt, col: c_int) -> *const c_void;
+    fn sqlite3_column_bytes(stmt: *mut SqliteStmt, col: c_int) -> c_int;
+    fn sqlite3_bind_blob(
+        stmt: *mut SqliteStmt,
+        idx: c_int,
+        value: *const c_void,
+        size: c_int,
+        destructor: *mut c_void,
+    ) -> c_int;
+    fn sqlite3_last_insert_rowid(db: *mut Sqlite3) -> i64;
     fn sqlite3_reset(stmt: *mut SqliteStmt) -> c_int;
     fn sqlite3_finalize(stmt: *mut SqliteStmt) -> c_int;
 }
@@ -63,6 +76,7 @@ struct SqliteStmt {
 }
 
 const SQLITE_DONE: c_int = 101;
+const SQLITE_ROW: c_int = 100;
 const SQLITE_TRANSIENT: *mut c_void = -1isize as *mut c_void;
 
 struct Db {
@@ -163,6 +177,17 @@ impl Stmt {
             Ok(())
         }
     }
+
+    fn bind_blob(&self, i: c_int, bytes: &[u8]) -> io::Result<()> {
+        let size = c_int::try_from(bytes.len()).map_err(io::Error::other)?;
+        let rc = unsafe {
+            sqlite3_bind_blob(self.raw, i, bytes.as_ptr().cast(), size, SQLITE_TRANSIENT)
+        };
+        if rc != 0 {
+            return Err(io::Error::other(format!("bind_blob {rc}")));
+        }
+        Ok(())
+    }
     fn bind_f64(&self, i: c_int, v: f64) -> io::Result<()> {
         let rc = unsafe { sqlite3_bind_double(self.raw, i, v) };
         if rc != 0 {
@@ -195,6 +220,46 @@ impl Stmt {
         }
         unsafe { sqlite3_reset(self.raw) };
         Ok(())
+    }
+
+    fn next_row(&mut self) -> io::Result<bool> {
+        match unsafe { sqlite3_step(self.raw) } {
+            SQLITE_ROW => Ok(true),
+            SQLITE_DONE => Ok(false),
+            code => Err(io::Error::other(format!("sqlite read {code}"))),
+        }
+    }
+
+    fn rewind(&mut self) {
+        unsafe { sqlite3_reset(self.raw) };
+    }
+
+    fn text(&self, col: c_int) -> io::Result<Option<&str>> {
+        let ptr = unsafe { sqlite3_column_text(self.raw, col) };
+        if ptr.is_null() {
+            return Ok(None);
+        }
+        unsafe { CStr::from_ptr(ptr.cast()) }
+            .to_str()
+            .map(Some)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+    }
+
+    fn integer(&self, col: c_int) -> i64 {
+        unsafe { sqlite3_column_int64(self.raw, col) }
+    }
+
+    fn real(&self, col: c_int) -> f64 {
+        unsafe { sqlite3_column_double(self.raw, col) }
+    }
+
+    fn blob(&self, col: c_int) -> &[u8] {
+        let ptr = unsafe { sqlite3_column_blob(self.raw, col) };
+        if ptr.is_null() {
+            return &[];
+        }
+        let len = unsafe { sqlite3_column_bytes(self.raw, col) } as usize;
+        unsafe { std::slice::from_raw_parts(ptr.cast(), len) }
     }
 }
 
@@ -731,6 +796,18 @@ pub fn save(
             }
         }
     }
+    let mut recall_slots = None;
+    if let Some(previous) = previous.first().and_then(|row| row.first()) {
+        if recall::current(&db, previous)? {
+            recall_slots = Some(recall::update(&db, &store.traces, &changes[1], &token)?);
+        }
+    }
+    // Keep an in-process reader's slot mapping and generation check coherent
+    // with the newly committed index.
+    let mut recall_index = store
+        .page_source
+        .as_ref()
+        .map(|_| store.index.lock().unwrap());
     db.exec("COMMIT;")?;
     if let Some(progress) = &store.sleep_progress {
         progress.saved();
@@ -753,6 +830,9 @@ pub fn save(
         // A plain save can commit several deltas before the next checkpoint.
         state.archives_to_page.merge(&changes[0]);
         state.traces_to_page.merge(&changes[1]);
+    }
+    if let (Some(index), Some(slots)) = (recall_index.as_mut(), recall_slots) {
+        index.apply_committed_slots(slots);
     }
     *state = Some(SaveCursor {
         path: path.to_path_buf(),
@@ -823,6 +903,9 @@ pub fn load_paged(path: &Path) -> io::Result<Snapshot> {
 fn load_impl(path: &Path, paged: bool) -> io::Result<Snapshot> {
     let db = Db::open(path)?;
     migrate(&db)?;
+    if paged {
+        recall::ensure(&db)?;
+    }
     db.exec("BEGIN")?;
     let meta = query(&db, "SELECT k,v FROM meta")?;
     let source = if paged {
@@ -1357,6 +1440,9 @@ fn load_traces(
 use crate::core::tracked::{BatchLoader, Loader, PageHeader};
 use std::sync::{Arc, Mutex};
 
+mod recall;
+pub(crate) use recall::{RecallReader, RecallSlots};
+
 /// A paged book is tied to one committed database generation. Refuse an
 /// external writer rather than mixing records from different generations.
 pub(crate) struct PageSource {
@@ -1391,6 +1477,10 @@ impl PageSource {
         db.exec("BEGIN")?;
         self.check(&db)?;
         Ok(db)
+    }
+
+    pub(crate) fn read_recall_index(&self) -> io::Result<RecallReader> {
+        Ok(RecallReader::new(self.open_read()?))
     }
     fn check(&self, db: &Db) -> io::Result<()> {
         let state = self.state.lock().unwrap();
@@ -1508,6 +1598,7 @@ pub(crate) fn page_committed(store: &mut MemoryStore, path: &Path) -> io::Result
         let cursor = cursor
             .as_ref()
             .ok_or_else(|| io::Error::other("save before paging"))?;
+        recall::ensure(&Db::open(path)?)?;
         let source = PageSource::new(path.canonicalize()?, cursor.token.clone());
         (Arc::new(source), Changes::All, Changes::All)
     };
@@ -1748,6 +1839,120 @@ mod integrity_migrations {
         drop(db);
         std::fs::remove_file(p).unwrap();
     }
+
+    #[test]
+    fn persistent_recall_index_merges_edits_and_survives_reopen() {
+        use crate::Embedder;
+
+        let p = path("persistent-recall");
+        let mut book = initial(&p);
+        let sample = book.store.traces.values().next().unwrap().clone();
+        let options = crate::ScalabilityOptions {
+            candidates_per_lane: 4,
+            ..crate::ScalabilityOptions::adaptive()
+        };
+        for i in 0..28 {
+            let mut trace = sample.clone();
+            trace.id = format!("candidate_{i:02}");
+            trace.gist = format!("Rhodonite sample {i:03} reached the gallery.");
+            trace.core.clone_from(&trace.gist);
+            trace.embedding = crate::HashEmbedder.embed(&trace.gist);
+            trace.cues = vec!["Gallery".into()];
+            trace.status = crate::TraceStatus::Cold;
+            book.store.traces.insert(trace.id.clone(), trace);
+        }
+        book.checkpoint_paged().unwrap();
+        drop(book);
+        let db = Db::open(&p).unwrap();
+        db.exec(
+            "CREATE TRIGGER reject_rebuild BEFORE INSERT ON selmem_recall_terms
+                 BEGIN SELECT RAISE(ABORT,'unexpected index rebuild'); END",
+        )
+        .unwrap();
+        let mut book = crate::SelectiveMemory::open_paged(&p, EntityProfile::new("disk")).unwrap();
+        book.set_scalability(options);
+        let mut reference = load_paged(&p).unwrap().store;
+        // Retain the same paged shortlist with discovery from in-process postings.
+        reference.page_source = None;
+        reference.set_scalability(options);
+
+        let query = "Which rhodonite sample reached the gallery?";
+        let embedding = crate::HashEmbedder.embed(query);
+        let expected = reference.indexed_candidates(query, &embedding);
+        assert_eq!(book.store.indexed_candidates(query, &embedding), expected);
+        db.exec("DROP TRIGGER reject_rebuild").unwrap();
+
+        for store in [&mut book.store, &mut reference] {
+            let edited = store.traces.get_mut("candidate_09").unwrap();
+            edited.gist = "The corrected invoice records an umber seal.".into();
+            edited.core.clone_from(&edited.gist);
+            edited.embedding = crate::HashEmbedder.embed(&edited.gist);
+            store.traces.get_mut("candidate_07").unwrap().suppressed = true;
+            store.traces.remove("candidate_12");
+            let mut fresh = sample.clone();
+            fresh.id = "candidate_new".into();
+            fresh.gist = "The rhodonite sample reached the gallery yesterday.".into();
+            fresh.core.clone_from(&fresh.gist);
+            fresh.embedding = crate::HashEmbedder.embed(&fresh.gist);
+            fresh.status = crate::TraceStatus::Cold;
+            store.traces.insert(fresh.id.clone(), fresh);
+        }
+        let expected = reference.indexed_candidates(query, &embedding);
+        assert_eq!(book.store.indexed_candidates(query, &embedding), expected);
+        assert_eq!(
+            book.store
+                .indexed_novelty("The corrected invoice records an umber seal."),
+            0.0
+        );
+        book.checkpoint_paged().unwrap();
+        assert_eq!(book.store.indexed_candidates(query, &embedding), expected);
+        let mut reopened =
+            crate::SelectiveMemory::open_paged(&p, EntityProfile::new("disk")).unwrap();
+        reopened.set_scalability(options);
+        assert_eq!(
+            reopened.store.indexed_candidates(query, &embedding),
+            expected
+        );
+        let factual = reopened
+            .store
+            .indexed_factual_ids("Which rhodonite sample?");
+        assert!(factual.iter().any(|id| id == "candidate_new"));
+        for id in ["candidate_07", "candidate_09", "candidate_12"] {
+            assert!(!factual.iter().any(|candidate| candidate == id));
+        }
+        drop((book, reopened, db));
+        std::fs::remove_file(p).unwrap();
+    }
+
+    #[test]
+    fn recall_posting_failure_rolls_back_trace_and_remains_retryable() {
+        let p = path("rollback-recall");
+        let mut book = initial(&p);
+        let id = book.store.traces.keys().next().unwrap().clone();
+        let before = book.store.traces[&id].gist.clone();
+        book.checkpoint_paged().unwrap();
+        let db = Db::open(&p).unwrap();
+        let generation = query(&db, "SELECT v FROM meta WHERE k='_selmem_generation'").unwrap();
+        db.exec("CREATE TRIGGER reject_posting BEFORE INSERT ON selmem_recall_terms
+                 WHEN NEW.term='rhodonite' BEGIN SELECT RAISE(ABORT,'injected posting failure'); END")
+            .unwrap();
+        let corrected = "The rhodonite seal is now in the east gallery.";
+        book.store.traces.get_mut(&id).unwrap().gist = corrected.into();
+        assert!(book.checkpoint_paged().is_err());
+        assert_eq!(load(&p).unwrap().store.traces[&id].gist, before);
+        assert_eq!(
+            query(&db, "SELECT v FROM meta WHERE k='_selmem_generation'").unwrap(),
+            generation
+        );
+        assert_eq!(book.store.indexed_novelty(corrected), 0.0);
+        db.exec("DROP TRIGGER reject_posting").unwrap();
+        book.checkpoint_paged().unwrap();
+        assert_eq!(load(&p).unwrap().store.traces[&id].gist, corrected);
+        assert!(book.store.indexed_factual_ids("rhodonite").contains(&id));
+        drop((book, db));
+        std::fs::remove_file(p).unwrap();
+    }
+
     #[test]
     fn sqlite_recall_batches_read_across_chunks_without_caching_projections() {
         let p = path("recall-batches");
@@ -1765,6 +1970,7 @@ mod integrity_migrations {
         book.checkpoint_paged().unwrap();
         drop(book);
         let mut book = crate::SelectiveMemory::open_paged(&p, EntityProfile::new("test")).unwrap();
+        assert_eq!(book.store.indexed_factual_ids("batch"), ids);
         let mut visited = 0;
         book.store.traces.visit_index(&ids, |id, trace| {
             assert_eq!(trace.cues, [id]);

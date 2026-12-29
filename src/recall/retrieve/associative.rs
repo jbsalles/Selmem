@@ -30,11 +30,7 @@ fn neighbors(
     cut: OrganCut,
     limit: usize,
 ) -> Vec<(String, &'static str, f32)> {
-    let mut links = {
-        let mut index = store.index.lock().unwrap();
-        index.sync(&store.traces);
-        index.analogues(seed, limit)
-    };
+    let mut links = { store.recall_index().analogues(seed, limit) };
     if cut.reconstruct && store.associations.reconstruct {
         for ((a, b), pair) in &store.associations.pairs {
             let other = if a == &seed.id {
