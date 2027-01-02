@@ -153,7 +153,7 @@ impl SelectiveMemory {
                     || narrative
                         .as_ref()
                         .and_then(|m| m.link(&store.traces[a], &store.traces[b]))
-                        .is_some_and(|l| l.shared)))
+                        .is_some_and(|l| l.nominates())))
             .then_some(b)
         });
         let mut candidates: Vec<_> = dump
@@ -173,7 +173,7 @@ impl SelectiveMemory {
                     && narrative
                         .as_ref()
                         .and_then(|m| m.link(&store.traces[a], &store.traces[b]))
-                        .is_some_and(|l| l.shared)
+                        .is_some_and(|l| l.nominates())
                     && candidates.iter().any(|r| r.trace_id == *a)
                     && !candidates.iter().any(|r| r.trace_id == *b)
                 {

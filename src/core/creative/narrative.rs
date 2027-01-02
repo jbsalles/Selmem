@@ -5,6 +5,7 @@ use crate::encode::scoring::{event_content, token_set, token_similarity};
 use crate::recall::intent::evidence;
 use crate::{Channel, ContextFacet, EntityProfile, MemoryStore, MemoryTrace, SelfEvidence};
 use std::collections::{BTreeMap, BTreeSet};
+mod equivalence;
 
 /// Optional Adaptive mode. Syntax and Rotated are experimental controls.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -234,16 +235,23 @@ pub(crate) struct Model {
     entries: BTreeMap<String, Entry>,
     // Per-context reverse edges, built only for the propagation readout.
     outcomes: BTreeMap<usize, OutcomeIndex>,
+    indirect: equivalence::Edges,
     shared_only: bool,
 }
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Link {
     pub weight: f32,
     pub shared: bool,
+    equivalent: bool,
 }
 impl Link {
+    pub fn nominates(self) -> bool {
+        self.shared || self.equivalent
+    }
     pub fn prompt(self) -> String {
-        let question = if self.shared {
+        let question = if self.equivalent {
+            "Could different outcomes play the same role here, given what followed them elsewhere?"
+        } else if self.shared {
             "Could the two processes lead to a similar result in this setting?"
         } else {
             "Compare what preceded and followed each change. Could one process supply a condition for the other?"
@@ -354,6 +362,14 @@ impl Model {
                 );
             }
         }
+        let search = &store.creative.search_options;
+        if search.equivalence
+            && search.expand
+            && search.propagate
+            && mode == NarrativeSearch::Learned
+        {
+            model.indirect = equivalence::infer(&model);
+        }
         Some(model)
     }
     pub fn predicts(&self, t: &MemoryTrace) -> bool {
@@ -389,6 +405,12 @@ impl Model {
                 }
             }
         }
+        if let Some(paths) = self.indirect.get(&seed.id) {
+            for (id, signal) in paths {
+                let activation = reached.entry(id.as_str()).or_insert(0f32);
+                *activation = activation.max(*signal);
+            }
+        }
         reached
     }
     pub fn link(&self, a: &MemoryTrace, b: &MemoryTrace) -> Option<Link> {
@@ -414,6 +436,18 @@ impl Model {
             return Some(Link {
                 weight: 1.,
                 shared: true,
+                equivalent: false,
+            });
+        }
+        if self
+            .indirect
+            .get(&a.id)
+            .is_some_and(|edges| edges.contains_key(&b.id))
+        {
+            return Some(Link {
+                weight: 0.75,
+                shared: false,
+                equivalent: true,
             });
         }
         if self.shared_only || x.frame.form != y.frame.form || x.strength <= 0. || y.strength <= 0.
@@ -423,6 +457,7 @@ impl Model {
         Some(Link {
             weight: (x.strength * y.strength).sqrt(),
             shared: false,
+            equivalent: false,
         })
     }
 }
@@ -474,6 +509,56 @@ mod tests {
         m.set_narrative_search(NarrativeSearch::Learned).unwrap();
         assert!(evaluate(&m).is_none());
     }
+    #[test]
+    fn distinct_outcomes_need_two_independent_downstream_matches() {
+        let mut m = studio();
+        let a = add(&mut m, "When curtains moved, colored shadows danced.");
+        let b = add(&mut m, "When cymbals turned, pigeons scattered.");
+        for note in [
+            "When curtains parted, lanterns flashed.",
+            "When curtains swayed, lanterns flashed.",
+            "When cymbals sounded, fabric tightened.",
+            "When cymbals rang, fabric tightened.",
+            "The wind changed and leaves rustled.",
+            "The conductor paused and players rested.",
+            "The ice melted and rivers flooded.",
+            "When lanterns flashed indoors, windows opened.",
+            "When fabric tightened outside, windows opened.",
+            "When fabric tightened elsewhere, windows opened.",
+            "When lanterns flashed nearby, radios crackled.",
+        ] {
+            add(&mut m, note);
+        }
+        let connected = |m: &SelectiveMemory| {
+            let model = Model::build(&m.store, &m.profile).unwrap();
+            let left = &m.store.traces[&a];
+            let right = &m.store.traces[&b];
+            let indirect = model.link(left, right).is_some_and(|l| l.equivalent);
+            assert_eq!(indirect, model.spread(left).contains_key(b.as_str()));
+            assert_eq!(indirect, model.spread(right).contains_key(a.as_str()));
+            indirect
+        };
+        m.set_associative_search(true, true).unwrap();
+        m.set_narrative_search(NarrativeSearch::Learned).unwrap();
+        m.set_associative_propagation(true).unwrap();
+        m.set_functional_equivalence(true).unwrap();
+        assert!(!connected(&m));
+        let support = add(&mut m, "When fabric tightened downtown, radios crackled.");
+        assert!(connected(&m));
+        m.set_functional_equivalence(false).unwrap();
+        assert!(!connected(&m));
+        m.set_functional_equivalence(true).unwrap();
+        m.set_narrative_search(NarrativeSearch::SharedOnly).unwrap();
+        assert!(!connected(&m));
+        m.set_narrative_search(NarrativeSearch::Learned).unwrap();
+        m.set_associative_propagation(false).unwrap();
+        assert!(!connected(&m));
+        m.set_associative_propagation(true).unwrap();
+        assert!(connected(&m));
+        assert!(m.suppress(&support));
+        assert!(!connected(&m));
+    }
+
     #[test]
     fn spread_requires_an_independent_path_and_skips_hubs() {
         let mut m = studio();

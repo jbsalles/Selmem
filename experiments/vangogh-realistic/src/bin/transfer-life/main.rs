@@ -1,4 +1,5 @@
 //! Counterfactual diary pilot. See TRANSFER-LIFE.md.
+mod follow;
 mod life;
 mod readout;
 mod report;
@@ -45,6 +46,9 @@ fn batch(action: &str, dir: &Path, n: usize) -> Result<()> {
                 if i >= life::JOBS {
                     break true;
                 }
+                if matches!(action, "follow" | "reread") && life::job(i).1 != "paraphrase" {
+                    continue;
+                }
                 let status = std::process::Command::new(&exe)
                     .arg(action)
                     .arg(dir)
@@ -66,13 +70,26 @@ fn batch(action: &str, dir: &Path, n: usize) -> Result<()> {
 }
 
 fn main() -> Result<()> {
-    const USAGE: &str = "usage: transfer-life run|train-all|score-all|spread-all DIR WORKERS \
-        | train|score|spread DIR INDEX | report DIR";
+    const USAGE: &str =
+        "usage: transfer-life run|train-all|score-all|spread-all|equiv-all|follow-all|reread-all DIR WORKERS \
+        | train|score|spread|equiv|follow|reread DIR INDEX | report DIR";
     let args: Vec<_> = std::env::args().skip(1).collect();
     match args.as_slice() {
-        [cmd, root, n] if cmd == "spread-all" => {
+        [cmd, root, n] if matches!(cmd.as_str(), "follow-all" | "reread-all") => {
             let dir = Path::new(root);
-            batch("spread", dir, n.parse()?)?;
+            batch(cmd.trim_end_matches("-all"), dir, n.parse()?)?;
+            follow::report(dir)
+        }
+        [cmd, root, index] if matches!(cmd.as_str(), "follow" | "reread") => {
+            let i: usize = index.parse()?;
+            if i >= life::JOBS || life::job(i).1 != "paraphrase" {
+                return Err("expected a paraphrase job".into());
+            }
+            follow::run(&Path::new(root).join(format!("{i:03}")), i, cmd == "follow")
+        }
+        [cmd, root, n] if matches!(cmd.as_str(), "spread-all" | "equiv-all") => {
+            let dir = Path::new(root);
+            batch(cmd.trim_end_matches("-all"), dir, n.parse()?)?;
             report::run(dir)
         }
         [cmd, root, n] if matches!(cmd.as_str(), "run" | "train-all" | "score-all") => {
@@ -87,7 +104,7 @@ fn main() -> Result<()> {
             }
             Ok(())
         }
-        [cmd, root, index] if matches!(cmd.as_str(), "train" | "score" | "spread") => {
+        [cmd, root, index] if matches!(cmd.as_str(), "train" | "score" | "spread" | "equiv") => {
             let i: usize = index.parse()?;
             if i >= life::JOBS {
                 return Err("invalid job".into());
@@ -97,7 +114,7 @@ fn main() -> Result<()> {
                 fs::create_dir(&dir)?;
                 life::train(&dir, i)
             } else {
-                readout::run(&dir, i, cmd == "spread")
+                readout::run(&dir, i, cmd != "score", cmd == "equiv")
             }
         }
         [cmd, root] if cmd == "report" => report::run(Path::new(root)),

@@ -297,3 +297,146 @@ done
 Use `spread DIR INDEX` for one job. Each scoring operation replaces the
 corresponding readouts. `report` rejects a mix of on and off jobs. Off
 retains the original CSV schema. On adds a trailing propagation column.
+
+## Functional equivalence from downstream observations
+
+This opt-in experiment asks whether two different predicted outcomes can
+support the same use. It compares what followed them in other observations.
+The equivalence is local to the current context and scope. No relation is
+saved as a fact, written into the archive or reinforced by the readout.
+
+```rust
+memory.set_associative_search(true, true)?;
+memory.set_narrative_search(selmem::NarrativeSearch::Learned)?;
+memory.set_associative_propagation(true)?;
+memory.set_functional_equivalence(true)?;
+```
+
+The last switch is off by default and must be set again after reopening.
+It applies only to Adaptive Learned mode with expansion and propagation.
+The other narrative modes retain their previous semantics.
+
+### Rule
+
+The organ rebuilds a small graph from the same eligible observations as
+the narrative model. Only parsed dependency clauses supply evidence for
+the extra path. The unit of comparison is the full sorted set of retained
+content terms in a clause, subject to the existing parser's eight-term limit.
+
+1. Find a predicted outcome X whose terms are absent from the source
+   episode. Each term must qualify under the existing leave-one-out
+   estimator. Require at least one source cue with two distinct observed
+   input clauses yielding the whole set X. Use the smallest of the term
+   prediction weights.
+2. Collect distinct successor clauses from observations where X occurs
+   inside the input clause. Ignore inputs matching several eligible
+   outcomes. Repeated copies of a successor count once. Use the
+   lexicographically first input as the representative for each successor.
+3. For disjoint X and Y in the same scope, require at least two matching
+   successor sets with disjoint vocabularies and different input clauses
+   on each side. Require Jaccard similarity of the two successor collections
+   of at least two thirds. This constrains conflicting evidence.
+4. Connect sources predicting X and Y only when their inputs are disjoint
+   and neither endpoint contains terms from either effect. Scale the product
+   of the two prediction weights by 0.75 times the Jaccard similarity,
+   divided by the square root of the combined predictor count minus one.
+   Bound fan-out at 64 and keep the strongest path. The thresholds are
+   experimental choices. There is no transitive closure.
+5. Apply the propagation review, scope, independence, access and budget
+   checks. A direct shared prediction takes precedence in the wording
+   of a suggestion. The indirect flag counts rendered indirect suggestions,
+   not every candidate influenced by this path.
+
+### Original pilot and controlled extensions
+
+First, replay the 108 unchanged books. At days 210 and 217 all 4,320
+original measurement rows matched propagation alone after excluding
+the new columns. No indirect suggestion was rendered. Open paraphrase
+recall remained 1/24 at day 217. The old diaries did not supply the
+necessary matching downstream observations.
+
+Next, branch the 24 day-217 paraphrase books three ways. Each branch
+adds 70 observations over 14 days. Six equally salient apparatus trials
+on days 218–223 take the place of routine diary slots. The other 64
+observations are ordinary background events. Sleep continues as before.
+The three variants share initial state, slot order, vocabulary counts
+and final briefs. They exchange the consequences of the apparatus trials.
+The six new trials contain none of the three object names. No prompt,
+answer, expected partner or branch label is sent to the memory during intake.
+
+For example, the original shutters predicted a widening arc and one rival
+predicted an expanding circle. In the aligned continuation, observing
+either effect in different settings was followed by a gate unlocking and
+a paper seal rupturing. The other effect led to a siren and a pump. In the
+swapped continuation the rival effects exchange these consequences. In
+the split continuation each rival shares one consequence with the anchor.
+These are constructed apparatus responses, not physical laws.
+
+The registered source IDs still designate the original three observations.
+The expected partner is defined by the downstream assignment, so the
+swapped branch reverses the old target. Split has no designated winner.
+The following counts are for open recall on day 231. The same strict
+counts held on day 224.
+
+| Outcome | Propagation | With equivalence | Rotated control |
+| --- | ---: | ---: | ---: |
+| Aligned, exact pair | 1/24 | 23/24 | 0/24 |
+| Swapped, exact pair | 1/24 | 23/24 | 0/24 |
+| Both assignments correct for one starting book | 0/24 | 22/24 | 0/24 |
+| Correct object with any episode across both assignments | 24/48 | 48/48 | 14/48 |
+| Split, any designated final pair | 2/24 | 2/24 | 0/24 |
+
+All 46 correct choices also had the expected workspace link. In jobs
+005 (swapped) and 041 (aligned), recall selected a jammed trial of the
+right object instead of its final scene. The split readouts were identical
+to propagation alone for both briefs and both days. No indirect suggestion
+appeared there. Other association paths still proposed earlier trials.
+The rotated control changes the original prediction mapping and does
+not enable the equivalence path. Propagation alone is the matched ablation.
+
+There are only 12 synthetic cases, each with two starting histories.
+The 864 extension rows reuse histories and prompts. They cannot establish
+a general creative advantage. The original effect phrases recur in the
+follow-up inputs, and the downstream clauses deliberately reuse words.
+This tests transfer through learned intermediate relations. It does not
+show that the agent understands unseen synonyms or recognizes equivalent
+effects without supporting experience.
+
+### Replay the equivalence audit
+
+From the repository root with dependencies cached, run the following
+on a writable copy. The archive contains both generations of checkpoints,
+the case logs, workspace outputs, aggregate files and checksums. The
+parent scoring command replaces only parent readouts. The extension
+command reopens the existing child checkpoints without retraining.
+
+```sh
+set -eu
+manifest=experiments/vangogh-realistic/Cargo.toml
+work=$(mktemp -d)
+tar --zstd -xf "$HOME/Downloads/SelMem-equivalence-audit.tar.zst" -C "$work"
+(cd "$work" && sha256sum --quiet -c SHA256SUMS)
+cp -a "$work/books" "$work/replay"
+cargo run --release --locked --offline --manifest-path "$manifest" \
+  --bin transfer-life -- equiv-all "$work/replay" 6 > "$work/summary.json"
+cargo run --release --locked --offline --manifest-path "$manifest" \
+  --bin transfer-life -- reread-all "$work/replay" 6
+for file in results.csv summary.json follow.csv; do
+  cmp "$work/books/$file" "$work/replay/$file"
+done
+```
+
+To generate fresh extensions, use `follow-all DIR 6` on a copy of the
+original 108 jobs without child directories. Use `equiv`, `follow` or
+`reread` with DIR and a job number for individual runs. The latter two
+require a paraphrase job. Follow creates new branches and refuses to
+overwrite existing ones. As before, new training can change trace IDs.
+The audit's follow.sha256 identifies the extension generator and
+reread.sha256 identifies the final reader after strengthening the whole
+outcome support check. Both passes gave identical extension CSV files.
+
+In follow.csv, original is the historical partner. Expected is 1 for B,
+2 for C or 0 for no target. A pick of 0 means other sources or no pair.
+The any_episode_pick column also accepts earlier trials. Compare equiv
+and spread on the same job, branch, day and brief. The indirect column
+indicates the wording of the rendered hypothesis.

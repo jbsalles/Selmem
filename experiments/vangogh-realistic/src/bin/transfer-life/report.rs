@@ -64,12 +64,20 @@ pub fn run(root: &Path) -> Result<()> {
             .get("propagation")
             .map_or(Some(false), Value::as_bool)
             .ok_or("invalid propagation flag")?;
-        if *propagation.get_or_insert(enabled) != enabled {
-            return Err("mixed propagation settings in readout directory".into());
+        let eq = result
+            .get("equivalence")
+            .map_or(Some(false), Value::as_bool)
+            .ok_or("invalid equivalence flag")?;
+        if (eq && !enabled) || *propagation.get_or_insert((enabled, eq)) != (enabled, eq) {
+            return Err("mixed or invalid activation settings in readout directory".into());
         }
         if enabled && i == 0 {
             csv.pop();
-            csv.push_str(",propagation\n");
+            csv.push_str(if eq {
+                ",propagation,equivalence,indirect\n"
+            } else {
+                ",propagation\n"
+            });
         }
         let (q, diet, side) = life::job(i);
         if result["job"] != i {
@@ -149,10 +157,17 @@ pub fn run(root: &Path) -> Result<()> {
                     if enabled {
                         line.push("1".into());
                     }
+                    if eq {
+                        line.push("1".into());
+                        line.push(flag(readout::indirect(r)).to_string());
+                    }
                     csv += &line.join(",");
                     csv.push('\n');
                     let b = &mut summary[day.to_string()][name][diet][arm];
                     count(b, "n", true);
+                    if eq {
+                        count(b, "indirect", readout::indirect(r));
+                    }
                     count(b, "all_active", active.into_iter().all(|v| v));
                     count(
                         b,

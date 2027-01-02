@@ -247,7 +247,7 @@ pub(super) fn propose(
                     // Model::link requires identical context and scope. The
                     // seed already passed the query's scope check above.
                     if n + k > options.words
-                        || !model.link(a, b).is_some_and(|l| l.shared)
+                        || !model.link(a, b).is_some_and(|l| l.nominates())
                         || key(a) == key(b)
                         || token_similarity(x, &y) >= 0.25
                     {

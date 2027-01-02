@@ -63,6 +63,16 @@ pub struct CreativePlan {
 }
 
 impl SelectiveMemory {
+    /// Session-only opt-in for Adaptive Learned propagation. Compare distinct
+    /// predicted outcomes using the downstream observations they support.
+    pub fn set_functional_equivalence(&mut self, enabled: bool) -> Result<(), String> {
+        if self.sleep_in_progress() || self.mouth_held {
+            return Err("finish the current turn or night before changing search".into());
+        }
+        self.store.creative.search_options.equivalence = enabled;
+        Ok(())
+    }
+
     /// Session-only, off by default. During Adaptive creative recall, let a
     /// grounded observation activate distant partners via predicted outcomes.
     /// Requires expanded associative search and a predictive narrative mode.

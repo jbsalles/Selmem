@@ -553,3 +553,80 @@ fn propagated_recall_reaches_beyond_nomination_without_changing_the_ranking() {
     assert!(m.suppress(&b));
     assert!(!read(&mut m, query).to_json().contains(&b));
 }
+
+#[test]
+fn downstream_evidence_is_scoped_revocable_and_creative_only() {
+    let mut m = book();
+    m.clock.origin_real = 4_000_000_000;
+    let a = add(
+        &mut m,
+        "anchor",
+        "When museum curtains moved, colored shadows danced.",
+    );
+    let b = add(
+        &mut m,
+        "remote",
+        "When copper cymbals turned, pigeons scattered.",
+    );
+    for (i, text) in [
+        "When curtains parted, lanterns flashed.",
+        "When curtains swayed, lanterns flashed.",
+        "When cymbals sounded, fabric tightened.",
+        "When cymbals rang, fabric tightened.",
+        "The wind changed and leaves rustled.",
+        "The conductor paused and players rested.",
+        "The ice melted and rivers flooded.",
+        "When lanterns flashed indoors, windows opened.",
+        "When fabric tightened outside, windows opened.",
+        "When lanterns flashed nearby, radios crackled.",
+        "When fabric tightened yesterday, radios never crackled.",
+    ]
+    .iter()
+    .enumerate()
+    {
+        add(&mut m, &format!("sample-{i}"), text);
+    }
+    let trial = "When fabric tightened downtown, radios crackled.";
+    let mut outside = EncodeInput::observed(trial, "foreign");
+    outside.source = "journal";
+    outside.personal.context = "another workshop".into();
+    assert!(m.live_with(outside).kept);
+    m.set_associative_search(true, true).unwrap();
+    m.set_associative_propagation(true).unwrap();
+    m.set_narrative_search(selmem::NarrativeSearch::Learned)
+        .unwrap();
+    m.set_functional_equivalence(true).unwrap();
+    let query = "Design a museum display about colored shadows.";
+    let fact = "What happened at the museum?";
+    let indirect = |c: &MemoryContext| {
+        c.creative_workspace.as_ref().is_some_and(|ws| {
+            ws.text
+                .contains("Could different outcomes play the same role")
+        })
+    };
+    assert!(!indirect(&read(&mut m, query)));
+    let last = add(
+        &mut m,
+        "support",
+        "When fabric tightened uphill, radios crackled.",
+    );
+    m.set_functional_equivalence(false).unwrap();
+    let original = read(&mut m, query);
+    assert!(!indirect(&original));
+    let factual = read(&mut m, fact).to_json();
+    let stats = m.creative_stats();
+    m.set_functional_equivalence(true).unwrap();
+    let draft = m.open_mouth_readonly(query);
+    assert!(m.set_functional_equivalence(false).is_err());
+    let ctx = draft.memory_reply().filtered_context();
+    m.cancel_mouth(&draft);
+    assert!(indirect(&ctx), "{}", ctx.to_json());
+    assert_eq!(ctx.creative_pair, Some([a, b]));
+    assert_eq!(read(&mut m, fact).to_json(), factual);
+    assert_eq!(stats, m.creative_stats());
+    m.set_functional_equivalence(false).unwrap();
+    assert_eq!(original.to_json(), read(&mut m, query).to_json());
+    m.set_functional_equivalence(true).unwrap();
+    assert!(m.suppress(&last));
+    assert!(!indirect(&read(&mut m, query)));
+}

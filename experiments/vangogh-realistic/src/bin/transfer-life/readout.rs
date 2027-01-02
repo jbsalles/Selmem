@@ -155,69 +155,94 @@ fn evaluate(
     }
     Ok(v)
 }
-pub fn run(dir: &Path, i: usize, propagate: bool) -> Result<()> {
-    let (q, _, _) = life::job(i);
+pub fn indirect(r: &Value) -> bool {
+    r["workspace"].as_str().is_some_and(|s| {
+        s.lines().any(|line| {
+            line.starts_with("Imagined link (not evidence): ")
+                && line.contains("Could different outcomes play the same role")
+        })
+    })
+}
+
+pub fn measure(
+    path: &Path,
+    info: &Value,
+    q: usize,
+    day: usize,
+    propagate: bool,
+    briefs: &[&str],
+    arms: &[(&str, NarrativeSearch, bool)],
+) -> Result<Value> {
+    let digest = hash(fs::read(path)?);
     let scene = life::scene(q);
+    let mut m = SelectiveMemory::open(path, EntityProfile::new("Studio"))?;
+    m.set_associative_search(true, true)?;
+    m.set_associative_propagation(propagate)?;
+    m.set_memory_context_options(MemoryContextOptions {
+        max_episodes: 32,
+        episode_words: 100,
+        words: 8000,
+        token_budget: Some(BUDGET),
+        token_counter: tokens,
+        ..Default::default()
+    })?;
+    let mut all: [Vec<String>; 3] = Default::default();
+    let mut ids: [Vec<String>; 3] = Default::default();
+    let mut active = [false; 3];
+    let mut kept = [false; 3];
+    for row in info["log"].as_array().unwrap() {
+        let Some(r) = row["role"].as_u64().map(|n| n as usize) else {
+            continue;
+        };
+        let probe = row["probe"] == true;
+        if probe {
+            kept[r] = row["kept"] == true;
+        }
+        for t in m
+            .store
+            .traces
+            .values()
+            .filter(|t| t.observation_id.as_deref() == row["id"].as_str())
+        {
+            all[r].push(t.id.clone());
+            if probe {
+                ids[r].push(t.id.clone());
+                active[r] |=
+                    t.status == selmem::TraceStatus::Active && !t.suppressed && !t.personal.retired;
+            }
+        }
+    }
+    let mut phase = json!({"day":day,"book":digest,"kept":kept,"active":active});
+    for &name in briefs {
+        let prompt = query(&scene, q, name);
+        for &(arm, mode, enabled) in arms {
+            m.set_narrative_search(mode)?;
+            m.set_functional_equivalence(enabled)?;
+            phase[name][arm] = evaluate(&mut m, &scene, &prompt, &ids, &all)?;
+        }
+    }
+    Ok(phase)
+}
+pub fn run(dir: &Path, i: usize, propagate: bool, equivalence: bool) -> Result<()> {
+    let (q, _, _) = life::job(i);
     let info: Value = serde_json::from_slice(&fs::read(dir.join("life.json"))?)?;
     validate(&info, i)?;
     let mut phases = vec![];
     for (k, day) in life::DAYS.into_iter().enumerate() {
         let path = dir.join(format!("day-{day}.vault"));
-        let digest = hash(fs::read(&path)?);
-        if info["phases"][k]["hash"] != digest || info["phases"][k]["day"] != day {
+        let arms = ARMS.map(|(name, mode)| (name, mode, equivalence));
+        let phase = measure(&path, &info, q, day, propagate, &BRIEFS, &arms)?;
+        if info["phases"][k]["hash"] != phase["book"] || info["phases"][k]["day"] != day {
             return Err("checkpoint mismatch".into());
-        }
-        let mut m = SelectiveMemory::open(&path, EntityProfile::new("Studio"))?;
-        m.set_associative_search(true, true)?;
-        m.set_associative_propagation(propagate)?;
-        m.set_memory_context_options(MemoryContextOptions {
-            max_episodes: 32,
-            episode_words: 100,
-            words: 8000,
-            token_budget: Some(BUDGET),
-            token_counter: tokens,
-            ..Default::default()
-        })?;
-        let mut all: [Vec<String>; 3] = Default::default();
-        let mut ids: [Vec<String>; 3] = Default::default();
-        let mut active = [false; 3];
-        let mut kept = [false; 3];
-        for row in info["log"].as_array().unwrap() {
-            let Some(r) = row["role"].as_u64().map(|n| n as usize) else {
-                continue;
-            };
-            let probe = row["probe"] == true;
-            if probe {
-                kept[r] = row["kept"] == true;
-            }
-            for t in m
-                .store
-                .traces
-                .values()
-                .filter(|t| t.observation_id.as_deref() == row["id"].as_str())
-            {
-                all[r].push(t.id.clone());
-                if probe {
-                    ids[r].push(t.id.clone());
-                    active[r] |= t.status == selmem::TraceStatus::Active
-                        && !t.suppressed
-                        && !t.personal.retired;
-                }
-            }
-        }
-        let mut phase = json!({"day":day,"book":digest,"kept":kept,"active":active});
-        for name in BRIEFS {
-            let prompt = query(&scene, q, name);
-            for (arm, mode) in ARMS {
-                m.set_narrative_search(mode)?;
-                phase[name][arm] = evaluate(&mut m, &scene, &prompt, &ids, &all)?;
-            }
         }
         phases.push(phase);
     }
     let mut result = json!({"job":i,"phases":phases});
     if propagate {
         result["propagation"] = json!(true);
+    }
+    if equivalence {
+        result["equivalence"] = json!(true);
     }
     write(dir.join("readout.json"), &result)
 }

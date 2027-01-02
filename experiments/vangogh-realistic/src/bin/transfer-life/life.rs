@@ -3,7 +3,7 @@
 use super::*;
 #[allow(dead_code)]
 #[path = "../creative-transfer/diary.rs"]
-mod diary;
+pub(super) mod diary;
 
 pub const CASES: usize = 12;
 pub const CELLS: [(&str, usize); 9] = [
@@ -23,7 +23,7 @@ pub struct Scene {
     pub items: [&'static str; 3],
     pub brief: &'static str,
     pub notes: [&'static str; 3],
-    effects: [&'static str; 4],
+    pub(super) effects: [&'static str; 4],
 }
 pub fn scene(i: usize) -> Scene {
     let rows: Vec<_> = include_str!("scenes.txt")
