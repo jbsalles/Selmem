@@ -55,12 +55,20 @@ pub(crate) fn still_supported(
     profile: &EntityProfile,
     intent: &CreativeIntent,
 ) -> bool {
-    supports(store, profile, intent.hypothesis())
+    check_support(store, profile, intent.hypothesis(), true)
 }
 pub(super) fn supports(
     store: &MemoryStore,
     profile: &EntityProfile,
     h: &CreativeHypothesis,
+) -> bool {
+    check_support(store, profile, h, false)
+}
+fn check_support(
+    store: &MemoryStore,
+    profile: &EntityProfile,
+    h: &CreativeHypothesis,
+    executed: bool,
 ) -> bool {
     let source = |i: usize| {
         let t = store.traces.get(&h.sources[i])?;
@@ -70,16 +78,34 @@ pub(super) fn supports(
         Source::new(t, t, 0, 0, 0.).filter(|s| s.mask & (1 << h.facets[i]) != 0)
     };
     source(0).zip(source(1)).is_some_and(|(a, b)| {
+        if store.creative.profile == MemoryProfile::Adaptive
+            && store.creative.search_options.roles
+            && super::roles::relation(a.trace, b.trace) == Some(h.operation)
+        {
+            return true;
+        }
         operations(&a, &b, true)
             .iter()
             .any(|(op, _)| *op == h.operation)
+            || (executed
+                && h.operation == CreativeOperation::Analogy
+                && super::narrative::Model::build(store, profile)
+                    .and_then(|m| m.link(a.trace, b.trace))
+                    .is_some())
     })
+}
+
+fn independent(a: &Source<'_>, b: &Source<'_>) -> bool {
+    !same(a.trace, b.trace)
+        && !same(a.root, b.root)
+        && !same(a.root, b.trace)
+        && !same(b.root, a.trace)
 }
 
 fn relation(a: &Source<'_>, b: &Source<'_>) -> Option<(CreativeOperation, f32)> {
     use CreativeOperation::*;
     let (x, y) = (a.trace, b.trace);
-    if same(x, y) || same(a.root, b.root) || same(a.root, y) || same(b.root, x) {
+    if !independent(a, b) {
         return None;
     }
     if let Some((l, r)) = observed_effect(x).zip(observed_effect(y)) {
@@ -130,6 +156,17 @@ pub(crate) fn explore(
     mode: Search<'_>,
     now: u64,
 ) -> (Vec<CreativeIntent>, usize) {
+    explore_with(state, pool, mode, now, None, |_| {})
+}
+
+pub(crate) fn explore_with(
+    state: &State,
+    pool: &[Source<'_>],
+    mode: Search<'_>,
+    now: u64,
+    narrative: Option<&super::narrative::Model>,
+    select: impl FnOnce(&mut [CreativeIntent]),
+) -> (Vec<CreativeIntent>, usize) {
     let (night, wide, options) = match mode {
         Search::Night => (true, false, CreativeStrategy::default()),
         Search::Cycle => (true, true, CreativeStrategy::default()),
@@ -179,6 +216,27 @@ pub(crate) fn explore(
         let r = state.stats.cycles.wrapping_mul(509) as usize % anchors.len();
         anchors.rotate_left(r);
     }
+    // No new nightly hypotheses or new source text. Only already rendered
+    // sources compete. A direct lexical hit without a shared task facet can
+    // seed a second pass but cannot displace an existing operation.
+    let adaptive = !night && state.profile == MemoryProfile::Adaptive && options.compete;
+    let expand = adaptive && state.search_options.expand;
+    let roles = adaptive && state.search_options.roles;
+    let mut additional = Vec::new();
+    if expand && anchors.len() < 32 {
+        let mut secondary: Vec<_> = pool
+            .iter()
+            .enumerate()
+            .filter(|(_, a)| a.matched == 0 && a.relevance > 0.)
+            .collect();
+        secondary.sort_by(|(_, x), (_, y)| y.relevance.total_cmp(&x.relevance));
+        anchors.extend(secondary.into_iter().take(32 - anchors.len()));
+    }
+    let width = if expand {
+        512 / anchors.len().clamp(1, 32)
+    } else {
+        16
+    };
     for (i, a) in anchors.into_iter().take(if wide { 512 } else { 32 }) {
         let mut partners = Vec::new();
         let mut include = |j| {
@@ -215,10 +273,63 @@ pub(crate) fn explore(
         for k in 1..=16.min(n - 1) {
             include((i + k) % n);
         }
-        for j in partners {
+        // Spend unused comparisons after the legacy nominations. One
+        // representative per distinct core before repeats. An attested
+        // output/input chain outranks mere novelty here.
+        let legacy = if a.matched == 0 && !night {
+            0
+        } else {
+            partners.len()
+        };
+        if expand && partners.len() < width {
+            let mut used: BTreeSet<_> = partners
+                .iter()
+                .map(|&j| pool[j].trace.core.as_str())
+                .collect();
+            let mut rest = Vec::new();
+            for (j, b) in pool.iter().enumerate().take(128) {
+                if i == j || partners.contains(&j) || !independent(a, b) {
+                    continue;
+                }
+                let typed = roles && super::roles::relation(a.trace, b.trace).is_some();
+                let fresh = used.insert(&b.trace.core);
+                let distance = (a.mask ^ b.mask).count_ones();
+                rest.push((!typed, !fresh, std::cmp::Reverse(distance), j));
+            }
+            rest.sort_unstable();
+            partners.extend(rest.into_iter().take(width - partners.len()).map(|r| r.3));
+        }
+        for (index, j) in partners.into_iter().enumerate() {
             attempts += 1;
             let b = &pool[j];
-            let variants = operations(a, b, options.compete);
+            let extra = index >= legacy;
+            if (expand || roles)
+                && crate::core::self_model::facets_conflict(
+                    &a.trace.personal.scope_facets,
+                    &b.trace.personal.scope_facets,
+                )
+            {
+                continue;
+            }
+            let mut variants = operations(a, b, options.compete);
+            let learned = if roles && independent(a, b) {
+                super::roles::relation(a.trace, b.trace)
+            } else {
+                None
+            };
+            // A learned parallel can rescue an otherwise incompatible pair.
+            // It is still subject to the two distinct supported cue bits.
+            let parallel =
+                if adaptive && variants.is_empty() && learned.is_none() && independent(a, b) {
+                    narrative.and_then(|m| m.link(a.trace, b.trace))
+                } else {
+                    None
+                };
+            let learned = learned.or_else(|| parallel.map(|_| CreativeOperation::Analogy));
+            let added = learned.filter(|op| !variants.iter().any(|v| v.0 == *op));
+            if let Some(op) = added {
+                variants.push((op, parallel.map_or(0.88, |r| 0.55 + 0.33 * r.weight)));
+            }
             if variants.is_empty() {
                 continue;
             }
@@ -254,7 +365,8 @@ pub(crate) fn explore(
             for (op, coherence) in variants {
                 // In competition the incubation bonus belongs to the pair.
                 // Only an exact operation match earns incubation credit.
-                let link = linked.filter(|(h, _)| options.compete || h.operation == op);
+                let link = linked
+                    .filter(|(h, _)| added != Some(op) && (options.compete || h.operation == op));
                 let (x, y) = if let Some((h, reverse)) = link {
                     let k = usize::from(reverse);
                     (h.facets[k] as usize, h.facets[1 - k] as usize)
@@ -340,7 +452,12 @@ pub(crate) fn explore(
                         score /= 1. + 0.08 * (pref.attempts as f32).ln_1p();
                     }
                 }
-                ranked.push(CreativeIntent {
+                let target = if extra || added == Some(op) {
+                    &mut additional
+                } else {
+                    &mut ranked
+                };
+                target.push(CreativeIntent {
                     idea,
                     notes,
                     components,
@@ -383,6 +500,15 @@ pub(crate) fn explore(
         }
     }
 
+    if !additional.is_empty() {
+        additional.sort_by(|a, b| b.score.total_cmp(&a.score));
+        if let Some(first) = ranked.first() {
+            let op = first.hypothesis().operation;
+            additional.retain(|c| c.hypothesis().operation == op);
+        }
+        ranked.extend(additional);
+    }
+    select(&mut ranked);
     let mut seen = BTreeSet::new();
     ranked.retain(|p| {
         let [a, b] = p.notes;
@@ -482,6 +608,52 @@ fn operations(a: &Source<'_>, b: &Source<'_>, compete: bool) -> Vec<(CreativeOpe
 mod tests {
     use super::*;
     use crate::{EncodeInput, SelectiveMemory};
+    #[test]
+    fn expansion_keeps_the_winning_operation_and_respects_the_waking_cap() {
+        let mut m = SelectiveMemory::new(EntityProfile::new("Studio")).detach_clock();
+        m.profile.encode_threshold = 0.;
+        let ids: Vec<_> = (0..36)
+            .map(|i| {
+                let text = if i == 0 {
+                    "I lost a single copper lantern.".to_owned()
+                } else {
+                    format!("I repeat a single orchard rhythm in part {i}.")
+                };
+                let mut input = EncodeInput::observed(&text, &text);
+                input.source = "print";
+                input.self_relevance = 0.95;
+                m.live_with(input).trace_id.unwrap()
+            })
+            .collect();
+        let generate = |n: usize| {
+            ids.iter()
+                .enumerate()
+                .map(|(i, id)| {
+                    let t = &m.store.traces[id];
+                    Source::new(
+                        t,
+                        t,
+                        i + 1,
+                        if i < n { LIMIT } else { 0 },
+                        if i < n { 1. } else { 0. },
+                    )
+                    .unwrap()
+                })
+                .collect::<Vec<_>>()
+        };
+        let mut state = State::default();
+        let run = |s: &State, n| explore(s, &generate(n), Search::Wake(CreativeStrategy::all()), 0);
+        let (before, count) = run(&state, 1);
+        assert_eq!(count, 16);
+        state.search_options.expand = true;
+        let (after, count) = run(&state, 1);
+        assert_eq!(count, 35);
+        assert_eq!(before[0].idea.operation, after[0].idea.operation);
+        assert!(after.len() > before.len());
+        assert_eq!(run(&state, 36).1, 512);
+        state.profile = MemoryProfile::Minimal;
+        assert_eq!(run(&state, 1).1, 16);
+    }
     #[test]
     fn competition_can_displace_absence_and_evidence_can_reverse_the_choice() {
         let mut m = SelectiveMemory::new(EntityProfile::new("Studio"));

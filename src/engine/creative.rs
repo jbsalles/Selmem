@@ -1,4 +1,4 @@
-use crate::core::creative::{eligible, explore, Search, Source, MAX_TRIALS};
+use crate::core::creative::{eligible, explore_with, Search, Source, MAX_TRIALS};
 use crate::{
     ActionChoice, ActionEffect, CreativeDynamics, CreativeFocus, CreativeIntent, CreativeOperation,
     CreativePreference, CreativeStats, CreativeTransform, EncodeDecision, EncodeInput,
@@ -58,9 +58,74 @@ pub struct CreativePlan {
     pub intent: Option<CreativeIntent>,
     pub pairs_examined: usize,
     pub links_delivered: usize,
+    /// Opt-in, pre-render shortlist of (ordered sources, judgment multiplier).
+    pub pair_alternatives: Vec<([String; 2], f32)>,
 }
 
 impl SelectiveMemory {
+    /// Rebuild a read-only relation model from accessible episodes during creative recall.
+    pub fn set_narrative_search(&mut self, mode: crate::NarrativeSearch) -> Result<(), String> {
+        if self.sleep_in_progress() || self.mouth_held {
+            return Err("finish the current turn or night before changing search".into());
+        }
+        self.store.creative.search_options.narrative = mode;
+        Ok(())
+    }
+
+    /// Session-only Adaptive readout switches. Expansion adds candidates.
+    /// Roles allow substitution from observed effects and common partners.
+    /// Neither switch records outcomes or changes the sleep schedule.
+    pub fn set_associative_search(&mut self, expand: bool, roles: bool) -> Result<(), String> {
+        if self.sleep_in_progress() || self.mouth_held {
+            return Err("finish the current turn or night before changing search".into());
+        }
+        self.store.creative.search_options = crate::core::creative::roles::SearchOptions {
+            expand,
+            roles,
+            ..self.store.creative.search_options
+        };
+        Ok(())
+    }
+
+    /// Opt in to session-local pair learning. Turning this off clears the
+    /// bindings. The original book and trial ledger remain unchanged.
+    pub fn set_pair_judgment(&mut self, enabled: bool) -> Result<(), String> {
+        if self.sleep_in_progress() || self.mouth_held {
+            return Err("finish the current turn or night before changing pair judgment".into());
+        }
+        let p = &mut self.store.creative.pair_trials;
+        if enabled {
+            p.get_or_insert_with(Default::default);
+        } else {
+            *p = None;
+        }
+        Ok(())
+    }
+
+    /// Restore provenance in chronological order from a trusted host's
+    /// executed-intent log. The host supplies IDs only, never the reward.
+    /// The v3 book authenticates neither the log nor its source assignments.
+    pub fn bind_pair_trial(
+        &mut self,
+        source: &str,
+        observation: &str,
+        ids: [String; 2],
+    ) -> Result<(), String> {
+        if self.sleep_in_progress() || self.mouth_held {
+            return Err("finish the current turn or night before restoring provenance".into());
+        }
+        let key = trial_key(source, observation);
+        let state = &mut self.store.creative;
+        if ids[0] == ids[1] || !state.trials.contains_key(&key) {
+            return Err("expected distinct sources and an admitted trial".into());
+        }
+        state
+            .pair_trials
+            .as_mut()
+            .ok_or("pair judgment disabled")?
+            .bind(key, ids)
+    }
+
     pub fn memory_profile(&self) -> crate::MemoryProfile {
         self.store.creative.profile
     }
@@ -225,6 +290,7 @@ impl SelectiveMemory {
             intent: None,
             pairs_examined: 0,
             links_delivered: 0,
+            pair_alternatives: Vec::new(),
         };
         let Some(strategy) = variant else {
             return finish(plan);
@@ -255,11 +321,22 @@ impl SelectiveMemory {
                 Source::new(t, r, i + 1, matched, relevance)
             })
             .collect();
-        let (ranked, pairs) = explore(
+        let narrative = crate::core::creative::narrative::Model::build(&self.store, &self.profile);
+        let (ranked, pairs) = explore_with(
             &self.store.creative,
             &sources,
             explore_for.map_or(Search::Wake(strategy), |q| Search::Adaptive(strategy, q)),
             crate::now_secs(),
+            narrative.as_ref(),
+            |candidates| {
+                if request.select_intent && pool.functional_pair.is_none() {
+                    if let Some(judge) =
+                        crate::core::creative::pairs::Judge::new(&self.store, &self.profile)
+                    {
+                        judge.rerank(&self.store, candidates, &mut plan.pair_alternatives);
+                    }
+                }
+            },
         );
         plan.pairs_examined = pairs;
         plan.candidates = ranked.len();
@@ -338,9 +415,7 @@ impl SelectiveMemory {
         }
         let _clock = self.enter_clock();
         let id = input.observation_id.ok_or("missing trial observation")?;
-        let key = crate::util::sha256::hex(
-            format!("{}:{}{}", input.source.len(), input.source, id).as_bytes(),
-        );
+        let key = trial_key(input.source, id);
         let state = &self.store.creative;
         if state.trials.contains_key(&key) || state.trials.len() >= MAX_TRIALS {
             return Err("creative trial already credited or ledger full".into());
@@ -352,6 +427,9 @@ impl SelectiveMemory {
         let accepted = choice.accepted;
         let d = self.record_action_result(input, context, effect, Some(choice), excerpt)?;
         if d.kept && d.kept_n == 1 {
+            if let Some(index) = &mut self.store.creative.pair_trials {
+                index.bind(key.clone(), intent.hypothesis().sources.clone())?;
+            }
             self.store.creative.reward(intent, key, accepted);
         }
         Ok(d)
@@ -408,4 +486,8 @@ impl SelectiveMemory {
         report.retained = self.store.creative.ideas.len();
         Ok(report)
     }
+}
+
+fn trial_key(source: &str, id: &str) -> String {
+    crate::util::sha256::hex(format!("{}:{}{}", source.len(), source, id).as_bytes())
 }

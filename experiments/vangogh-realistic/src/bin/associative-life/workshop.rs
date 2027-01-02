@@ -51,6 +51,7 @@ pub fn choose(
     m: &mut SelectiveMemory,
     query: &str,
     dense: bool,
+    audit: bool,
 ) -> (Option<CreativeIntent>, Value) {
     let plan = m.plan_creative_with(
         query,
@@ -65,6 +66,12 @@ pub fn choose(
     );
     assert!(tokens(&plan.output.context.text) <= BUDGET);
     let Some(intent) = plan.intent else {
+        if audit {
+            return (
+                None,
+                json!({"query":query,"pass":false,"abstain":true,"examined":plan.pairs_examined,"candidates":plan.candidates,"delivered":plan.delivered_ids.len()}),
+            );
+        }
         return (None, json!({"query":query,"pass":false,"abstain":true}));
     };
     let hyp = intent.hypothesis();
@@ -73,13 +80,42 @@ pub fn choose(
         .each_ref()
         .map(|id| plate(&m.store.traces[id].core));
     let mask = print(hyp.operation, a, b);
-    let result = json!({"query":query,"sources":hyp.sources,"op":format!("{:?}",hyp.operation),"cached":intent.from_rumination(),"plates":[a,b],"mask":mask,"ink":mask.count_ones(),"pass":pass(mask,dense),"abstain":false});
+    let mut result = json!({"query":query,"sources":hyp.sources,"op":format!("{:?}",hyp.operation),"cached":intent.from_rumination(),"plates":[a,b],"mask":mask,"ink":mask.count_ones(),"pass":pass(mask,dense),"abstain":false});
+    // Counterfactual inspection is strictly after selection. Never return
+    // these outcomes to the learner or to a later training session.
+    if !plan.pair_alternatives.is_empty() {
+        let mut supported = 0;
+        let mut feasible = false;
+        let mut stencils = std::collections::BTreeSet::new();
+        let mut distinct = std::collections::BTreeSet::new();
+        for (pair, factor) in &plan.pair_alternatives {
+            let [x, y] = pair.each_ref().map(|id| plate(&m.store.traces[id].core));
+            let mut ids = pair.each_ref();
+            ids.sort();
+            distinct.insert(ids);
+            stencils.insert(print(hyp.operation, x, y));
+            feasible |= pass(print(hyp.operation, x, y), dense);
+            supported += usize::from(*factor != 1.);
+        }
+        if audit {
+            result["unique_pairs"] = json!(distinct.len());
+            result["candidates"] = json!(plan.candidates);
+            result["delivered"] = json!(plan.delivered_ids.len());
+            result["stencils"] = json!(stencils.len());
+            result["examined"] = json!(plan.pairs_examined);
+            result["ranking_hash"] =
+                json!(hash(serde_json::to_vec(&plan.pair_alternatives).unwrap()));
+        }
+        result["shortlist"] = json!(plan.pair_alternatives.len());
+        result["adjusted"] = json!(supported);
+        result["feasible"] = json!(feasible);
+    }
     (Some(intent), result)
 }
 pub fn practice(books: &mut [SelectiveMemory; 2], day: usize, dense: bool) -> Result<Value> {
     let [learner, witness] = books;
     let query = PRACTICE[(day / 7 - 1) % PRACTICE.len()];
-    let (intent, mut result) = choose(learner, query, dense);
+    let (intent, mut result) = choose(learner, query, dense, false);
     result["day"] = json!(day);
     result["credited"] = json!(false);
     let Some(intent) = intent else {

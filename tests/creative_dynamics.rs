@@ -402,3 +402,52 @@ fn strategy_is_opt_in_and_does_not_override_a_tiny_budget() {
             .text
     );
 }
+
+#[test]
+fn pair_judgment_follows_admitted_trials_and_is_session_local() {
+    let path = std::env::temp_dir().join(format!("pair-credit-{}.vault", std::process::id()));
+    let mut m = SelectiveMemory::new(profile());
+    populate(&mut m);
+    let intent = m.plan_creative(QUERY, request(), str::len).intent.unwrap();
+    let ids = intent.hypothesis().sources.clone();
+    m.set_pair_judgment(true).unwrap();
+    assert!(m
+        .bind_pair_trial("plate-experiment", "a", ids.clone())
+        .is_err());
+    assert!(trial(&mut m, &intent, "a", true).unwrap());
+    assert!(m
+        .bind_pair_trial("plate-experiment", "a", [ids[1].clone(), ids[0].clone()])
+        .is_err());
+    assert!(m
+        .bind_pair_trial("plate-experiment", "a", ids.clone())
+        .is_ok());
+    assert_eq!(m.creative_stats().trials, 1);
+    let on = m.plan_creative(QUERY, request(), str::len);
+    assert!(on
+        .pair_alternatives
+        .iter()
+        .any(|(pair, w)| pair == &ids && *w > 1.));
+    m.path = Some(path.clone());
+    m.save().unwrap();
+    let mut restored = SelectiveMemory::open(&path, profile()).unwrap();
+    std::fs::remove_file(path).unwrap();
+    assert!(restored
+        .plan_creative(QUERY, request(), str::len)
+        .pair_alternatives
+        .is_empty());
+    restored.set_pair_judgment(true).unwrap();
+    restored
+        .bind_pair_trial("plate-experiment", "a", ids)
+        .unwrap();
+    assert_eq!(
+        restored
+            .plan_creative(QUERY, request(), str::len)
+            .pair_alternatives,
+        on.pair_alternatives
+    );
+    restored.set_pair_judgment(false).unwrap();
+    assert!(restored
+        .plan_creative(QUERY, request(), str::len)
+        .pair_alternatives
+        .is_empty());
+}

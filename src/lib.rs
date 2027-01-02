@@ -70,7 +70,7 @@ pub mod util;
 mod engine;
 pub use core::creative::{
     ActivationAudit, CreativeDynamics, CreativeHypothesis, CreativeIntent, CreativeOperation,
-    CreativePreference, CreativeStats, MemoryMechanisms, MemoryProfile,
+    CreativePreference, CreativeStats, MemoryMechanisms, MemoryProfile, NarrativeSearch,
 };
 pub use core::self_model::{
     ActionChoice, ActionEffect, ActionLearning, Appraisal, ContextFacet, ScopeStatus, SelfEvidence,

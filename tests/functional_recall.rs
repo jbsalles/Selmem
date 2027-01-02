@@ -112,6 +112,8 @@ fn candidate_score(m: &mut SelectiveMemory, id: &str) -> f32 {
 #[test]
 fn the_age_adjustment_requires_personal_support_and_respects_cuts() {
     let mut m = book();
+    // Compare both profiles at the same instant even across a wall-clock tick.
+    m.clock.origin_real = 4_000_000_000;
     let source = add(&mut m, "hall", A);
     let plain = add(
         &mut m,
@@ -306,4 +308,157 @@ fn a_new_interpretation_cannot_corroborate_itself() {
     assert_eq!(p.detail, "velorin");
     assert!(m.suppress(&support));
     assert_eq!(audit(&mut m, &x).reinterpretation, 0.);
+}
+
+#[test]
+fn action_roles_follow_accepted_tradeoffs_across_unrelated_vocabulary() {
+    use selmem::{ActionChoice, ActionEffect};
+    for flipped in [false, true] {
+        let mut m = book();
+        m.clock.origin_real = 4_000_000_000;
+        let mut record = |action: &str, outcome: &str, benefit: &str| {
+            let text = format!("{action}. {outcome}.");
+            let mut input = EncodeInput::observed(&text, &text);
+            input.source = "studio";
+            input.permanence = 0.95;
+            input.self_relevance = 0.95;
+            let choice = ActionChoice {
+                benefit: benefit.into(),
+                cost: "time".into(),
+                alternative: "waiting".into(),
+                accepted: true,
+            };
+            m.record_action_result(
+                input,
+                "performance",
+                ActionEffect::new(action, outcome),
+                Some(choice),
+                &text,
+            )
+            .unwrap()
+            .trace_id
+            .unwrap()
+        };
+        let a = record("Opening museum shutters", "a pulsing pattern", "attention");
+        let b = record(
+            "Tuning copper bells",
+            "resonant chords",
+            if flipped { "comfort" } else { "attention" },
+        );
+        let c = record(
+            "Sliding velvet curtains",
+            "soft shadows",
+            if flipped { "attention" } else { "comfort" },
+        );
+        let q = "Design a museum display about the shutters.";
+        let fact = "What happened after opening museum shutters?";
+        let before = read(&mut m, fact).to_json();
+        m.set_associative_search(true, true).unwrap();
+        assert_eq!(before, read(&mut m, fact).to_json());
+        let target = if flipped { c } else { b };
+        let ctx = read(&mut m, q);
+        assert_eq!(
+            ctx.creative_pair,
+            Some([a, target.clone()]),
+            "{}",
+            ctx.to_json()
+        );
+        assert!(ctx
+            .creative_workspace
+            .unwrap()
+            .text
+            .contains("carry the shared relationship"));
+        assert!(m.suppress(&target));
+        assert!(!read(&mut m, q)
+            .to_json()
+            .contains("carry the shared relationship"));
+    }
+}
+
+#[test]
+fn narrative_partner_follows_continuations_with_the_same_bag_of_words() {
+    use selmem::NarrativeSearch;
+    for swap in [false, true] {
+        let mut m = book();
+        m.clock.origin_real = 4_000_000_000;
+        let a = add(
+            &mut m,
+            "hall",
+            "When museum shutters opened, white spots danced.",
+        );
+        let b = add(
+            &mut m,
+            "sound",
+            "The copper bells resonated and birds scattered.",
+        );
+        let c = add(
+            &mut m,
+            "motion",
+            "Blue ribbons floated and spectators applauded.",
+        );
+        for (i, s) in [
+            "The sails turned and ropes snapped.",
+            "The clouds thickened and streets darkened.",
+            "The conductor paused and players rested.",
+            "The train stopped and passengers departed.",
+            "The handle broke and water spilled.",
+            "The ice melted and rivers flooded.",
+            "When shutters moved, lanterns flashed brightly.",
+            "When shutters closed, mirrors flashed briefly.",
+        ]
+        .iter()
+        .enumerate()
+        {
+            add(&mut m, &format!("scene-{i}"), s);
+        }
+        let mut tails = [
+            "lights flashed outside",
+            "screens flashed again",
+            "guests danced slowly",
+            "children danced nearby",
+        ];
+        if swap {
+            tails.rotate_left(2);
+        }
+        for (i, (start, end)) in [
+            "bells sounded",
+            "bells chimed",
+            "ribbons twisted",
+            "ribbons fluttered",
+        ]
+        .into_iter()
+        .zip(tails)
+        .enumerate()
+        {
+            add(
+                &mut m,
+                &format!("event-{i}"),
+                &format!("When {start}, {end}."),
+            );
+        }
+        let query = "Design a museum display about white silhouettes.";
+        let fact = "What happened at the museum?";
+        let before = read(&mut m, fact).to_json();
+        m.set_associative_search(true, true).unwrap();
+        m.set_narrative_search(NarrativeSearch::SharedOnly).unwrap();
+        let stats = m.creative_stats();
+        let weak = read(&mut m, "Design a museum display about silhouettes.");
+        assert!(weak.creative_workspace.is_none());
+        let ctx = read(&mut m, query);
+        let target = if swap { c } else { b };
+        assert_eq!(
+            ctx.creative_pair,
+            Some([a, target.clone()]),
+            "{}",
+            ctx.to_json()
+        );
+        let ws = ctx.creative_workspace.as_ref().unwrap();
+        assert!(ws
+            .text
+            .contains("Could the two processes lead to a similar result"));
+        assert_eq!(before, read(&mut m, fact).to_json());
+        assert_eq!(stats, m.creative_stats());
+        assert!(m.suppress(&target));
+        assert!(!read(&mut m, query).to_json().contains(&target));
+    }
 }

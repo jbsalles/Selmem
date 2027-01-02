@@ -131,10 +131,35 @@ impl SelectiveMemory {
                     && words(&t.gist) <= o.episode_words
             })
         };
+        // A reviewed partner can lack lexical relevance to the brief. Only
+        // admit the partner of a grounded, delivered action. The ordinary
+        // access, suppression, scope and delivery checks below still apply.
+        let search = &store.creative.search_options;
+        let narrative = adaptive
+            .then(|| crate::core::creative::narrative::Model::build(store, &profile))
+            .flatten();
+        let bridge = base.creative_pair.as_ref().and_then(|[a, b]| {
+            (adaptive
+                && search.expand
+                && allowed(a)
+                && allowed(b)
+                && dump
+                    .candidates
+                    .iter()
+                    .any(|r| r.trace_id == *a && r.is_eligible() && r.anchor > 0.)
+                && ((search.roles
+                    && crate::core::creative::roles::relation(&store.traces[a], &store.traces[b])
+                        .is_some())
+                    || narrative
+                        .as_ref()
+                        .and_then(|m| m.link(&store.traces[a], &store.traces[b]))
+                        .is_some_and(|l| l.shared)))
+            .then_some(b)
+        });
         let candidates: Vec<_> = dump
             .candidates
             .iter()
-            .filter(|r| r.is_eligible())
+            .filter(|r| r.is_eligible() || bridge == Some(&r.trace_id))
             .take(512)
             .filter(|r| allowed(&r.trace_id))
             .take(if creative { 256 } else { 64 })
@@ -305,10 +330,31 @@ impl SelectiveMemory {
                     .eq([a, b])
                 {
                     let history = &dump.associative_potential;
-                    if let Some((x, y)) = history.get(a).zip(history.get(b)) {
+                    let relation = store
+                        .creative
+                        .search_options
+                        .roles
+                        .then(|| {
+                            crate::core::creative::roles::relation(
+                                &store.traces[a],
+                                &store.traces[b],
+                            )
+                        })
+                        .flatten();
+                    if let Some(op) = relation {
+                        pool.functional_pair = Some(format!(
+                            "[1] observed process + [2] observed process. Could we {}?",
+                            op.instruction()
+                        ));
+                    } else if let Some(link) = narrative
+                        .as_ref()
+                        .and_then(|m| m.link(&store.traces[a], &store.traces[b]))
+                    {
+                        pool.functional_pair = Some(link.prompt());
+                    } else if let Some((x, y)) = history.get(a).zip(history.get(b)) {
                         if super::functional::complementary(x, y) {
-                            pool.functional_pair =
-                                Some([x, y].map(|p| format!("‘{}’ with ‘{}’", p.cue, p.detail)));
+                            let [a, b] = [x, y].map(|p| format!("‘{}’ with ‘{}’", p.cue, p.detail));
+                            pool.functional_pair=Some(format!("[1] {a} + [2] {b}. These cues recur in prior observations. Could the effect in one note supply an input to the other?"));
                         }
                     }
                 }

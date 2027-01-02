@@ -1,6 +1,8 @@
 //! Offline, paired associative learning experiment. See ASSOCIATIVE-LIFE.md.
 #[path = "../creative-transfer/diary.rs"]
 mod diary;
+mod exploration;
+mod judgment;
 mod readout;
 mod report;
 mod workshop;
@@ -133,6 +135,10 @@ fn process(cmd: &str, dir: &Path, i: usize) -> Result<()> {
 }
 
 fn run(dir: &Path, workers: usize) -> Result<()> {
+    distribute(dir, workers, "job", &[dir])?;
+    report::write(dir)
+}
+fn distribute(dir: &Path, workers: usize, cmd: &str, paths: &[&Path]) -> Result<()> {
     if !(1..=32).contains(&workers) {
         return Err("workers must be between 1 and 32".into());
     }
@@ -150,8 +156,8 @@ fn run(dir: &Path, workers: usize) -> Result<()> {
                     break true;
                 }
                 if !std::process::Command::new(&exe)
-                    .arg("job")
-                    .arg(dir)
+                    .arg(cmd)
+                    .args(paths)
                     .arg(i.to_string())
                     .status()
                     .is_ok_and(|s| s.success())
@@ -167,17 +173,44 @@ fn run(dir: &Path, workers: usize) -> Result<()> {
     if !success {
         return Err("incomplete run".into());
     }
-    report::write(dir)
+    Ok(())
 }
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
-    match args.as_slice(){
-   [c,d] if c=="run"=>run(Path::new(d),4),
-   [c,d,n] if c=="run"=>run(Path::new(d),n.parse()?),
-   [c,d] if c=="report"=>report::write(Path::new(d)),
-   [c,d,i] if matches!(c.as_str(),"job"|"score"|"pairs"|"train")=>process(c,Path::new(d),i.parse()?),
-   _=>Err("usage: associative-life run NEW_DIR [WORKERS] | report DIR | job|train|score|pairs DIR INDEX".into())
- }
+    match args.as_slice() {
+        [c,d,o] if c=="narrative"=>{
+            let out=Path::new(o);
+            distribute(out,8,"narrative-job",&[Path::new(d),out])?;
+            exploration::narrative_report(out)
+        }
+        [c,d,o,i] if c=="narrative-job"=>{
+            judgment::replay(Path::new(d),Path::new(o),i.parse()?,&exploration::NARRATIVE)
+        }
+        [c,o] if c=="narrative-report"=>exploration::narrative_report(Path::new(o)),
+        [c, d, o] if c == "explore" => {
+            let out = Path::new(o);
+            distribute(out, 8, "explore-job", &[Path::new(d), out])?;
+            exploration::report(out)
+        }
+        [c, d, o, i] if c == "explore-job" => {
+            judgment::replay(Path::new(d), Path::new(o), i.parse()?, &exploration::ARMS)
+        }
+        [c, o] if c == "explore-report" => exploration::report(Path::new(o)),
+        [c, d, o] if c == "judge" => judgment::run(Path::new(d), Path::new(o)),
+        [c, d, o, i] if c == "judge-job" => judgment::one(Path::new(d), Path::new(o), i.parse()?),
+        [c, o] if c == "judge-report" => judgment::report(Path::new(o)),
+        [c, d] if c == "run" => run(Path::new(d), 4),
+        [c, d, n] if c == "run" => run(Path::new(d), n.parse()?),
+        [c, d] if c == "report" => report::write(Path::new(d)),
+        [c, d, i] if matches!(c.as_str(), "job" | "score" | "pairs" | "train") => {
+            process(c, Path::new(d), i.parse()?)
+        }
+        _ => Err(concat!(
+            "usage: associative-life narrative DIR NEW_OUT | narrative-report OUT | explore DIR NEW_OUT | explore-report OUT | judge DIR NEW_OUT | judge-report OUT | ",
+            "run NEW_DIR [WORKERS] | report DIR | job|train|score|pairs DIR INDEX"
+        )
+        .into()),
+    }
 }
 
 #[cfg(test)]

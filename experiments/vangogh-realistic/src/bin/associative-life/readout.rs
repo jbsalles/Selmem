@@ -125,17 +125,18 @@ fn pilot(m: &mut SelectiveMemory, query: &str, notes: [&str; 2]) -> Result<Value
     Ok(out)
 }
 
-fn evaluate(
+pub(super) fn evaluate(
     m: &mut SelectiveMemory,
     query: &str,
     notes: [&str; 2],
     dense: bool,
     practice: &[Value],
+    audit: bool,
 ) -> Result<Value> {
     let before = m.creative_stats();
     let mut probes = vec![];
     for q in PROBES {
-        let (_, mut p) = workshop::choose(m, q, dense);
+        let (_, mut p) = workshop::choose(m, q, dense, audit);
         p["seen_pair"] = json!(
             p["sources"].is_array()
                 && practice.iter().any(|v| v["sources"] == p["sources"]
@@ -199,9 +200,9 @@ pub fn score(dir: &Path, i: usize) -> Result<Value> {
             }
             if j == 0 {
                 let mut n = neutral(dir, &raw, &m)?;
-                phase["neutral"] = evaluate(&mut n, query, notes, dense, &practice)?;
+                phase["neutral"] = evaluate(&mut n, query, notes, dense, &practice, false)?;
             }
-            phase[arm] = evaluate(&mut m, query, notes, dense, &practice)?;
+            phase[arm] = evaluate(&mut m, query, notes, dense, &practice, false)?;
         }
     }
     Ok(run)

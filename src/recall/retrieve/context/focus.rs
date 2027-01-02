@@ -398,7 +398,7 @@ struct Lens {
 }
 
 pub struct FocusedPool {
-    pub(crate) functional_pair: Option<[String; 2]>,
+    pub(crate) functional_pair: Option<String>,
     pool: CreativePool,
     lenses: Vec<Lens>,
     task: u16,
@@ -500,8 +500,8 @@ impl FocusedPool {
             let s = lens.signal;
             let matched = s.mask & self.task;
             if i == 1 && prior.first() == Some(&0) && policy.recombine && policy.abstract_relations {
-                if let Some([a,b]) = &self.functional_pair {
-                    note.push_str(&format!("\nImagined link (not evidence): [1] {a} + [2] {b}. These cues recur in prior observations. Could the effect in one note supply an input to the other? Check both against the brief."));
+                if let Some(link) = &self.functional_pair {
+                    note.push_str(&format!("\nImagined link (not evidence): {link} Check both against the brief."));
                     flags[i].combination = true;
                     used.extend([0,1]);
                 }

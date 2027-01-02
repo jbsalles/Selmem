@@ -3,12 +3,16 @@
 mod activation;
 mod codec;
 mod levels;
+pub(crate) mod narrative;
+pub use narrative::NarrativeSearch;
+pub(crate) mod pairs;
 mod profile;
+pub(crate) mod roles;
 pub(crate) use activation::activate;
 pub use activation::ActivationAudit;
 pub use profile::{MemoryMechanisms, MemoryProfile};
 mod search;
-pub(crate) use search::{eligible, explore, still_supported, Search, Source};
+pub(crate) use search::{eligible, explore, explore_with, still_supported, Search, Source};
 
 use crate::{MemoryTrace, TrackedMap};
 
@@ -180,6 +184,8 @@ pub(crate) struct State {
     pub ideas: TrackedMap<CreativeHypothesis>,
     // Only digests of stable source/observation pairs, never excerpts.
     pub trials: TrackedMap<String>,
+    pub pair_trials: Option<pairs::Bindings>,
+    pub search_options: roles::SearchOptions,
 }
 
 impl Default for State {
@@ -194,6 +200,8 @@ impl Default for State {
             stats: Default::default(),
             ideas: Default::default(),
             trials: Default::default(),
+            pair_trials: None,
+            search_options: Default::default(),
         }
     }
 }
@@ -254,6 +262,9 @@ impl State {
     }
 
     pub fn forget(&mut self, id: &str) {
+        if let Some(index) = &mut self.pair_trials {
+            index.forget(id);
+        }
         let dropped: Vec<_> = self
             .ideas
             .iter()

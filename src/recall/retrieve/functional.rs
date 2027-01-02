@@ -117,8 +117,111 @@ pub(super) fn propose(
         return None;
     }
     let topic = token_set(&super::transfer_terms(query));
+    let search = &store.creative.search_options;
+    let leader = ranked.iter().find(|r| r.is_eligible())?.score;
+    if search.roles {
+        // A direct, attested relation needs no repeated word in the brief.
+        // Require a relevant first observation and keep the standard review.
+        let brief = token_set(query);
+        let mut keys = BTreeSet::new();
+        let effects: Vec<_> = ranked
+            .iter()
+            .filter(|r| r.is_eligible() || (search.expand && r.anchor == 0.))
+            .take(256)
+            .filter_map(|r| {
+                let t = &store.traces[&r.trace_id];
+                crate::core::self_model::observed_effect(t)?;
+                let text = evidence(t)?;
+                let n = text.split_whitespace().count();
+                if t.channel != crate::Channel::Selfhood
+                    || t.personal.evidence != crate::SelfEvidence::Observation
+                    || !crate::core::creative::eligible(store, profile, t)
+                    || crate::core::self_model::facets_conflict(
+                        &t.personal.scope_facets,
+                        delivery.observed_facets,
+                    )
+                    || delivery.transfer_fit(t, query) > 0.
+                    || echo(&brief, t)
+                    || n > options.episode_words
+                    || !keys.insert(key(t))
+                {
+                    return None;
+                }
+                Some((r, t, n, token_set(text)))
+            })
+            .take(16)
+            .collect();
+        for (r, a, n, x) in &effects {
+            if !r.is_eligible() || r.anchor <= 0. || r.score < 0.5 * leader {
+                continue;
+            }
+            for (s, b, k, y) in &effects {
+                if (!search.expand && s.anchor <= 0.)
+                    || n + k > options.words
+                    || token_similarity(x, y) >= 0.25
+                    || crate::core::creative::roles::relation(a, b).is_none()
+                {
+                    continue;
+                }
+                chosen.retain(|id| id != &a.id);
+                chosen.insert(0, a.id.clone());
+                chosen.truncate(cap);
+                return Some(b.id.clone());
+            }
+        }
+    }
     let mut seen = BTreeSet::new();
-    let pool: Vec<_> = ranked
+    let narrative = crate::core::creative::narrative::Model::build(store, profile);
+    if let Some(model) = &narrative {
+        // Only a missing continuation independently predicted from both
+        // inputs can nominate a partner below the ordinary relevance cutoff.
+        let brief = token_set(query);
+        let mut keys = BTreeSet::new();
+        let candidates: Vec<_> = ranked
+            .iter()
+            .filter(|r| r.is_eligible() || (search.expand && r.anchor == 0.))
+            .take(256)
+            .filter_map(|r| {
+                let t = &store.traces[&r.trace_id];
+                if !model.predicts(t)
+                    || crate::core::self_model::facets_conflict(
+                        &t.personal.scope_facets,
+                        delivery.observed_facets,
+                    )
+                    || delivery.transfer_fit(t, query) > 0.
+                    || echo(&brief, t)
+                {
+                    return None;
+                }
+                let text = evidence(t)?;
+                let n = text.split_whitespace().count();
+                if n > options.episode_words || !keys.insert(key(t)) {
+                    return None;
+                }
+                Some((r, t, n, token_set(text)))
+            })
+            .take(32)
+            .collect();
+        for (r, a, n, x) in candidates
+            .iter()
+            .filter(|(r, _, _, _)| r.is_eligible() && r.anchor > 0. && r.score >= 0.5 * leader)
+            .take(16)
+        {
+            for (_, b, k, y) in &candidates {
+                if n + k > options.words
+                    || token_similarity(x, y) >= 0.25
+                    || !model.link(a, b).is_some_and(|l| l.shared)
+                {
+                    continue;
+                }
+                chosen.retain(|id| id != &r.trace_id);
+                chosen.insert(0, a.id.clone());
+                chosen.truncate(cap);
+                return Some(b.id.clone());
+            }
+        }
+    }
+    let mut pool: Vec<_> = ranked
         .iter()
         .filter(|r| r.is_eligible() && r.anchor > 0.)
         .take(256)
@@ -147,10 +250,26 @@ pub(super) fn propose(
                 words,
             })
         })
-        .take(32)
+        .take(if search.expand { 96 } else { 32 })
         .collect();
+    if search.expand && pool.len() > 32 {
+        // Reserve a first seat for each independently learned cue before
+        // allocating repeats. Stable ties retain the original relevance rank.
+        let mut counts = std::collections::BTreeMap::new();
+        let mut ordered: Vec<_> = pool
+            .into_iter()
+            .map(|c| {
+                let count = counts.entry(&c.potential.cue).or_insert(0);
+                *count += 1;
+                (*count, c)
+            })
+            .collect();
+        ordered.sort_by_key(|(n, _)| *n);
+        pool = ordered.into_iter().take(32).map(|(_, c)| c).collect();
+        pool.sort_by(|x, y| y.score.total_cmp(&x.score));
+    }
+    let judge = crate::core::creative::pairs::Judge::new(store, profile);
     let mut best = None;
-    let leader = ranked.iter().find(|r| r.is_eligible())?.score;
     for (i, a) in pool.iter().enumerate() {
         for b in &pool[i + 1..] {
             if !complementary(a.potential, b.potential) || !distinct(a, b) {
@@ -171,7 +290,16 @@ pub(super) fn propose(
             if relevance < 0.5 * leader {
                 continue;
             }
-            let score = relevance * support;
+            let role_gain = narrative
+                .as_ref()
+                .and_then(|m| m.link(a.trace, b.trace))
+                .map_or(1., |r| 1. + r.weight);
+            let score = relevance
+                * role_gain
+                * support
+                * judge
+                    .as_ref()
+                    .map_or(1., |j| j.factor(a.trace, b.trace, None));
             if best.as_ref().map_or(true, |(s, _, _)| score > *s) {
                 best = Some((score, &a.trace.id, &b.trace.id));
             }
