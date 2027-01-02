@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 #[derive(Default)]
 pub(crate) struct SearchOptions {
     pub expand: bool,
+    pub propagate: bool,
     pub roles: bool,
     pub narrative: super::NarrativeSearch,
 }

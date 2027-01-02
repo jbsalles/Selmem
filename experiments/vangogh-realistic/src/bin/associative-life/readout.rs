@@ -208,35 +208,6 @@ pub fn score(dir: &Path, i: usize) -> Result<Value> {
     Ok(run)
 }
 
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn pair_cut_preserves_source_pair_and_birth() -> Result<()> {
-        let line = "creative-hypothesis a,b 2 3 4 0.1 0.2 0.3 0.4 800 6 3 201\n";
-        let (body, n) = without_pairs(line)?;
-        assert_eq!(n, 1);
-        assert_eq!(
-            body,
-            "creative-hypothesis a,b 2 3 4 0.1 0.2 0.3 0.4 800 0 0 201\n"
-        );
-        assert_eq!(without_pairs(&body)?, (body, 0));
-        assert!(without_pairs("creative-hypothesis a,b 0 0").is_err());
-        Ok(())
-    }
-    use super::*;
-    #[test]
-    fn requires_both_numbered_notes() {
-        let s="[9] Blue ink.\n[2 linked to 1] Old map.\n[1] Lamp.\nImagined link (not evidence): [2] x + [9] y.";
-        assert!(linked(s, ["Blue ink.", "Old map."]));
-        assert!(!linked(s, ["Lamp.", "Old map."]));
-        assert!(!linked(s, ["Blue ink.", "Old map. New line."]));
-    }
-    #[test]
-    fn no_training_prompt_is_a_probe() {
-        assert!(PROBES.iter().all(|q| !workshop::PRACTICE.contains(q)));
-    }
-}
-
 // Additional direct intervention. Removing pair counters also removes the
 // curiosity discount for repeated use. The global operation preferences stay.
 fn without_pairs(raw: &str) -> Result<(String, usize)> {
@@ -301,4 +272,33 @@ pub fn pairs(dir: &Path, i: usize) -> Result<Value> {
         out.push(json!({"day":day,"book":digest,"cleared":cleared,"pilot":p}));
     }
     Ok(json!(out))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn pair_cut_preserves_source_pair_and_birth() -> Result<()> {
+        let line = "creative-hypothesis a,b 2 3 4 0.1 0.2 0.3 0.4 800 6 3 201\n";
+        let (body, n) = without_pairs(line)?;
+        assert_eq!(n, 1);
+        assert_eq!(
+            body,
+            "creative-hypothesis a,b 2 3 4 0.1 0.2 0.3 0.4 800 0 0 201\n"
+        );
+        assert_eq!(without_pairs(&body)?, (body, 0));
+        assert!(without_pairs("creative-hypothesis a,b 0 0").is_err());
+        Ok(())
+    }
+    use super::*;
+    #[test]
+    fn requires_both_numbered_notes() {
+        let s="[9] Blue ink.\n[2 linked to 1] Old map.\n[1] Lamp.\nImagined link (not evidence): [2] x + [9] y.";
+        assert!(linked(s, ["Blue ink.", "Old map."]));
+        assert!(!linked(s, ["Lamp.", "Old map."]));
+        assert!(!linked(s, ["Blue ink.", "Old map. New line."]));
+    }
+    #[test]
+    fn no_training_prompt_is_a_probe() {
+        assert!(PROBES.iter().all(|q| !workshop::PRACTICE.contains(q)));
+    }
 }

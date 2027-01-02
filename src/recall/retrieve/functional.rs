@@ -202,11 +202,72 @@ pub(super) fn propose(
             })
             .take(32)
             .collect();
-        for (r, a, n, x) in candidates
+        let seeds = candidates
             .iter()
             .filter(|(r, _, _, _)| r.is_eligible() && r.anchor > 0. && r.score >= 0.5 * leader)
-            .take(16)
-        {
+            .take(16);
+        if search.expand && search.propagate {
+            // Only the seed comes from the ordinary shortlist. The reverse
+            // index can reach a partner outside the first 256, but cannot
+            // reintroduce a trace omitted from the original ranking.
+            let mut waves = std::collections::BTreeMap::new();
+            for (order, seed) in seeds.clone().enumerate() {
+                for (id, signal) in model.spread(seed.1) {
+                    waves
+                        .entry(id)
+                        .or_insert_with(Vec::new)
+                        .push((order, seed, signal));
+                }
+            }
+            // Intersect all waves with the ranking in one pass. Stable ties
+            // prefer the original seed order, then the original partner order.
+            let mut best = None;
+            for row in ranked {
+                if waves.is_empty() {
+                    break;
+                }
+                let Some(paths) = waves.remove(row.trace_id.as_str()) else {
+                    continue;
+                };
+                let b = &store.traces[&row.trace_id];
+                if !(row.is_eligible() || row.anchor == 0.)
+                    || delivery.transfer_fit(b, query) > 0.
+                    || echo(&brief, b)
+                {
+                    continue;
+                }
+                let Some(text) = evidence(b) else { continue };
+                let k = text.split_whitespace().count();
+                if k > options.episode_words {
+                    continue;
+                }
+                let y = token_set(text);
+                let access = crate::encode::scoring::access_value(b, profile);
+                for (order, (r, a, n, x), signal) in paths {
+                    // Model::link requires identical context and scope. The
+                    // seed already passed the query's scope check above.
+                    if n + k > options.words
+                        || !model.link(a, b).is_some_and(|l| l.shared)
+                        || key(a) == key(b)
+                        || token_similarity(x, &y) >= 0.25
+                    {
+                        continue;
+                    }
+                    let score = r.score * signal * access * b.fidelity.clamp(0., 1.);
+                    let priority = (score, std::cmp::Reverse(order));
+                    if score > 0. && best.as_ref().map_or(true, |(p, _, _)| priority > *p) {
+                        best = Some((priority, &a.id, &b.id));
+                    }
+                }
+            }
+            if let Some((_, a, b)) = best {
+                chosen.retain(|id| id != a);
+                chosen.insert(0, a.clone());
+                chosen.truncate(cap);
+                return Some(b.clone());
+            }
+        }
+        for (r, a, n, x) in seeds {
             for (_, b, k, y) in &candidates {
                 if n + k > options.words
                     || token_similarity(x, y) >= 0.25

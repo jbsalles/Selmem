@@ -63,6 +63,17 @@ pub struct CreativePlan {
 }
 
 impl SelectiveMemory {
+    /// Session-only, off by default. During Adaptive creative recall, let a
+    /// grounded observation activate distant partners via predicted outcomes.
+    /// Requires expanded associative search and a predictive narrative mode.
+    pub fn set_associative_propagation(&mut self, enabled: bool) -> Result<(), String> {
+        if self.sleep_in_progress() || self.mouth_held {
+            return Err("finish the current turn or night before changing search".into());
+        }
+        self.store.creative.search_options.propagate = enabled;
+        Ok(())
+    }
+
     /// Rebuild a read-only relation model from accessible episodes during creative recall.
     pub fn set_narrative_search(&mut self, mode: crate::NarrativeSearch) -> Result<(), String> {
         if self.sleep_in_progress() || self.mouth_held {

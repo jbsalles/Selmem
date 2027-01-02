@@ -156,7 +156,7 @@ impl SelectiveMemory {
                         .is_some_and(|l| l.shared)))
             .then_some(b)
         });
-        let candidates: Vec<_> = dump
+        let mut candidates: Vec<_> = dump
             .candidates
             .iter()
             .filter(|r| r.is_eligible() || bridge == Some(&r.trace_id))
@@ -165,6 +165,28 @@ impl SelectiveMemory {
             .take(if creative { 256 } else { 64 })
             .cloned()
             .collect();
+        // A reviewed narrative partner can be beyond the workspace scan
+        // window too. Exchange one slot without relaxing the source budget.
+        if search.propagate {
+            if let Some([a, b]) = &base.creative_pair {
+                if bridge == Some(b)
+                    && narrative
+                        .as_ref()
+                        .and_then(|m| m.link(&store.traces[a], &store.traces[b]))
+                        .is_some_and(|l| l.shared)
+                    && candidates.iter().any(|r| r.trace_id == *a)
+                    && !candidates.iter().any(|r| r.trace_id == *b)
+                {
+                    if let Some(row) = dump.candidates.iter().find(|r| r.trace_id == *b) {
+                        if candidates.len() == 256 {
+                            let slot = candidates.iter().rposition(|r| r.trace_id != *a).unwrap();
+                            candidates.remove(slot);
+                        }
+                        candidates.push(row.clone());
+                    }
+                }
+            }
+        }
         let seeds = if expand {
             (limit / 4).clamp(6, 16)
         } else if creative {

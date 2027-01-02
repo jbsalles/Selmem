@@ -462,3 +462,94 @@ fn narrative_partner_follows_continuations_with_the_same_bag_of_words() {
         assert!(!read(&mut m, query).to_json().contains(&target));
     }
 }
+
+#[test]
+fn propagated_recall_reaches_beyond_nomination_without_changing_the_ranking() {
+    use selmem::NarrativeSearch;
+    let mut m = book();
+    m.clock.origin_real = 4_000_000_000;
+    // Unrelated zero-anchor observations sort before the two distant stories.
+    for i in 0..270 {
+        add(
+            &mut m,
+            &format!("note-{i}"),
+            &format!("A distant cart carried parcels to depot {i}."),
+        );
+    }
+    for (i, text) in [
+        "When curtains parted, lanterns flashed brightly.",
+        "When curtains swayed, mirrors flashed briefly.",
+        "When cymbals clashed, lights flashed outside.",
+        "When cymbals rang, screens flashed again.",
+        "The clouds thickened and streets darkened.",
+        "The wind changed and leaves rustled.",
+        "The conductor paused and players rested.",
+        "The train stopped and passengers departed.",
+        "The handle broke and water spilled.",
+        "The ice melted and rivers flooded.",
+    ]
+    .iter()
+    .enumerate()
+    {
+        add(&mut m, &format!("example-{i}"), text);
+    }
+    let a = add(
+        &mut m,
+        "anchor",
+        "When museum curtains opened, white spots danced.",
+    );
+    let b = add(
+        &mut m,
+        "remote",
+        "When copper cymbals resonated, birds scattered.",
+    );
+    let query = "Design a museum display about white silhouettes.";
+    let fact = "What happened at the museum?";
+    m.set_associative_search(true, true).unwrap();
+    m.set_narrative_search(NarrativeSearch::Learned).unwrap();
+    let before = read(&mut m, fact).to_json();
+    let original = m.open_mouth_readonly(query);
+    let ordinary = original.memory_reply().filtered_context();
+    m.cancel_mouth(&original);
+    let stats = m.creative_stats();
+    m.set_associative_propagation(true).unwrap();
+    let draft = m.open_mouth_readonly(query);
+    assert!(m.set_associative_propagation(false).is_err());
+    assert!(draft
+        .dump
+        .candidates
+        .iter()
+        .map(|r| (&r.trace_id, r.score))
+        .eq(original
+            .dump
+            .candidates
+            .iter()
+            .map(|r| (&r.trace_id, r.score))));
+    let rank = draft
+        .dump
+        .candidates
+        .iter()
+        .filter(|r| r.is_eligible() || r.anchor == 0.)
+        .position(|r| r.trace_id == b)
+        .unwrap();
+    let context = draft.memory_reply().filtered_context();
+    m.cancel_mouth(&draft);
+    assert!(rank >= 256, "zero-based partner position {rank}");
+    let pair = [a, b.clone()];
+    assert_ne!(ordinary.creative_pair.as_ref(), Some(&pair));
+    assert_eq!(context.creative_pair.as_ref(), Some(&pair));
+    assert_eq!(
+        &context.creative_workspace.as_ref().unwrap().source_ids[..2],
+        &pair
+    );
+    assert_eq!(before, read(&mut m, fact).to_json());
+    assert_eq!(stats, m.creative_stats());
+    m.set_associative_search(false, true).unwrap();
+    assert_ne!(read(&mut m, query).creative_pair.as_ref(), Some(&pair));
+    m.set_associative_search(true, true).unwrap();
+    m.set_associative_propagation(false).unwrap();
+    assert_eq!(ordinary.to_json(), read(&mut m, query).to_json());
+    m.set_associative_propagation(true).unwrap();
+    assert!(m.suppress(&b));
+    assert!(!read(&mut m, query).to_json().contains(&b));
+}

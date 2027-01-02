@@ -64,6 +64,7 @@ const AFTER:[&str;8]=[
 "The rest of the shift went quietly. We shared a pot of tea and talked about the coming winter.",
 "I had to leave before we finished because my sister needed help bringing her old bicycle back from the station.",
 "Later I ran into the same group at the bakery. They were still arguing about who should pay for lunch."];
+#[clippy::msrv = "1.75"]
 pub fn event(q: usize, i: usize, focus: Option<(usize, &str)>) -> String {
     let mut x = (q as u64 + 1) * 1_000_003 + i as u64;
     let mut pick = |n: usize| {

@@ -177,9 +177,9 @@ impl<'a> Counts<'a> {
 
     // Remove this input's training row, including its rotated tail in the
     // negative control. A single observed event cannot validate itself.
-    fn estimate(&self, frame: &Frame, held: &Frame) -> (f32, BTreeSet<String>) {
+    fn estimate(&self, frame: &Frame, held: &Frame) -> (f32, BTreeMap<String, f32>) {
         let mut strength = 0f32;
-        let mut predictions = BTreeSet::new();
+        let mut predictions = BTreeMap::new();
         if self.total < 3 {
             return (strength, predictions);
         }
@@ -209,7 +209,10 @@ impl<'a> Counts<'a> {
                     && prior < 0.5
                     && self.contexts[&(x.as_str(), y)].len() >= 2
                 {
-                    predictions.insert(y.to_owned());
+                    // Several input words can predict the same outcome. Count
+                    // the strongest route once, even in a verbose observation.
+                    let edge = predictions.entry(y.to_owned()).or_insert(0f32);
+                    *edge = edge.max(lift * (1. - prior));
                 }
             }
         }
@@ -218,13 +221,19 @@ impl<'a> Counts<'a> {
 }
 
 struct Entry {
+    group: usize,
     frame: Frame,
     strength: f32,
-    predictions: BTreeSet<String>,
+    predictions: BTreeMap<String, f32>,
 }
+const MAX_FANOUT: usize = 64;
+type OutcomeIndex = BTreeMap<String, Vec<(String, f32)>>;
+
 #[derive(Default)]
 pub(crate) struct Model {
     entries: BTreeMap<String, Entry>,
+    // Per-context reverse edges, built only for the propagation readout.
+    outcomes: BTreeMap<usize, OutcomeIndex>,
     shared_only: bool,
 }
 #[derive(Clone, Copy, Debug)]
@@ -292,7 +301,7 @@ impl Model {
             shared_only: mode == NarrativeSearch::SharedOnly,
             ..Default::default()
         };
-        for rows in groups.into_values() {
+        for (group, rows) in groups.into_values().enumerate() {
             let n = rows.len();
             let shift = if mode == NarrativeSearch::Rotated {
                 1
@@ -308,16 +317,36 @@ impl Model {
                 .enumerate()
                 .map(|(i, (_, frame))| {
                     if mode == NarrativeSearch::Syntax {
-                        (0.5, BTreeSet::new())
+                        (0.5, BTreeMap::new())
                     } else {
                         stats.estimate(frame, &rows[(i + shift) % n].1)
                     }
                 })
                 .collect();
             for ((id, frame), (strength, predictions)) in rows.into_iter().zip(estimates) {
+                let search = &store.creative.search_options;
+                if search.expand && search.propagate {
+                    for (word, weight) in &predictions {
+                        if frame.words.contains(word) {
+                            continue;
+                        }
+                        let postings = model
+                            .outcomes
+                            .entry(group)
+                            .or_default()
+                            .entry(word.clone())
+                            .or_default();
+                        // Keep one overflow sentinel. Never take an arbitrary
+                        // subset of a ubiquitous outcome based on trace order.
+                        if postings.len() <= MAX_FANOUT {
+                            postings.push((id.to_owned(), *weight));
+                        }
+                    }
+                }
                 model.entries.insert(
                     id.to_owned(),
                     Entry {
+                        group,
                         frame,
                         strength,
                         predictions,
@@ -332,6 +361,36 @@ impl Model {
             .get(&t.id)
             .is_some_and(|e| !e.predictions.is_empty())
     }
+    /// One outward wave: seed -> absent outcome -> other observations.
+    /// Never feed the newly reached observations back into the wave.
+    pub fn spread(&self, seed: &MemoryTrace) -> BTreeMap<&str, f32> {
+        let mut reached = BTreeMap::new();
+        let Some(entry) = self.entries.get(&seed.id) else {
+            return reached;
+        };
+        let Some(index) = self.outcomes.get(&entry.group) else {
+            return reached;
+        };
+        for (word, incoming) in &entry.predictions {
+            if entry.frame.words.contains(word) {
+                continue;
+            }
+            let Some(edges) = index.get(word) else {
+                continue;
+            };
+            if !(2..=MAX_FANOUT).contains(&edges.len()) {
+                continue;
+            }
+            let signal = incoming / ((edges.len() - 1) as f32).sqrt();
+            for (id, outgoing) in edges {
+                if id != &seed.id {
+                    let activation = reached.entry(id.as_str()).or_insert(0f32);
+                    *activation = activation.max(signal * outgoing);
+                }
+            }
+        }
+        reached
+    }
     pub fn link(&self, a: &MemoryTrace, b: &MemoryTrace) -> Option<Link> {
         if same(a, b)
             || a.personal.context != b.personal.context
@@ -345,8 +404,9 @@ impl Model {
             return None;
         }
         // An inferred common continuation must lie outside BOTH descriptions.
-        let shared = x.predictions.intersection(&y.predictions).any(|word| {
-            !x.frame.words.contains(word)
+        let shared = x.predictions.keys().any(|word| {
+            y.predictions.contains_key(word)
+                && !x.frame.words.contains(word)
                 && !y.frame.words.contains(word)
                 && token_similarity(&x.frame.input, &y.frame.input) == 0.
         });
@@ -414,6 +474,51 @@ mod tests {
         m.set_narrative_search(NarrativeSearch::Learned).unwrap();
         assert!(evaluate(&m).is_none());
     }
+    #[test]
+    fn spread_requires_an_independent_path_and_skips_hubs() {
+        let mut m = studio();
+        let a = add(&mut m, "When silk curtains opened, white spots danced.");
+        let b = add(&mut m, "When copper cymbals resonated, birds scattered.");
+        for text in [
+            "The wind changed and leaves rustled.",
+            "The clouds thickened and streets darkened.",
+            "The conductor paused and players rested.",
+            "The train stopped and passengers departed.",
+            "The handle broke and water spilled.",
+            "The ice melted and rivers flooded.",
+            "When curtains parted, lanterns flashed brightly.",
+            "When curtains swayed, mirrors flashed briefly.",
+            "When cymbals clashed, lights flashed outside.",
+        ] {
+            add(&mut m, text);
+        }
+        m.set_associative_search(true, true).unwrap();
+        m.set_narrative_search(NarrativeSearch::Learned).unwrap();
+        m.set_associative_propagation(true).unwrap();
+        let model = |m: &SelectiveMemory| Model::build(&m.store, &m.profile).unwrap();
+        assert!(!model(&m)
+            .spread(&m.store.traces[&a])
+            .contains_key(b.as_str()));
+        let support = add(&mut m, "When cymbals rang, screens flashed again.");
+        let mut graph = model(&m);
+        let reached = graph.spread(&m.store.traces[&a]);
+        assert!(reached[b.as_str()] > 0.);
+        assert!(!reached.contains_key(a.as_str()));
+        let group = graph.entries[&a].group;
+        graph
+            .outcomes
+            .get_mut(&group)
+            .unwrap()
+            .get_mut("flashed")
+            .unwrap()
+            .resize(MAX_FANOUT + 1, (String::new(), 1.));
+        assert!(graph.spread(&m.store.traces[&a]).is_empty());
+        assert!(m.suppress(&support));
+        assert!(!model(&m)
+            .spread(&m.store.traces[&a])
+            .contains_key(b.as_str()));
+    }
+
     #[test]
     fn history_supplies_a_shared_continuation_absent_from_both_sources() {
         let mut m = studio();
